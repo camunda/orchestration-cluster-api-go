@@ -1,3 +1,10 @@
+## [10.4.3](https://github.com/camunda/orchestration-cluster-api-go/compare/v10.4.2...v10.4.3) (2026-11-28)
+
+
+### Bug Fixes
+
+* retry job commands only when the server did not apply them (backport [#247](https://github.com/camunda/orchestration-cluster-api-go/issues/247) to stable/10) ([#248](https://github.com/camunda/orchestration-cluster-api-go/issues/248)) ([0713e9c](https://github.com/camunda/orchestration-cluster-api-go/commit/0713e9cfb54f3b8f17d3829beb456ab91bcd0e5f))
+
 ## [10.4.2](https://github.com/camunda/orchestration-cluster-api-go/compare/v10.4.1...v10.4.2) (2026-11-27)
 
 
