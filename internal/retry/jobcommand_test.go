@@ -510,3 +510,28 @@ func TestWrappedTransportsForwardCloseIdleConnections(t *testing.T) {
 		t.Fatalf("closed = %d, want 1", rec.closed)
 	}
 }
+
+type nilRequestRT struct{ status int }
+
+func (n nilRequestRT) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: n.status, Body: io.NopCloser(bytes.NewReader(nil)), Header: http.Header{}}, nil
+}
+
+// A custom RoundTripper that leaves resp.Request nil must not break
+// reconciliation of the SDK's mapped error with the traced command.
+func TestAttachResponseErrorWithNilResponseRequest(t *testing.T) {
+	trace := &CommandTrace{}
+	ctx := WithCommandTrace(context.Background(), trace)
+	tr := strictTransport(nilRequestRT{status: 400})
+	tr.Cfg.MaxAttempts = 1
+	resp, err := tr.RoundTrip(jobCmd(t, "completion", `{}`, ctx))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	mapped := errors.New("400 mapped")
+	AttachResponseError(resp, mapped)
+	if _, ok := trace.FailedWith("7", mapped); !ok {
+		t.Fatal("mapped error not reconciled with the traced command")
+	}
+}
