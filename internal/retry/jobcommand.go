@@ -274,6 +274,9 @@ type TracedCommand struct {
 	Result JobCommandResult
 	// Failed is set when the command ended in an error or a non-2xx response.
 	Failed bool
+	// Logged is set when the caller already logged the command's failure
+	// (see MarkLogged), so the worker does not log it again.
+	Logged bool
 
 	// err is the transport error the command ended in, if any.
 	err error
@@ -340,6 +343,23 @@ func (t *CommandTrace) PossiblyApplied(jobKey string) (TracedCommand, bool) {
 		}
 	}
 	return TracedCommand{}, false
+}
+
+// MarkLogged records that the most recent failed command for jobKey sent with
+// ctx had its failure logged by the caller.
+func MarkLogged(ctx context.Context, jobKey string) {
+	t, _ := ctx.Value(traceKey{}).(*CommandTrace)
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := len(t.commands) - 1; i >= 0; i-- {
+		if c := &t.commands[i]; c.JobKey == jobKey && c.Failed {
+			c.Logged = true
+			return
+		}
+	}
 }
 
 // AttachResponseError records mapped as the error built from resp, so a traced

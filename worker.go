@@ -484,6 +484,13 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 	// handler returns, the worker must send no second terminal command (no
 	// completion, and no failJob/throwError follow-up).
 	if tc, ok := trace.PossiblyApplied(job.key); ok {
+		// A failed command with an unknown outcome that no helper logged (for
+		// example the generated CompleteJob, whose error the handler swallowed)
+		// gets its aggregated warning here, once.
+		if tc.Failed && tc.Result.Unknown && tc.Result.Settled == 0 && !tc.Logged {
+			c.logJobCommandFailure(jobCommandName(tc.Kind), job.key, jobCommandUnknown, tc.Result.Attempts,
+				errors.New("the handler discarded the command error"))
+		}
 		cause := err
 		if cause == nil {
 			cause = errHandlerAcknowledged
@@ -614,6 +621,7 @@ func (c *CamundaClient) runActivatedJobCommand(ctx context.Context, command stri
 	}
 	c.logJobCommandFailure(command, job.key,
 		aggregateOutcome(classifyRESTJobCommandErr(err), policy.Result.Unknown), policy.Result.Attempts, err)
+	retry.MarkLogged(ctx, job.key)
 	return &jobCommandError{command: command, jobKey: job.key, err: err,
 		attempts: policy.Result.Attempts, unknown: policy.Result.Unknown, logged: true}
 }
