@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -211,6 +212,7 @@ func TestJobCommandRetryPrecedence(t *testing.T) {
 	}
 
 	c := &CamundaClient{cfg: cfg}
+	c.snapshotJobCommandConfig()
 	if got := c.resolveJobCommandRetry(nil); got.UnfencedFailAndError != UnfencedRetryOff {
 		t.Fatalf("no worker override = %+v", got)
 	}
@@ -224,7 +226,9 @@ func TestJobCommandRetryPrecedence(t *testing.T) {
 	}
 
 	// The worker options carry the override to the worker.
-	w := (&CamundaClient{cfg: cfg, random: LiveRandom{}, clock: LiveClock{}}).NewJobWorker("t", nil,
+	wc := &CamundaClient{cfg: cfg, random: LiveRandom{}, clock: LiveClock{}}
+	wc.snapshotJobCommandConfig()
+	w := wc.NewJobWorker("t", nil,
 		WithWorkerJobCommandRetry(JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryWithinLease}))
 	if w.jobCommandRetry == nil || w.jobCommandRetry.UnfencedFailAndError != UnfencedRetryWithinLease {
 		t.Fatalf("worker option not applied: %+v", w.jobCommandRetry)
@@ -530,5 +534,141 @@ func TestHandlerTruncatedCompletionResponseIsNotAcked(t *testing.T) {
 	c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
 	if got := failures.Load(); got != 0 {
 		t.Fatalf("failJob sent %d times, want 0", got)
+	}
+}
+
+// An unknown or successful handler-sent command may have been applied: whatever
+// the handler then returns, the worker sends no second terminal command.
+func TestHandlerPossiblyAppliedCommandIsNotAckedAgain(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		statuses []int
+		send     func(ctx context.Context, c *CamundaClient, j *Job) error
+		ret      error
+	}{
+		{"completed then nil", []int{http.StatusNoContent},
+			func(ctx context.Context, c *CamundaClient, j *Job) error { return c.CompleteActivatedJob(ctx, j, nil) }, nil},
+		{"completed then unrelated error", []int{http.StatusNoContent},
+			func(ctx context.Context, c *CamundaClient, j *Job) error {
+				return c.CompleteJob(ctx, JobKey(j.key), JobCompletionRequest{})
+			}, errors.New("late failure")},
+		{"unknown fail swallowed, unrelated error", []int{http.StatusGatewayTimeout},
+			func(ctx context.Context, c *CamundaClient, j *Job) error {
+				return c.FailActivatedJob(ctx, j, errors.New("boom"))
+			}, errors.New("other")},
+		{"unknown fail swallowed, nil", []int{http.StatusGatewayTimeout},
+			func(ctx context.Context, c *CamundaClient, j *Job) error {
+				return c.FailJob(ctx, JobKey(j.key), JobFailRequest{})
+			}, nil},
+		{"unknown error swallowed, bpmn error", []int{http.StatusGatewayTimeout},
+			func(ctx context.Context, c *CamundaClient, j *Job) error {
+				return c.ThrowActivatedJobError(ctx, j, &BpmnError{Code: "E"})
+			}, &BpmnError{Code: "E2"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newAckServer(t, tc.statuses...)
+			c, _ := newAckClient(t, srv.URL)
+			job := &Job{key: "9", retries: 3}
+			vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+				_ = tc.send(ctx, c, j)
+				return nil, tc.ret
+			}, job, nil)
+			before := srv.completions.Load() + srv.failures.Load() + srv.errorsN.Load()
+			c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+			if after := srv.completions.Load() + srv.failures.Load() + srv.errorsN.Load(); after != before {
+				t.Fatalf("worker sent %d more job commands, want 0", after-before)
+			}
+		})
+	}
+}
+
+// within-lease retries of an unfenced failJob stop at deadline - margin, for
+// not-applied (503) attempts as well as unknown ones.
+func TestWithinLeaseRetriesStopAtDeadline(t *testing.T) {
+	for _, st := range []int{http.StatusServiceUnavailable, http.StatusGatewayTimeout} {
+		t.Run(http.StatusText(st), func(t *testing.T) {
+			var mu sync.Mutex
+			var sent []time.Time
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				mu.Lock()
+				sent = append(sent, time.Now())
+				mu.Unlock()
+				w.WriteHeader(st)
+			}))
+			t.Cleanup(srv.Close)
+			c, _ := newAckClient(t, srv.URL,
+				WithRetry(RetryConfig{MaxAttempts: 50, BaseDelay: 10 * time.Millisecond, MaxDelay: 10 * time.Millisecond}),
+				WithJobCommandRetry(JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryWithinLease, LeaseMargin: 20 * time.Millisecond}))
+			deadline := time.Now().Add(80 * time.Millisecond)
+			job := &Job{key: "9", retries: 3, deadline: deadline}
+			c.restAck(context.Background(), job, nil, errors.New("boom"), c.resolveJobCommandRetry(nil))
+			mu.Lock()
+			defer mu.Unlock()
+			if len(sent) == 0 || len(sent) >= 50 {
+				t.Fatalf("attempts = %d", len(sent))
+			}
+			if last := sent[len(sent)-1]; !last.Before(deadline.Add(-20 * time.Millisecond)) {
+				t.Fatalf("an attempt was sent after deadline - margin")
+			}
+		})
+	}
+}
+
+// The gRPC path bounds within-lease retries of unfenced commands the same way.
+func TestGRPCWithinLeaseRetriesStopAtDeadline(t *testing.T) {
+	for _, code := range []codes.Code{codes.ResourceExhausted, codes.DeadlineExceeded} {
+		t.Run(code.String(), func(t *testing.T) {
+			c, _ := newAckClient(t, "http://127.0.0.1:1",
+				WithRetry(RetryConfig{MaxAttempts: 50, BaseDelay: 10 * time.Millisecond, MaxDelay: 10 * time.Millisecond}))
+			deadline := time.Now().Add(80 * time.Millisecond)
+			margin := 20 * time.Millisecond
+			var sent []time.Time
+			c.runGRPCJobCommand(context.Background(), &Job{key: "5", deadline: deadline}, "failJob",
+				JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryWithinLease, LeaseMargin: margin},
+				func(context.Context) error { sent = append(sent, time.Now()); return status.Error(code, "x") })
+			if len(sent) == 0 || len(sent) >= 50 {
+				t.Fatalf("attempts = %d", len(sent))
+			}
+			if !sent[len(sent)-1].Before(deadline.Add(-margin)) {
+				t.Fatal("an attempt was sent after deadline - margin")
+			}
+		})
+	}
+}
+
+// Each worker resolves its own copy of the job-command configuration: a later
+// change to the client's Config, or another worker's override, never reaches
+// it, and concurrent acks read no shared mutable state (run with -race).
+func TestJobCommandConfigIsCopiedPerWorker(t *testing.T) {
+	srv := newAckServer(t, http.StatusNoContent)
+	c, _ := newAckClient(t, srv.URL,
+		WithJobCommandRetry(JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryWithinLease, LeaseMargin: time.Second}))
+	a := c.NewJobWorker("a", nil)
+	b := c.NewJobWorker("b", nil, WithWorkerJobCommandRetry(JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryOff}))
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		c.Config().JobCommandRetry = JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryOff, LeaseMargin: time.Hour}
+		c.Config().Retry.MaxAttempts = 99
+	}()
+	go func() {
+		defer wg.Done()
+		c.restAck(context.Background(), &Job{key: "1", retries: 1}, nil, nil, a.jobCmd)
+	}()
+	wg.Wait()
+
+	if a.jobCmd != (JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryWithinLease, LeaseMargin: time.Second}) {
+		t.Fatalf("worker a = %+v", a.jobCmd)
+	}
+	if b.jobCmd != (JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryOff, LeaseMargin: time.Second}) {
+		t.Fatalf("worker b = %+v", b.jobCmd)
+	}
+	if got := c.resolveJobCommandRetry(nil); got.UnfencedFailAndError != UnfencedRetryWithinLease || got.LeaseMargin != time.Second {
+		t.Fatalf("client snapshot changed: %+v", got)
+	}
+	if late := c.NewJobWorker("c", nil); late.jobCmd != a.jobCmd {
+		t.Fatalf("worker c = %+v, want %+v", late.jobCmd, a.jobCmd)
 	}
 }

@@ -37,6 +37,11 @@ type CamundaClient struct {
 	// nil when the user supplied WithTransport / WithHTTPClient.
 	pool *sizedTransport
 
+	// cmdRetry and jobCmdRetry are copies of cfg.Retry and cfg.JobCommandRetry
+	// taken when the client is built (see snapshotJobCommandConfig).
+	cmdRetry    RetryConfig
+	jobCmdRetry JobCommandRetryConfig
+
 	// FALCON (nanobpmn command-stream) state, lazily resolved and shared for the
 	// client's lifetime. falconMu guards a probe that caches a definitive result
 	// (nano detected, or confirmed stock) but retries after a transient failure;
@@ -116,6 +121,7 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 	}
 
 	cc.cfg = cfg
+	cc.snapshotJobCommandConfig()
 	cc.raw = camundaapi.NewAPIClient(oc)
 	cc.bp = bp
 	cc.clock = clk

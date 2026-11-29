@@ -152,11 +152,18 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	// pastCutoff reports whether an unfenced fail/error retry may no longer be
 	// sent because an earlier attempt's outcome is unknown and the lease cutoff
 	// has been reached (or within-lease retries are off).
+	// In within-lease mode every retry of an unfenced fail/error is bounded by
+	// the lease, not-applied ones included: after deadline - margin another
+	// worker may hold the job, whatever the previous attempt's outcome.
+	leaseBound := !retryUnknown && withinLease
 	pastCutoff := func() bool {
+		if leaseBound {
+			return !policy.Now().Before(stopAt)
+		}
 		if retryUnknown || !result.Unknown {
 			return false
 		}
-		return !withinLease || !policy.Now().Before(stopAt)
+		return true
 	}
 
 	var lastResp *http.Response
@@ -173,7 +180,12 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 				}
 				req.Body = body
 			}
-			if err := t.doSleep(ctx, t.backoff(attempt-1)); err != nil {
+			delay := t.backoff(attempt - 1)
+			// Do not sleep into the lease cutoff only to give up after waking.
+			if leaseBound && !policy.Now().Add(delay).Before(stopAt) {
+				break
+			}
+			if err := t.doSleep(ctx, delay); err != nil {
 				return nil, err
 			}
 			// Recheck right before sending: backoff may wake late, and a
@@ -302,6 +314,28 @@ func (t *CommandTrace) FailedWith(jobKey string, err error) (TracedCommand, bool
 	defer t.mu.Unlock()
 	for i := len(t.commands) - 1; i >= 0; i-- {
 		if c := &t.commands[i]; c.JobKey == jobKey && c.Failed && c.produced(err) {
+			return *c, true
+		}
+	}
+	return TracedCommand{}, false
+}
+
+// PossiblyApplied returns the most recent command for jobKey that may have
+// been applied: it succeeded, a retry found it settled (404/409), it ended in a
+// 2xx the SDK could not read, or any attempt had an unknown outcome. After such
+// a command the job must get no second terminal command.
+func (t *CommandTrace) PossiblyApplied(jobKey string) (TracedCommand, bool) {
+	if t == nil {
+		return TracedCommand{}, false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := len(t.commands) - 1; i >= 0; i-- {
+		c := &t.commands[i]
+		if c.JobKey != jobKey {
+			continue
+		}
+		if !c.Failed || c.Result.Unknown || c.Result.Settled != 0 || (c.resp != nil && c.resp.StatusCode < 300) {
 			return *c, true
 		}
 	}

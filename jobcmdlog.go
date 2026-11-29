@@ -100,6 +100,17 @@ func (c *CamundaClient) logJobCommandFailure(command, jobKey string, outcome job
 	}
 }
 
+// snapshotJobCommandConfig copies the retry settings job commands read on the
+// hot path out of cfg, so a later change to the *Config (Config() returns it)
+// neither races with in-flight acks nor leaks into workers already built.
+func (c *CamundaClient) snapshotJobCommandConfig() {
+	c.cmdRetry = c.cfg.Retry
+	c.jobCmdRetry = c.cfg.JobCommandRetry
+	if c.jobCmdRetry.UnfencedFailAndError == "" {
+		c.jobCmdRetry.UnfencedFailAndError = UnfencedRetryOff
+	}
+}
+
 // jobCommandName maps a REST job-command path segment to its API name.
 func jobCommandName(segment string) string {
 	switch segment {
@@ -135,7 +146,7 @@ func logJobCommandSettledFor(logger *diag.Logger, command, jobKey string, status
 // resolveJobCommandRetry returns the job-command retry configuration for a
 // worker: its own override when set, else the client's.
 func (c *CamundaClient) resolveJobCommandRetry(override *JobCommandRetryConfig) JobCommandRetryConfig {
-	jc := c.cfg.JobCommandRetry
+	jc := c.jobCmdRetry
 	if jc.UnfencedFailAndError == "" {
 		jc.UnfencedFailAndError = UnfencedRetryOff
 	}
@@ -176,14 +187,25 @@ func (c *CamundaClient) runGRPCJobCommand(ctx context.Context, job *Job, command
 	retryUnknown := fenced || command == "completeJob"
 	withinLease := jc.UnfencedFailAndError == UnfencedRetryWithinLease && !job.deadline.IsZero()
 	stopAt := job.deadline.Add(-jc.LeaseMargin)
-	maxAttempts := max(c.cfg.Retry.MaxAttempts, 1)
+	maxAttempts := max(c.cmdRetry.MaxAttempts, 1)
+	// In within-lease mode every retry of an unfenced fail/error (not-applied
+	// ones included) stops at deadline - margin: another worker may hold the
+	// job after that.
+	leaseBound := !retryUnknown && withinLease
 
 	var err error
 	attempt := 0
 	sawUnknown := false
 	for attempt < maxAttempts {
 		if attempt > 0 {
-			if serr := c.clock.Sleep(ctx, c.jobCommandBackoff(attempt-1)); serr != nil {
+			delay := c.jobCommandBackoff(attempt - 1)
+			if leaseBound && !c.clock.Now().Add(delay).Before(stopAt) {
+				break
+			}
+			if serr := c.clock.Sleep(ctx, delay); serr != nil {
+				break
+			}
+			if leaseBound && !c.clock.Now().Before(stopAt) {
 				break
 			}
 			// Recheck right before sending: backoff may wake late, and a
@@ -243,9 +265,9 @@ func aggregateOutcome(final jobCommandOutcome, sawUnknown bool) jobCommandOutcom
 // jobCommandMaxBackoff is the upper bound of jobCommandBackoff for attempt.
 func (c *CamundaClient) jobCommandMaxBackoff(attempt int) time.Duration {
 	shift := min(attempt, 30)
-	exp := c.cfg.Retry.BaseDelay * (1 << uint(shift))
-	if exp <= 0 || exp > c.cfg.Retry.MaxDelay {
-		exp = c.cfg.Retry.MaxDelay
+	exp := c.cmdRetry.BaseDelay * (1 << uint(shift))
+	if exp <= 0 || exp > c.cmdRetry.MaxDelay {
+		exp = c.cmdRetry.MaxDelay
 	}
 	return exp
 }

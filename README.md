@@ -690,6 +690,9 @@ Their outcome:
 
 An error from a job command (including its retries) is never turned into a
 `failJob` for that job. `failJob` is sent only for errors returned by the handler.
+When the handler itself sent a terminal command for its job that may have been
+applied (it succeeded, or its outcome is unknown), the worker sends no second
+terminal command, whatever the handler returns.
 
 **Handlers must be idempotent.** When a job command's outcome stays unknown, the
 job times out and is activated again, so the handler runs again. This is already
@@ -706,7 +709,8 @@ worker) set `UnfencedFailAndError`:
   outcome.
 - `within-lease` (`camunda.UnfencedRetryWithinLease`): retry them only while this
   worker can still hold the job, stopping at the job deadline minus `LeaseMargin`
-  (default 2 s).
+  (default 2 s). In this mode every retry of such a command, including a retry
+  after a not-applied failure, stops at that point.
 
 The trade-off: before the deadline no other worker can hold the job, so a retry
 that lands only makes the job available again sooner (fail) or takes the error
@@ -716,6 +720,8 @@ covers clock skew and request latency. `within-lease` buys faster recovery at th
 cost of trusting the local clock against the job deadline.
 
 Precedence: per-worker option, then client option, then environment, then `off`.
+The client copies the setting when it is built, and each worker resolves its own
+copy when it is created; changing the `*Config` afterwards affects neither.
 Camunda 8 jobs activated without `withLease` are unfenced, so with the default
 their `failJob` behaviour is unchanged.
 
