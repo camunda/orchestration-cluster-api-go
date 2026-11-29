@@ -232,7 +232,9 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			return settledResponse(req), nil
 		}
 
-		if resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusGatewayTimeout {
+		// Any 5xx except 503 may have been applied, whether or not it is
+		// retried (500, 501, 505… are not), matching classifyRESTJobCommandErr.
+		if resp.StatusCode >= 500 && resp.StatusCode != http.StatusServiceUnavailable {
 			result.Unknown = true
 		}
 		var retryable bool

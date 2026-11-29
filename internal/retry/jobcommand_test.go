@@ -384,3 +384,33 @@ func TestJobCommandTransportDeadlineRetried(t *testing.T) {
 		t.Fatalf("attempts after cancel = %d, want 1", rt.n.Load())
 	}
 }
+
+// Every 5xx except 503 may have been applied, retried or not: the command must
+// count as possibly applied so no second terminal command is sent.
+func TestJobCommandNonRetryable5xxIsUnknown(t *testing.T) {
+	for _, status := range []int{500, 501, 505, 502, 504} {
+		trace := &CommandTrace{}
+		ctx := WithCommandTrace(context.Background(), trace)
+		stub := &stubRT{statuses: []int{status}}
+		tr := strictTransport(stub)
+		tr.Cfg.MaxAttempts = 1
+		resp, err := tr.RoundTrip(jobCmd(t, "completion", `{}`, ctx))
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		if _, ok := trace.PossiblyApplied("7"); !ok {
+			t.Errorf("status %d: not recorded as possibly applied", status)
+		}
+	}
+	trace := &CommandTrace{}
+	ctx := WithCommandTrace(context.Background(), trace)
+	tr := strictTransport(&stubRT{statuses: []int{503}})
+	tr.Cfg.MaxAttempts = 1
+	resp, _ := tr.RoundTrip(jobCmd(t, "completion", `{}`, ctx))
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if _, ok := trace.PossiblyApplied("7"); ok {
+		t.Error("503 recorded as possibly applied")
+	}
+}
