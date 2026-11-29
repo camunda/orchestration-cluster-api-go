@@ -1,3 +1,10 @@
+# [11.0.0-alpha.27](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.26...v11.0.0-alpha.27) (2026-11-29)
+
+
+### Bug Fixes
+
+* redact credentials from the generated client's debug dumps ([#251](https://github.com/camunda/orchestration-cluster-api-go/issues/251)) ([61aaf4a](https://github.com/camunda/orchestration-cluster-api-go/commit/61aaf4af0c33301710e62b6386dde090258f1ea3))
+
 # [11.0.0-alpha.26](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.25...v11.0.0-alpha.26) (2026-11-28)
 
 
