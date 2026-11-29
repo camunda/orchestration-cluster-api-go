@@ -143,6 +143,10 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	// have been applied, or one the worker has taken over.
 	if trace := traceFrom(ctx); trace != nil {
 		if berr := trace.begin(jobKeyOf(req)); berr != nil {
+			// A RoundTripper must close the request body even on error.
+			if req.Body != nil {
+				_ = req.Body.Close()
+			}
 			return nil, berr
 		}
 	}
@@ -285,7 +289,7 @@ type TracedCommand struct {
 	// Failed is set when the command ended in an error or a non-2xx response.
 	Failed bool
 	// Logged is set when the caller already logged the command's failure
-	// (see MarkLogged), so the worker does not log it again.
+	// (see ClaimLog), so the worker does not log it again.
 	Logged bool
 
 	// err is the transport error the command ended in, if any.
@@ -420,21 +424,59 @@ func (t *CommandTrace) possiblyAppliedLocked(jobKey string) (TracedCommand, bool
 	return TracedCommand{}, false
 }
 
-// MarkLogged records that the most recent failed command for jobKey sent with
-// ctx had its failure logged by the caller.
-func MarkLogged(ctx context.Context, jobKey string) {
+// ClaimLog claims, for the caller, the logging of the failed command for
+// jobKey sent with ctx whose error err is or wraps. It reports false when that
+// exact command's failure was already logged (for example by the worker), so
+// each failure is logged exactly once. Matching on err, not on the latest
+// failure for jobKey, keeps a concurrent command's outcome unclaimed. With no
+// trace or no matching command the caller owns the log and it returns true.
+func ClaimLog(ctx context.Context, jobKey string, err error) bool {
 	t, _ := ctx.Value(traceKey{}).(*CommandTrace)
-	if t == nil {
-		return
+	return t.ClaimLog(jobKey, err)
+}
+
+// ClaimLog is the [ClaimLog] function for a trace held directly.
+func (t *CommandTrace) ClaimLog(jobKey string, err error) bool {
+	if t == nil || err == nil {
+		return true
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for i := len(t.commands) - 1; i >= 0; i-- {
-		if c := &t.commands[i]; c.JobKey == jobKey && c.Failed {
+		if c := &t.commands[i]; c.JobKey == jobKey && c.Failed && c.produced(err) {
+			if c.Logged {
+				return false
+			}
 			c.Logged = true
-			return
+			return true
 		}
 	}
+	return true
+}
+
+// ClaimUnloggedUnknown atomically claims the warning for the possibly-applied
+// command for jobKey when it failed with an unknown outcome nobody has logged.
+// It returns that command and true only to the single caller that claimed it.
+func (t *CommandTrace) ClaimUnloggedUnknown(jobKey string) (TracedCommand, bool) {
+	if t == nil {
+		return TracedCommand{}, false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := len(t.commands) - 1; i >= 0; i-- {
+		c := &t.commands[i]
+		if c.JobKey != jobKey {
+			continue
+		}
+		if !c.Failed || c.Result.Unknown || c.Result.Settled != 0 || (c.resp != nil && c.resp.StatusCode < 300) {
+			if c.Failed && c.Result.Unknown && c.Result.Settled == 0 && !c.Logged {
+				c.Logged = true
+				return *c, true
+			}
+			return TracedCommand{}, false
+		}
+	}
+	return TracedCommand{}, false
 }
 
 // AttachResponseError records mapped as the error built from resp, so a traced
