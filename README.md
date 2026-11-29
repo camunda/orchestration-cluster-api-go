@@ -701,6 +701,12 @@ another is still in flight, or after the handler has returned. A command still i
 flight when the handler returns decides the job, so the worker sends nothing.
 Commands sent with a context not derived from the handler's are not tracked.
 
+A generated command (`CompleteJob`, `FailJob`, `ThrowJobError`) the handler sends
+for its own job with the handler's context follows the same rule as the
+`*ActivatedJob` helpers: the worker's job-command retry configuration and the
+job's lease deadline. If such a command, still in flight when the handler
+returned, later ends with an unknown outcome, that outcome is warned about once.
+
 Each worker resolves its job-command retry configuration once, when it is built,
 into a value it owns. Later changes to the client's `Config()` or to a shared
 option value do not reach it.

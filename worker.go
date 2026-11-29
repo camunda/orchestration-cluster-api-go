@@ -458,6 +458,17 @@ func (w *JobWorker) activate(ctx context.Context, maxJobs int) ([]camundaapi.Act
 func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Job,
 	jc JobCommandRetryConfig) (vars map[string]any, err error) {
 	trace := &retry.CommandTrace{}
+	// A generated job command (CompleteJob, FailJob, ThrowJobError) the
+	// handler sends for its own job with this ctx follows the worker's retry
+	// configuration and the job's lease deadline, like the *ActivatedJob
+	// helpers.
+	trace.SetJobPolicy(job.key, func() retry.JobCommandPolicy { return c.jobCommandPolicy(job, jc) })
+	// A command still in flight when the handler returns decides the job; if it
+	// later ends with an unknown outcome nobody logged, warn about it then.
+	trace.OnLateUnknown(func(tc retry.TracedCommand) {
+		c.logJobCommandFailure(jobCommandName(tc.Kind), job.key, jobCommandUnknown, tc.Result.Attempts,
+			errors.New("the command finished after the handler returned"))
+	})
 	// The worker's resolved configuration travels by value: a handler's
 	// commands never read state the worker (or anyone else) can change.
 	ctx = context.WithValue(ctx, workerJobCommandRetryKey{}, jc)

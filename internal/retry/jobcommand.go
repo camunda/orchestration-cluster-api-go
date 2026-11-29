@@ -61,9 +61,9 @@ func WithJobCommandPolicy(ctx context.Context, p JobCommandPolicy) context.Conte
 	return context.WithValue(ctx, policyKey{}, p)
 }
 
-func policyFrom(ctx context.Context) JobCommandPolicy {
-	p, _ := ctx.Value(policyKey{}).(JobCommandPolicy)
-	return p
+func policyFrom(ctx context.Context) (JobCommandPolicy, bool) {
+	p, ok := ctx.Value(policyKey{}).(JobCommandPolicy)
+	return p, ok
 }
 
 // leaseDeadline returns the instant after which an unfenced retry must not be
@@ -129,7 +129,14 @@ func settledResponse(req *http.Request) *http.Response {
 // jobCommandRoundTrip applies the job-command retry rule.
 func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.Response, err error) {
 	ctx := req.Context()
-	policy := policyFrom(ctx)
+	policy, ok := policyFrom(ctx)
+	if !ok {
+		// A command sent through a call that sets no policy (the generated
+		// CompleteJob, FailJob, ThrowJobError) for a job a worker handler is
+		// working on follows that worker's policy: its unfenced-retry mode
+		// and its job's lease deadline.
+		policy = traceFrom(ctx).jobPolicy(jobKeyOf(req))
+	}
 	fenced := hasLeaseToken(req)
 	kind := jobCommandKind(req)
 	retryUnknown := fenced || kind == "completion"
@@ -182,15 +189,8 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	var lastErr error
 	for attempt := 0; attempt < max; attempt++ {
 		if attempt > 0 {
-			if req.Body != nil {
-				if req.GetBody == nil {
-					break
-				}
-				body, err := req.GetBody()
-				if err != nil {
-					break
-				}
-				req.Body = body
+			if req.Body != nil && req.GetBody == nil {
+				break
 			}
 			delay := t.backoff(attempt - 1)
 			// Do not sleep into the lease cutoff only to give up after waking.
@@ -204,6 +204,15 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			// not-applied attempt after an unknown one must not bypass the cutoff.
 			if pastCutoff() {
 				break
+			}
+			// Take a fresh body only once the attempt is certain to be sent,
+			// so no path between here and RoundTrip leaves one unclosed.
+			if req.Body != nil {
+				body, err := req.GetBody()
+				if err != nil {
+					break
+				}
+				req.Body = body
 			}
 		}
 
@@ -322,6 +331,48 @@ type CommandTrace struct {
 	commands []TracedCommand
 	inFlight map[string]int
 	sealed   map[string]bool
+	policies map[string]func() JobCommandPolicy
+	// onLateUnknown is called, once, for a command on a sealed job that ends
+	// with an unknown outcome nobody has logged yet.
+	onLateUnknown func(TracedCommand)
+}
+
+// SetJobPolicy makes fn the source of the policy for a command on jobKey sent
+// with the trace's context through a call that attaches no policy of its own
+// (for example a generated job command), so such a command follows the same
+// retry rule and lease deadline as the worker's own helpers. fn is called once
+// per command and must return a policy with a fresh Result.
+func (t *CommandTrace) SetJobPolicy(jobKey string, fn func() JobCommandPolicy) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.policies == nil {
+		t.policies = map[string]func() JobCommandPolicy{}
+	}
+	t.policies[jobKey] = fn
+}
+
+// jobPolicy returns the policy registered for jobKey, or the zero policy.
+func (t *CommandTrace) jobPolicy(jobKey string) JobCommandPolicy {
+	if t == nil {
+		return JobCommandPolicy{}
+	}
+	t.mu.Lock()
+	fn := t.policies[jobKey]
+	t.mu.Unlock()
+	if fn == nil {
+		return JobCommandPolicy{}
+	}
+	return fn()
+}
+
+// OnLateUnknown sets fn to be called for a command that finishes after its
+// job was sealed (for example one a handler left running on a goroutine) with
+// an unknown outcome nobody has logged. The command is claimed as logged
+// before fn runs, so its outcome is warned about exactly once.
+func (t *CommandTrace) OnLateUnknown(fn func(TracedCommand)) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.onLateUnknown = fn
 }
 
 func traceFrom(ctx context.Context) *CommandTrace {
@@ -501,10 +552,20 @@ func AttachResponseError(resp *http.Response, mapped error) {
 
 func (t *CommandTrace) record(c TracedCommand) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
+	late := t.sealed[c.JobKey] && c.Failed && c.Result.Unknown && c.Result.Settled == 0 && t.onLateUnknown != nil
+	if late {
+		// The worker has already decided the job; nobody else reconciles
+		// this outcome, so claim its warning here.
+		c.Logged = true
+	}
 	t.commands = append(t.commands, c)
 	if t.inFlight[c.JobKey] > 0 {
 		t.inFlight[c.JobKey]--
+	}
+	fn := t.onLateUnknown
+	t.mu.Unlock()
+	if late {
+		fn(c)
 	}
 }
 
