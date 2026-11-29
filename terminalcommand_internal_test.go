@@ -3,8 +3,10 @@ package camunda
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -216,6 +218,44 @@ func TestHandlerPanicAfterTerminalCommandSendsNoFailJob(t *testing.T) {
 			}
 			if srv.failures.Load() != 0 {
 				t.Fatalf("failJob sent %d time(s)", srv.failures.Load())
+			}
+		})
+	}
+}
+
+// A terminal command the handler sent for its own job outside the traced
+// context (so no trace saw it) whose outcome is unknown must never be followed
+// by failJob, and the unknown outcome must be logged as a warning, not dropped.
+// A not-applied (pre-send) error is still the handler's own command: no
+// follow-up either, and it is logged as a failure.
+func TestUntracedOwnJobCommandErrorNeverLeadsToFailJob(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind, key string
+		cause           error
+		wantWarn        bool
+		wantFail        bool
+	}{
+		{"complete timeout", "completion", "9", context.DeadlineExceeded, true, false},
+		{"fail reset", "failure", "9", errors.New("connection reset by peer"), true, false},
+		{"throw timeout", "error", "9", context.DeadlineExceeded, true, false},
+		{"other job's command", "completion", "10", context.DeadlineExceeded, false, true},
+		{"not a job command", "variables", "9", context.DeadlineExceeded, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newAckServer(t, http.StatusNoContent)
+			c, buf := newAckClient(t, srv.URL)
+			job := &Job{key: "9", retries: 3}
+			herr := fmt.Errorf("handler: %w", &url.Error{Op: "Post",
+				URL: srv.URL + "/v2/jobs/" + tc.key + "/" + tc.kind, Err: tc.cause})
+			vars, err := c.invokeHandler(context.Background(), func(context.Context, *Job) (map[string]any, error) {
+				return nil, herr
+			}, job, c.resolveJobCommandRetry(nil))
+			c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+			if got := srv.failures.Load() == 1; got != tc.wantFail {
+				t.Fatalf("failJob sent = %v, want %v", got, tc.wantFail)
+			}
+			if got := countLines(buf.String(), "outcome unknown"); (got == 1) != tc.wantWarn || got > 1 {
+				t.Fatalf("unknown-outcome warnings = %d, want warn=%v; log:\n%s", got, tc.wantWarn, buf.String())
 			}
 		})
 	}
