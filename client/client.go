@@ -366,10 +366,56 @@ func parameterToJson(obj interface{}) (string, error) {
 	return string(jsonBuf), err
 }
 
+// debugDumpRedactedHeaders are the headers whose values a Debug dump replaces with
+// "REDACTED": credentials sent by the client and session cookies set by the server.
+var debugDumpRedactedHeaders = []string{"Authorization", "Proxy-Authorization", "Cookie", "Set-Cookie"}
+
+// redactDebugDumpHeaders returns a copy of h in which every value of a credential
+// header is replaced with "REDACTED". h itself is not modified.
+func redactDebugDumpHeaders(h http.Header) http.Header {
+	redacted := h.Clone()
+	for name, values := range redacted {
+		for _, sensitive := range debugDumpRedactedHeaders {
+			if strings.EqualFold(name, sensitive) {
+				masked := make([]string, len(values))
+				for i := range masked {
+					masked[i] = "REDACTED"
+				}
+				redacted[name] = masked
+				break
+			}
+		}
+	}
+	return redacted
+}
+
+// redactedDumpRequestOut is httputil.DumpRequestOut(request, true) with the
+// credential headers redacted. The request that is sent is unchanged.
+func redactedDumpRequestOut(request *http.Request) ([]byte, error) {
+	dumpReq := request.Clone(request.Context())
+	dumpReq.Header = redactDebugDumpHeaders(request.Header)
+	dump, err := httputil.DumpRequestOut(dumpReq, true)
+	// The clone shares the body: the dump drains it and restores a re-readable
+	// copy on dumpReq only, so hand that copy back to the request being sent.
+	request.Body = dumpReq.Body
+	return dump, err
+}
+
+// redactedDumpResponse is httputil.DumpResponse(resp, true) with the credential
+// headers redacted. The response handed back to the caller is unchanged.
+func redactedDumpResponse(resp *http.Response) ([]byte, error) {
+	dumpResp := *resp
+	dumpResp.Header = redactDebugDumpHeaders(resp.Header)
+	dump, err := httputil.DumpResponse(&dumpResp, true)
+	// As for the request: restore the re-readable body on the real response.
+	resp.Body = dumpResp.Body
+	return dump, err
+}
+
 // callAPI do the request.
 func (c *APIClient) callAPI(request *http.Request) (*http.Response, error) {
 	if c.cfg.Debug {
-		dump, err := httputil.DumpRequestOut(request, true)
+		dump, err := redactedDumpRequestOut(request)
 		if err != nil {
 			return nil, err
 		}
@@ -382,7 +428,7 @@ func (c *APIClient) callAPI(request *http.Request) (*http.Response, error) {
 	}
 
 	if c.cfg.Debug {
-		dump, err := httputil.DumpResponse(resp, true)
+		dump, err := redactedDumpResponse(resp)
 		if err != nil {
 			return resp, err
 		}
