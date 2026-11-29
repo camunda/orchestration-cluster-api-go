@@ -594,29 +594,46 @@ func TestHandlerPossiblyAppliedCommandIsNotAckedAgain(t *testing.T) {
 	}
 }
 
+// stepClock advances its logical time by exactly each Sleep, so cutoff tests
+// do not depend on scheduler or loopback latency.
+type stepClock struct {
+	LiveClock
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *stepClock) Now() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.now }
+func (c *stepClock) Sleep(_ context.Context, d time.Duration) error {
+	c.mu.Lock()
+	c.now = c.now.Add(d)
+	c.mu.Unlock()
+	return nil
+}
+
 // within-lease retries of an unfenced failJob stop at deadline - margin, for
 // not-applied (503) attempts as well as unknown ones.
 func TestWithinLeaseRetriesStopAtDeadline(t *testing.T) {
 	for _, st := range []int{http.StatusServiceUnavailable, http.StatusGatewayTimeout} {
 		t.Run(http.StatusText(st), func(t *testing.T) {
+			clk := &stepClock{now: time.Unix(1000, 0)}
 			var mu sync.Mutex
 			var sent []time.Time
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				mu.Lock()
-				sent = append(sent, time.Now())
+				sent = append(sent, clk.Now())
 				mu.Unlock()
 				w.WriteHeader(st)
 			}))
 			t.Cleanup(srv.Close)
-			c, _ := newAckClient(t, srv.URL,
+			c, _ := newAckClient(t, srv.URL, WithClock(clk),
 				WithRetry(RetryConfig{MaxAttempts: 50, BaseDelay: 10 * time.Millisecond, MaxDelay: 10 * time.Millisecond}),
 				WithJobCommandRetry(JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryWithinLease, LeaseMargin: 20 * time.Millisecond}))
-			deadline := time.Now().Add(80 * time.Millisecond)
+			deadline := clk.Now().Add(80 * time.Millisecond)
 			job := &Job{key: "9", retries: 3, deadline: deadline}
 			c.restAck(context.Background(), job, nil, errors.New("boom"), c.resolveJobCommandRetry(nil))
 			mu.Lock()
 			defer mu.Unlock()
-			if len(sent) == 0 || len(sent) >= 50 {
+			if len(sent) < 2 || len(sent) >= 50 {
 				t.Fatalf("attempts = %d", len(sent))
 			}
 			if last := sent[len(sent)-1]; !last.Before(deadline.Add(-20 * time.Millisecond)) {
@@ -632,13 +649,15 @@ func TestGRPCWithinLeaseRetriesStopAtDeadline(t *testing.T) {
 		t.Run(code.String(), func(t *testing.T) {
 			c, _ := newAckClient(t, "http://127.0.0.1:1",
 				WithRetry(RetryConfig{MaxAttempts: 50, BaseDelay: 10 * time.Millisecond, MaxDelay: 10 * time.Millisecond}))
-			deadline := time.Now().Add(80 * time.Millisecond)
+			clk := &stepClock{now: time.Unix(1000, 0)}
+			c.clock = clk
+			deadline := clk.Now().Add(80 * time.Millisecond)
 			margin := 20 * time.Millisecond
 			var sent []time.Time
 			c.runGRPCJobCommand(context.Background(), &Job{key: "5", deadline: deadline}, "failJob",
 				JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryWithinLease, LeaseMargin: margin},
-				func(context.Context) error { sent = append(sent, time.Now()); return status.Error(code, "x") })
-			if len(sent) == 0 || len(sent) >= 50 {
+				func(context.Context) error { sent = append(sent, clk.Now()); return status.Error(code, "x") })
+			if len(sent) < 2 || len(sent) >= 50 {
 				t.Fatalf("attempts = %d", len(sent))
 			}
 			if !sent[len(sent)-1].Before(deadline.Add(-margin)) {

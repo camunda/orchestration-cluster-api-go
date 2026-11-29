@@ -414,3 +414,51 @@ func TestJobCommandNonRetryable5xxIsUnknown(t *testing.T) {
 		t.Error("503 recorded as possibly applied")
 	}
 }
+
+type closeTracker struct {
+	io.Reader
+	closed atomic.Bool
+}
+
+func (c *closeTracker) Close() error { c.closed.Store(true); return nil }
+
+// A refused command must still close its request body (RoundTripper contract).
+func TestRefusedJobCommandClosesBody(t *testing.T) {
+	trace := &CommandTrace{}
+	trace.Seal("7")
+	ctx := WithCommandTrace(context.Background(), trace)
+	req := jobCmd(t, "completion", `{}`, ctx)
+	body := &closeTracker{Reader: bytes.NewReader(nil)}
+	req.Body = body
+	if _, err := strictTransport(&stubRT{statuses: []int{204}}).RoundTrip(req); !errors.Is(err, ErrTerminalCommandRefused) {
+		t.Fatalf("err = %v, want refusal", err)
+	}
+	if !body.closed.Load() {
+		t.Fatal("request body not closed on refusal")
+	}
+}
+
+// ClaimLog claims only the command that produced err, never a later failure
+// for the same job, and each log is claimed exactly once.
+func TestClaimLogIsCommandSpecific(t *testing.T) {
+	trace := &CommandTrace{}
+	e400, e504 := errors.New("400"), errors.New("504")
+	trace.record(TracedCommand{JobKey: "7", Failed: true, mapped: e400})
+	trace.record(TracedCommand{JobKey: "7", Failed: true, mapped: e504, Result: JobCommandResult{Unknown: true}})
+	if !trace.ClaimLog("7", e400) {
+		t.Fatal("first claim of the 400 refused")
+	}
+	if trace.ClaimLog("7", e400) {
+		t.Fatal("the 400 was claimed twice")
+	}
+	tc, ok := trace.ClaimUnloggedUnknown("7")
+	if !ok || tc.mapped != e504 {
+		t.Fatal("the unlogged 504 was not left for the worker to warn about")
+	}
+	if _, ok := trace.ClaimUnloggedUnknown("7"); ok {
+		t.Fatal("the 504 warning was claimed twice")
+	}
+	if trace.ClaimLog("7", e504) {
+		t.Fatal("the 504 was logged by both the worker and a helper")
+	}
+}

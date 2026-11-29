@@ -469,13 +469,11 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 	ackAllowed := trace.Seal(job.key)
 	if err = markTracedJobCommandErr(err, job, trace); err != nil {
 		if _, ok := ownJobCommandErr(err, job); ok {
-			// A refusal can follow an earlier command whose unknown outcome
-			// nobody logged (e.g. a swallowed generated FailJob error).
-			if errors.Is(err, retry.ErrTerminalCommandRefused) {
-				if tc, ok := trace.PossiblyApplied(job.key); ok {
-					c.warnUnloggedUnknown(tc, job)
-				}
-			}
+			// The returned command error may not be the one with an unknown
+			// outcome (a refusal, or a helper's earlier 400 returned while a
+			// generated FailJob 504 was swallowed): warn about any
+			// possibly-applied command nobody has logged, exactly once.
+			c.warnUnloggedUnknown(trace, job)
 			return vars, err
 		}
 	}
@@ -487,7 +485,7 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 		// A failed command with an unknown outcome that no helper logged (for
 		// example the generated CompleteJob, whose error the handler swallowed)
 		// gets its aggregated warning here, once.
-		c.warnUnloggedUnknown(tc, job)
+		c.warnUnloggedUnknown(trace, job)
 		cause := err
 		if cause == nil {
 			cause = errHandlerAcknowledged
@@ -659,9 +657,12 @@ func (c *CamundaClient) runActivatedJobCommand(ctx context.Context, command stri
 		c.logger.Debug(command+" not sent: a terminal command for this job was already sent", "job", job.key)
 		return &jobCommandError{command: command, jobKey: job.key, err: err, logged: true, possiblyApplied: true}
 	}
-	c.logJobCommandFailure(command, job.key,
-		aggregateOutcome(classifyRESTJobCommandErr(err), policy.Result.Unknown), policy.Result.Attempts, err)
-	retry.MarkLogged(ctx, job.key)
+	// Claim the log for this exact command before logging, so the worker
+	// never logs the same outcome concurrently.
+	if retry.ClaimLog(ctx, job.key, err) {
+		c.logJobCommandFailure(command, job.key,
+			aggregateOutcome(classifyRESTJobCommandErr(err), policy.Result.Unknown), policy.Result.Attempts, err)
+	}
 	return &jobCommandError{command: command, jobKey: job.key, err: err,
 		attempts: policy.Result.Attempts, unknown: policy.Result.Unknown, logged: true}
 }
@@ -682,8 +683,10 @@ func markTracedJobCommandErr(err error, job *Job, trace *retry.CommandTrace) err
 	if !ok {
 		return err
 	}
+	// The worker logs this error itself (logOwnJobCommandErr); claim it so no
+	// other path logs the same command's outcome again.
 	return &jobCommandError{command: jobCommandName(tc.Kind), jobKey: job.key, err: err,
-		attempts: tc.Result.Attempts, unknown: tc.Result.Unknown}
+		attempts: tc.Result.Attempts, unknown: tc.Result.Unknown, logged: !trace.ClaimLog(job.key, err)}
 }
 
 // ownJobCommandErr reports whether err came from a job command the handler sent
@@ -844,9 +847,10 @@ func sleepCtx(ctx context.Context, clock Clock, d time.Duration) error {
 type workerJobCommandRetryKey struct{}
 
 // warnUnloggedUnknown emits the aggregated unknown-outcome warning for a
-// failed handler command that no helper has logged yet.
-func (c *CamundaClient) warnUnloggedUnknown(tc retry.TracedCommand, job *Job) {
-	if tc.Failed && tc.Result.Unknown && tc.Result.Settled == 0 && !tc.Logged {
+// failed handler command that nobody has logged yet. The claim is atomic, so a
+// helper logging the same command concurrently never duplicates it.
+func (c *CamundaClient) warnUnloggedUnknown(trace *retry.CommandTrace, job *Job) {
+	if tc, ok := trace.ClaimUnloggedUnknown(job.key); ok {
 		c.logJobCommandFailure(jobCommandName(tc.Kind), job.key, jobCommandUnknown, tc.Result.Attempts,
 			errors.New("the handler discarded the command error"))
 	}

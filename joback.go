@@ -3,6 +3,7 @@ package camunda
 import (
 	"bytes"
 	"context"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
 	"io"
 	"net/http"
 	"net/url"
@@ -96,7 +97,10 @@ func (c *CamundaClient) postJobAck(ctx context.Context, op, jobKey, suffix strin
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
 		b, _ := io.ReadAll(resp.Body)
-		return &APIError{Status: resp.StatusCode, Body: string(b)}
+		mapped := &APIError{Status: resp.StatusCode, Body: string(b)}
+		// Let the trace recognise this exact command by its error.
+		retry.AttachResponseError(resp, mapped)
+		return mapped
 	}
 	if resp.ContentLength != 0 {
 		// Propagate drain errors (truncated body, deadline expiry) exactly as
