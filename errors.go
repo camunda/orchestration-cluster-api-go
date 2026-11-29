@@ -10,6 +10,7 @@ import (
 	"fmt"
 
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/backpressure"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
 )
 
 // Sentinel errors. Use errors.Is to test for them.
@@ -56,6 +57,14 @@ var (
 	// the command against a superseded activation. The caller asked for fencing and
 	// would not be getting it, which is worth failing over rather than logging.
 	ErrLeaseNotHonored = errors.New("camunda: activation requested a job lease but the server returned no lease token")
+
+	// ErrTerminalCommandRefused is returned, with nothing sent, when a job
+	// handler sends a terminal command (complete, fail, throw error) for its own
+	// job after an earlier one that may have been applied, while another is
+	// still in flight, or after the handler returned. A job activation gets at
+	// most one terminal command, even when an earlier command's outcome is
+	// unknown.
+	ErrTerminalCommandRefused = retry.ErrTerminalCommandRefused
 )
 
 // APIError is returned when the server responds with a non-success HTTP status.

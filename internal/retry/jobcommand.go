@@ -138,6 +138,14 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	if result == nil {
 		result = &JobCommandResult{}
 	}
+	// At most one terminal command per activation: refuse, before anything is
+	// sent, a command on a job that already has one in flight, one that may
+	// have been applied, or one the worker has taken over.
+	if trace := traceFrom(ctx); trace != nil {
+		if berr := trace.begin(jobKeyOf(req)); berr != nil {
+			return nil, berr
+		}
+	}
 	defer func() { traceJobCommand(req, result, resp, err) }()
 
 	// canRetryUnknown reports whether an unknown outcome may be retried now,
@@ -291,12 +299,73 @@ func (c *TracedCommand) produced(err error) bool {
 	return (c.err != nil && errors.Is(err, c.err)) || (c.mapped != nil && errors.Is(err, c.mapped))
 }
 
+// ErrTerminalCommandRefused is returned, without sending anything, for a job
+// command on a job that already has a terminal command in flight, one that may
+// have been applied, or one the worker has taken over (see CommandTrace.Seal).
+// Sending it could apply a second terminal command to the same activation.
+var ErrTerminalCommandRefused = errors.New("camunda: a terminal command for this job was already sent or is in flight; not sending another")
+
 // CommandTrace records every job command sent with a context, so a worker can
 // recognise an error a handler got from a command on its own job even when the
-// command was sent through a call that does not mark its errors.
+// command was sent through a call that does not mark its errors. It also
+// enforces at most one terminal command per activation: a command is refused
+// while another for the same job is in flight, after one that may have been
+// applied, and once the worker has sealed the job.
 type CommandTrace struct {
 	mu       sync.Mutex
 	commands []TracedCommand
+	inFlight map[string]int
+	sealed   map[string]bool
+}
+
+func traceFrom(ctx context.Context) *CommandTrace {
+	t, _ := ctx.Value(traceKey{}).(*CommandTrace)
+	return t
+}
+
+// jobKeyOf returns the job key of a job-command request path.
+func jobKeyOf(req *http.Request) string {
+	return path.Base(path.Dir(strings.TrimSuffix(req.URL.Path, "/")))
+}
+
+// begin reserves the right to send a terminal command for jobKey. It fails
+// with ErrTerminalCommandRefused when the job is sealed, has a command in
+// flight, or has a command that may have been applied.
+func (t *CommandTrace) begin(jobKey string) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.sealed[jobKey] || t.inFlight[jobKey] > 0 {
+		return ErrTerminalCommandRefused
+	}
+	if _, ok := t.possiblyAppliedLocked(jobKey); ok {
+		return ErrTerminalCommandRefused
+	}
+	if t.inFlight == nil {
+		t.inFlight = map[string]int{}
+	}
+	t.inFlight[jobKey]++
+	return nil
+}
+
+// Seal hands jobKey over to the worker: from now on every command for it sent
+// with the trace's context is refused. It reports whether the worker may send
+// its own terminal command, that is whether no command for the job is in
+// flight and none may have been applied.
+func (t *CommandTrace) Seal(jobKey string) bool {
+	if t == nil {
+		return true
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.sealed == nil {
+		t.sealed = map[string]bool{}
+	}
+	t.sealed[jobKey] = true
+	if t.inFlight[jobKey] > 0 {
+		return false
+	}
+	_, applied := t.possiblyAppliedLocked(jobKey)
+	return !applied
 }
 
 type traceKey struct{}
@@ -333,6 +402,10 @@ func (t *CommandTrace) PossiblyApplied(jobKey string) (TracedCommand, bool) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	return t.possiblyAppliedLocked(jobKey)
+}
+
+func (t *CommandTrace) possiblyAppliedLocked(jobKey string) (TracedCommand, bool) {
 	for i := len(t.commands) - 1; i >= 0; i-- {
 		c := &t.commands[i]
 		if c.JobKey != jobKey {
@@ -386,6 +459,9 @@ func (t *CommandTrace) record(c TracedCommand) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.commands = append(t.commands, c)
+	if t.inFlight[c.JobKey] > 0 {
+		t.inFlight[c.JobKey]--
+	}
 }
 
 // traceJobCommand records the command sent with req in the context's trace.
