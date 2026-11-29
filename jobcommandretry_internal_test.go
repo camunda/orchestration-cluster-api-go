@@ -395,7 +395,7 @@ func TestHandlerOwnFacadeCommandErrorIsNotAcked(t *testing.T) {
 			job := &Job{key: "9", retries: 3}
 			vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
 				return nil, tc.send(ctx, c, JobKey(j.key))
-			}, job)
+			}, job, nil)
 			before := srv.completions.Load() + srv.failures.Load() + srv.errorsN.Load()
 			c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
 			if after := srv.completions.Load() + srv.failures.Load() + srv.errorsN.Load(); after != before {
@@ -416,7 +416,7 @@ func TestHandlerOtherJobFacadeCommandErrorStillFails(t *testing.T) {
 	job := &Job{key: "9", retries: 3}
 	vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, _ *Job) (map[string]any, error) {
 		return nil, c.CompleteJob(ctx, JobKey("10"), JobCompletionRequest{})
-	}, job)
+	}, job, nil)
 	c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
 	if got := srv.failures.Load(); got != 1 {
 		t.Fatalf("failJob requests = %d, want 1", got)
@@ -431,7 +431,7 @@ func TestActivatedJobHelperLogsAggregatedOutcomeOnce(t *testing.T) {
 	job := &Job{key: "9", retries: 3}
 	vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
 		return nil, c.CompleteActivatedJob(ctx, j, nil)
-	}, job)
+	}, job, nil)
 	c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
 	if got := srv.failures.Load(); got != 0 {
 		t.Fatalf("failJob requests = %d, want 0", got)
@@ -454,7 +454,7 @@ func TestHandlerSwallowedOwnCommandErrorStillFails(t *testing.T) {
 			t.Fatal("CompleteJob succeeded, want a 400")
 		}
 		return nil, errors.New("business failure")
-	}, job)
+	}, job, nil)
 	c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
 	if got := srv.failures.Load(); got != 1 {
 		t.Fatalf("failJob sent %d times, want 1", got)
@@ -468,12 +468,67 @@ func TestHandlerWrappedOwnCommandErrorIsNotAcked(t *testing.T) {
 	job := &Job{key: "9", retries: 3}
 	vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
 		return nil, fmt.Errorf("completing: %w", c.CompleteJob(ctx, JobKey(j.key), JobCompletionRequest{}))
-	}, job)
+	}, job, nil)
 	if got := srv.failures.Load(); got != 0 {
 		t.Fatalf("failures before ack = %d", got)
 	}
 	c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
 	if got := srv.failures.Load(); got != 0 {
+		t.Fatalf("failJob sent %d times, want 0", got)
+	}
+}
+
+// *ActivatedJob helpers called from a handler follow the worker's job-command
+// override, not only the client's configuration, in both directions.
+func TestActivatedJobHelperUsesWorkerOverride(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		client, worker UnfencedRetryMode
+		want           int32
+	}{
+		{"worker off over client within-lease", UnfencedRetryWithinLease, UnfencedRetryOff, 1},
+		{"worker within-lease over client off", UnfencedRetryOff, UnfencedRetryWithinLease, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newAckServer(t, http.StatusGatewayTimeout, http.StatusNoContent)
+			c, _ := newAckClient(t, srv.URL,
+				WithJobCommandRetry(JobCommandRetryConfig{UnfencedFailAndError: tc.client}))
+			job := &Job{key: "9", retries: 3, deadline: c.clock.Now().Add(time.Minute)}
+			_, _ = c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+				return nil, c.FailActivatedJob(ctx, j, errors.New("boom"))
+			}, job, &JobCommandRetryConfig{UnfencedFailAndError: tc.worker})
+			if got := srv.failures.Load(); got != tc.want {
+				t.Fatalf("failJob requests = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+// A truncated 2xx completion response returned by the handler may mean the job
+// was completed: the worker sends no follow-up failJob.
+func TestHandlerTruncatedCompletionResponseIsNotAcked(t *testing.T) {
+	var failures atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/failure") {
+			failures.Add(1)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"x":`))
+	}))
+	t.Cleanup(srv.Close)
+	c, _ := newAckClient(t, srv.URL)
+	job := &Job{key: "9", retries: 3}
+	vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+		return nil, c.CompleteJob(ctx, JobKey(j.key), JobCompletionRequest{})
+	}, job, nil)
+	if err == nil {
+		t.Fatal("CompleteJob succeeded, want a body read error")
+	}
+	c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+	if got := failures.Load(); got != 0 {
 		t.Fatalf("failJob sent %d times, want 0", got)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -364,5 +365,22 @@ func TestJobCommandWithinLeaseRechecksCutoffBeforeEverySend(t *testing.T) {
 				t.Fatal("nil response and nil error")
 			}
 		})
+	}
+}
+
+// A transport-local deadline (e.g. ResponseHeaderTimeout) while the request
+// context is still live follows the job-command rule; a done context stops.
+func TestJobCommandTransportDeadlineRetried(t *testing.T) {
+	rt := &errRoundTripper{err: fmt.Errorf("timeout awaiting response headers: %w", context.DeadlineExceeded)}
+	_, _ = strictTransport(rt).RoundTrip(jobCmd(t, "completion", `{}`, context.Background()))
+	if rt.n.Load() != 4 {
+		t.Fatalf("attempts = %d, want 4", rt.n.Load())
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	rt = &errRoundTripper{err: context.Canceled}
+	_, _ = strictTransport(rt).RoundTrip(jobCmd(t, "completion", `{}`, ctx))
+	if rt.n.Load() != 1 {
+		t.Fatalf("attempts after cancel = %d, want 1", rt.n.Load())
 	}
 }

@@ -574,7 +574,7 @@ func (w *StreamJobWorker) runSidecarPoll(ctx context.Context, sem chan struct{},
 			go func() {
 				defer wg.Done()
 				defer func() { <-sem }()
-				vars, herr := w.client.invokeHandler(ctx, w.handler, job)
+				vars, herr := w.client.invokeHandler(ctx, w.handler, job, w.jobCommandRetry)
 				ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 				defer cancel()
 				w.client.restAck(ackCtx, job, vars, herr, w.client.resolveJobCommandRetry(w.jobCommandRetry))
@@ -673,7 +673,7 @@ func (w *StreamJobWorker) pollOnce(ctx context.Context) ([]camundaapi.ActivatedJ
 }
 
 func (w *StreamJobWorker) handle(ctx context.Context, gw pb.GatewayClient, job *Job) {
-	vars, err := w.client.invokeHandler(ctx, w.handler, job)
+	vars, err := w.client.invokeHandler(ctx, w.handler, job, w.jobCommandRetry)
 	if jce, ok := ownJobCommandErr(err, job); ok {
 		w.client.logOwnJobCommandErr(job, jce)
 		return

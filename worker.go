@@ -243,7 +243,7 @@ const falconJobResultUnsupported = "Job results (user task corrections/denial, a
 // carrying a job result fails the job instead. Completing it without the result
 // would be wrong, not just lossy: it would approve a task the handler denied.
 func (w *JobWorker) handleFalcon(ctx context.Context, sw *falcon.StreamWorker, job *Job) {
-	vars, err := w.client.invokeHandler(ctx, w.handler, job)
+	vars, err := w.client.invokeHandler(ctx, w.handler, job, w.jobCommandRetry)
 	if err == nil && job.result != nil {
 		w.client.logger.Error("job result not sent: "+falconJobResultUnsupported, "job", job.Key())
 		sw.Fail(job.Key(), max(job.Retries()-1, 0), falconJobResultUnsupported)
@@ -437,7 +437,8 @@ func (w *JobWorker) activate(ctx context.Context, maxJobs int) ([]camundaapi.Act
 // returned error, because that message is sent to the cluster as the incident's
 // error message, where it is both widely visible and durable, and a panic value
 // can carry job-variable content (see camunda/sdk-infra#89).
-func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Job) (vars map[string]any, err error) {
+func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Job,
+	jc *JobCommandRetryConfig) (vars map[string]any, err error) {
 	defer func() {
 		r := recover()
 		if r == nil {
@@ -457,12 +458,15 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 		vars, err = nil, ErrHandlerPanic
 	}()
 	trace := &retry.CommandTrace{}
+	if jc != nil {
+		ctx = context.WithValue(ctx, workerJobCommandRetryKey{}, jc)
+	}
 	vars, err = h(retry.WithCommandTrace(ctx, trace), job)
 	return vars, markTracedJobCommandErr(err, job, trace)
 }
 
 func (w *JobWorker) handle(ctx context.Context, job *Job) {
-	vars, err := w.client.invokeHandler(ctx, w.handler, job)
+	vars, err := w.client.invokeHandler(ctx, w.handler, job, w.jobCommandRetry)
 
 	// Acknowledge the job even while the worker is shutting down: a handler that
 	// already did its work must not have its result dropped because Run's ctx was
@@ -560,7 +564,9 @@ func (e *jobCommandError) Unwrap() error { return e.err }
 // and marks the returned error as the handler's own command error.
 func (c *CamundaClient) runActivatedJobCommand(ctx context.Context, command string, job *Job,
 	send func(context.Context) error) error {
-	policy := c.jobCommandPolicy(job, c.resolveJobCommandRetry(nil))
+	// A handler's helper commands follow its worker's override, if any.
+	override, _ := ctx.Value(workerJobCommandRetryKey{}).(*JobCommandRetryConfig)
+	policy := c.jobCommandPolicy(job, c.resolveJobCommandRetry(override))
 	err := send(retry.WithJobCommandPolicy(ctx, policy))
 	if err == nil {
 		return nil
@@ -743,3 +749,7 @@ func sleepCtx(ctx context.Context, clock Clock, d time.Duration) error {
 	}
 	return clock.Sleep(ctx, d)
 }
+
+// workerJobCommandRetryKey carries a worker's job-command retry override into
+// its handler's context, so *ActivatedJob helpers use the worker's policy.
+type workerJobCommandRetryKey struct{}

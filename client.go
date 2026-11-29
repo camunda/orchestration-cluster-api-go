@@ -158,6 +158,9 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 		retry.AttachResponseError(resp, mapped)
 		return mapped
 	}
+	// A 2xx/3xx with an error (e.g. a truncated body): the command may have
+	// been applied, so record the error and mark the traced command failed.
+	retry.AttachResponseError(resp, err)
 	return err
 }
 

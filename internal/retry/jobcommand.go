@@ -191,7 +191,9 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			if !IsPreSendError(err) {
 				result.Unknown = true
 			}
-			if !isRetryableErr(err) || last {
+			// Stop when the request itself is done; a transport-local
+			// deadline (e.g. ResponseHeaderTimeout) follows the retry rule.
+			if ctx.Err() != nil || errors.Is(err, context.Canceled) || last {
 				return nil, err
 			}
 			if !IsPreSendError(err) && !canRetryUnknown(t.peekBackoff(attempt)) {
@@ -321,6 +323,7 @@ func AttachResponseError(resp *http.Response, mapped error) {
 	for i := range t.commands {
 		if t.commands[i].resp == resp {
 			t.commands[i].mapped = mapped
+			t.commands[i].Failed = true
 		}
 	}
 }
