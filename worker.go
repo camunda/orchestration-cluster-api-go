@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"net/url"
+	"path"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -681,12 +684,44 @@ func markTracedJobCommandErr(err error, job *Job, trace *retry.CommandTrace) err
 	}
 	tc, ok := trace.FailedWith(job.key, err)
 	if !ok {
-		return err
+		return markUntracedJobCommandErr(err, job)
 	}
 	// The worker logs this error itself (logOwnJobCommandErr); claim it so no
 	// other path logs the same command's outcome again.
 	return &jobCommandError{command: jobCommandName(tc.Kind), jobKey: job.key, err: err,
 		attempts: tc.Result.Attempts, unknown: tc.Result.Unknown, logged: !trace.ClaimLog(job.key, err)}
+}
+
+// markUntracedJobCommandErr recognises a transport error from a terminal
+// command the handler sent for its own job outside the handler's context (for
+// example with context.Background()), so no trace recorded it. The request URL
+// in the *url.Error identifies the command. Such an error is the handler's own
+// command failing, not a handler failure: when its outcome is unknown the
+// command may have been applied, so the worker must not send failJob after it.
+// It is marked as an own job-command error (logged once, with a warning for an
+// unknown outcome) and the worker sends nothing.
+func markUntracedJobCommandErr(err error, job *Job) error {
+	var uerr *url.Error
+	if !errors.As(err, &uerr) {
+		return err
+	}
+	u, perr := url.Parse(uerr.URL)
+	if perr != nil {
+		return err
+	}
+	p := strings.TrimSuffix(u.Path, "/")
+	kind := path.Base(p)
+	dir := path.Dir(p)
+	if path.Base(dir) != job.key || path.Base(path.Dir(dir)) != "jobs" {
+		return err
+	}
+	switch kind {
+	case "completion", "failure", "error":
+	default:
+		return err
+	}
+	return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, err: err,
+		attempts: 1, unknown: classifyRESTJobCommandErr(err) == jobCommandUnknown}
 }
 
 // ownJobCommandErr reports whether err came from a job command the handler sent
