@@ -110,7 +110,7 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 	oc.UserAgent = userAgent(cfg)
 	if cfg.HTTPClient != nil {
 		// A user-supplied HTTP client bypasses the SDK's retry,
-		// backpressure, auth, and TLS layers are bypassed (see WithHTTPClient).
+		// backpressure, auth, and TLS layers (see WithHTTPClient).
 		// Job commands still go through a single-attempt job-command layer, so
 		// the one-terminal-command-per-activation guard holds without
 		// enabling SDK retries on the supplied client.
