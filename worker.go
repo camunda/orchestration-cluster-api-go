@@ -454,29 +454,14 @@ func (w *JobWorker) activate(ctx context.Context, maxJobs int) ([]camundaapi.Act
 // can carry job-variable content (see camunda/sdk-infra#89).
 func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Job,
 	jc JobCommandRetryConfig) (vars map[string]any, err error) {
-	defer func() {
-		r := recover()
-		if r == nil {
-			return
-		}
-		// Every attacker-influenceable field is quoted, not just the stack. The
-		// logger writes field values verbatim and one record per line, so a
-		// newline in a panic value — which may be job-variable content — would
-		// otherwise let a handler forge log records. %q escapes newlines and
-		// other control characters while keeping the detail readable.
-		c.logger.Error("job handler panicked; failing the job",
-			"job", fmt.Sprintf("%q", job.Key()),
-			"type", fmt.Sprintf("%q", job.Type()),
-			"panic", fmt.Sprintf("%q", fmt.Sprintf("%v", r)),
-			"stack", fmt.Sprintf("%q", debug.Stack()))
-		// Discard anything the handler returned before panicking.
-		vars, err = nil, ErrHandlerPanic
-	}()
 	trace := &retry.CommandTrace{}
 	// The worker's resolved configuration travels by value: a handler's
 	// commands never read state the worker (or anyone else) can change.
 	ctx = context.WithValue(ctx, workerJobCommandRetryKey{}, jc)
-	vars, err = h(retry.WithCommandTrace(ctx, trace), job)
+	// The panic is recovered inside callHandler, so the one-terminal-command
+	// guard below also runs when a handler completes its job and then panics:
+	// the worker must then not send failJob as a second terminal command.
+	vars, err = c.callHandler(retry.WithCommandTrace(ctx, trace), h, job)
 	// Take the job over before deciding on the worker's own acknowledgement:
 	// a command the handler still has in flight (for example from a goroutine
 	// it left running) is refused from here on, and one already in flight
@@ -517,6 +502,29 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 			logged: true, possiblyApplied: true, unknown: true}
 	}
 	return vars, err
+}
+
+// callHandler runs h, converting a panic into ErrHandlerPanic.
+func (c *CamundaClient) callHandler(ctx context.Context, h JobHandler, job *Job) (vars map[string]any, err error) {
+	defer func() {
+		r := recover()
+		if r == nil {
+			return
+		}
+		// Every attacker-influenceable field is quoted, not just the stack. The
+		// logger writes field values verbatim and one record per line, so a
+		// newline in a panic value — which may be job-variable content — would
+		// otherwise let a handler forge log records. %q escapes newlines and
+		// other control characters while keeping the detail readable.
+		c.logger.Error("job handler panicked; failing the job",
+			"job", fmt.Sprintf("%q", job.Key()),
+			"type", fmt.Sprintf("%q", job.Type()),
+			"panic", fmt.Sprintf("%q", fmt.Sprintf("%v", r)),
+			"stack", fmt.Sprintf("%q", debug.Stack()))
+		// Discard anything the handler returned before panicking.
+		vars, err = nil, ErrHandlerPanic
+	}()
+	return h(ctx, job)
 }
 
 // errHandlerAcknowledged stands in for a nil handler error when the handler

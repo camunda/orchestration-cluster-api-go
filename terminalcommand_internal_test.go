@@ -179,3 +179,44 @@ func TestSharedWorkerJobCommandRetryOptionIsCopied(t *testing.T) {
 		t.Fatalf("handler context carries %#v, want the value %+v", seen, a.jobCmd)
 	}
 }
+
+// A handler that sends a terminal command (applied or with an unknown outcome)
+// and then panics must not make the worker send failJob as a second command.
+func TestHandlerPanicAfterTerminalCommandSendsNoFailJob(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		send   func(ctx context.Context, c *CamundaClient, j *Job) error
+	}{
+		{"completed (helper)", http.StatusNoContent,
+			func(ctx context.Context, c *CamundaClient, j *Job) error { return c.CompleteActivatedJob(ctx, j, nil) }},
+		{"completed (generated)", http.StatusNoContent,
+			func(ctx context.Context, c *CamundaClient, j *Job) error {
+				return c.CompleteJob(ctx, JobKey(j.key), JobCompletionRequest{})
+			}},
+		{"unknown outcome complete", http.StatusGatewayTimeout,
+			func(ctx context.Context, c *CamundaClient, j *Job) error { return c.CompleteActivatedJob(ctx, j, nil) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newAckServer(t, tc.status)
+			c, _ := newAckClient(t, srv.URL)
+			job := &Job{key: "9", retries: 3}
+			var afterFirst int32
+			vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+				_ = tc.send(ctx, c, j)
+				afterFirst = totalCommands(srv)
+				panic("after complete")
+			}, job, c.resolveJobCommandRetry(nil))
+			if !errors.Is(err, ErrHandlerPanic) {
+				t.Errorf("error = %v, want it to match ErrHandlerPanic", err)
+			}
+			c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+			if got := totalCommands(srv); got != afterFirst {
+				t.Fatalf("worker sent %d command(s) after the handler's own", got-afterFirst)
+			}
+			if srv.failures.Load() != 0 {
+				t.Fatalf("failJob sent %d time(s)", srv.failures.Load())
+			}
+		})
+	}
+}
