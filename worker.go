@@ -456,7 +456,9 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 		// Discard anything the handler returned before panicking.
 		vars, err = nil, ErrHandlerPanic
 	}()
-	return h(ctx, job)
+	trace := &retry.CommandTrace{}
+	vars, err = h(retry.WithCommandTrace(ctx, trace), job)
+	return vars, markTracedJobCommandErr(err, job, trace)
 }
 
 func (w *JobWorker) handle(ctx context.Context, job *Job) {
@@ -508,9 +510,18 @@ func (c *CamundaClient) restAck(ctx context.Context, job *Job, vars map[string]a
 
 // logOwnJobCommandErr logs a handler error that came from the handler's own
 // command on its job; no automatic acknowledgement follows it.
+//
+// A *ActivatedJob helper has already logged its aggregated outcome, so only a
+// debug record follows; a command sent through any other call (for example
+// the generated CompleteJob) is logged here, once, with its aggregated outcome.
 func (c *CamundaClient) logOwnJobCommandErr(job *Job, jce *jobCommandError) {
-	c.logger.Warn(jce.command+" sent by the handler failed; not acknowledging the job again",
-		"job", job.key, "error", jce.err)
+	if jce.logged {
+		c.logger.Debug(jce.command+" sent by the handler failed; not acknowledging the job again",
+			"job", job.key, "error", jce.err)
+		return
+	}
+	c.logJobCommandFailure(jce.command, job.key,
+		aggregateOutcome(classifyRESTJobCommandErr(jce.err), jce.unknown), jce.attempts, jce.err)
 }
 
 // CompleteActivatedJob completes an activated job, sending its lease token when
@@ -522,8 +533,9 @@ func (c *CamundaClient) CompleteActivatedJob(ctx context.Context, job *Job, vars
 	if err != nil {
 		return err
 	}
-	ctx = retry.WithJobCommandPolicy(ctx, c.jobCommandPolicy(job, c.resolveJobCommandRetry(nil)))
-	return wrapJobCommandErr("completeJob", job, c.restCompleteJob(ctx, job, vars, result))
+	return c.runActivatedJobCommand(ctx, "completeJob", job, func(ctx context.Context) error {
+		return c.restCompleteJob(ctx, job, vars, result)
+	})
 }
 
 // jobCommandError marks an error returned by a *ActivatedJob method, so a
@@ -531,19 +543,50 @@ func (c *CamundaClient) CompleteActivatedJob(ctx context.Context, job *Job, vars
 // for the same job (the command may already have landed). It unwraps to the
 // underlying error, so errors.As(err, &*APIError) still works.
 type jobCommandError struct {
-	command string
-	jobKey  string
-	err     error
+	command  string
+	jobKey   string
+	err      error
+	attempts int
+	unknown  bool
+	// logged is set when the failure was already logged where it happened.
+	logged bool
 }
 
 func (e *jobCommandError) Error() string { return e.err.Error() }
 func (e *jobCommandError) Unwrap() error { return e.err }
 
-func wrapJobCommandErr(command string, job *Job, err error) error {
+// runActivatedJobCommand sends one job command for a *ActivatedJob helper under
+// the job-command retry rule, logs a failure once with its aggregated outcome,
+// and marks the returned error as the handler's own command error.
+func (c *CamundaClient) runActivatedJobCommand(ctx context.Context, command string, job *Job,
+	send func(context.Context) error) error {
+	policy := c.jobCommandPolicy(job, c.resolveJobCommandRetry(nil))
+	err := send(retry.WithJobCommandPolicy(ctx, policy))
 	if err == nil {
 		return nil
 	}
-	return &jobCommandError{command: command, jobKey: job.key, err: err}
+	c.logJobCommandFailure(command, job.key,
+		aggregateOutcome(classifyRESTJobCommandErr(err), policy.Result.Unknown), policy.Result.Attempts, err)
+	return &jobCommandError{command: command, jobKey: job.key, err: err,
+		attempts: policy.Result.Attempts, unknown: policy.Result.Unknown, logged: true}
+}
+
+// markTracedJobCommandErr marks a handler error as the handler's own command
+// error when the handler sent a job command for job that failed, even through a
+// call that does not mark its errors (the generated CompleteJob, FailJob, …).
+func markTracedJobCommandErr(err error, job *Job, trace *retry.CommandTrace) error {
+	if err == nil {
+		return nil
+	}
+	if _, ok := ownJobCommandErr(err, job); ok {
+		return err
+	}
+	tc, ok := trace.LastFailed(job.key)
+	if !ok {
+		return err
+	}
+	return &jobCommandError{command: jobCommandName(tc.Kind), jobKey: job.key, err: err,
+		attempts: tc.Result.Attempts, unknown: tc.Result.Unknown}
 }
 
 // ownJobCommandErr reports whether err came from a job command the handler sent
@@ -559,8 +602,9 @@ func ownJobCommandErr(err error, job *Job) (*jobCommandError, bool) {
 // FailActivatedJob fails an activated job with cause, decrementing its retries
 // and sending its lease token when it has one, under the job-command retry rule.
 func (c *CamundaClient) FailActivatedJob(ctx context.Context, job *Job, cause error) error {
-	ctx = retry.WithJobCommandPolicy(ctx, c.jobCommandPolicy(job, c.resolveJobCommandRetry(nil)))
-	return wrapJobCommandErr("failJob", job, c.restFailJob(ctx, job, cause))
+	return c.runActivatedJobCommand(ctx, "failJob", job, func(ctx context.Context) error {
+		return c.restFailJob(ctx, job, cause)
+	})
 }
 
 // ThrowActivatedJobError throws a BPMN error for an activated job, sending its
@@ -569,8 +613,9 @@ func (c *CamundaClient) ThrowActivatedJobError(ctx context.Context, job *Job, bp
 	if bpmn == nil {
 		return errors.New("camunda: ThrowActivatedJobError: nil BpmnError")
 	}
-	ctx = retry.WithJobCommandPolicy(ctx, c.jobCommandPolicy(job, c.resolveJobCommandRetry(nil)))
-	return wrapJobCommandErr("throwError", job, c.restThrowError(ctx, job, bpmn))
+	return c.runActivatedJobCommand(ctx, "throwError", job, func(ctx context.Context) error {
+		return c.restThrowError(ctx, job, bpmn)
+	})
 }
 
 // restCompleteJob completes a job over REST. result must already have been passed

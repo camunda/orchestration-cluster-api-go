@@ -368,3 +368,75 @@ func TestHandlerOwnJobCommandErrorIsNotAcked(t *testing.T) {
 		t.Fatalf("other job: failJob requests = %d, want 1", got)
 	}
 }
+
+// A handler error from its own job command sent through the generated facade
+// (which does not mark its errors) is recognised from the command trace: no
+// failJob follows, and the aggregated unknown outcome is logged once.
+func TestHandlerOwnFacadeCommandErrorIsNotAcked(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		send func(ctx context.Context, c *CamundaClient, key JobKey) error
+		word string
+	}{
+		{"complete", func(ctx context.Context, c *CamundaClient, key JobKey) error {
+			return c.CompleteJob(ctx, key, JobCompletionRequest{})
+		}, "completeJob"},
+		{"fail", func(ctx context.Context, c *CamundaClient, key JobKey) error {
+			return c.FailJob(ctx, key, JobFailRequest{})
+		}, "failJob"},
+		{"throwError", func(ctx context.Context, c *CamundaClient, key JobKey) error {
+			return c.ThrowJobError(ctx, key, JobErrorRequest{ErrorCode: "E"})
+		}, "throwError"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newAckServer(t, http.StatusGatewayTimeout, http.StatusServiceUnavailable)
+			c, buf := newAckClient(t, srv.URL)
+			job := &Job{key: "9", retries: 3}
+			vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+				return nil, tc.send(ctx, c, JobKey(j.key))
+			}, job)
+			before := srv.completions.Load() + srv.failures.Load() + srv.errorsN.Load()
+			c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+			if after := srv.completions.Load() + srv.failures.Load() + srv.errorsN.Load(); after != before {
+				t.Fatalf("worker sent %d more job commands, want 0", after-before)
+			}
+			if n := countLines(buf.String(), tc.word+" outcome unknown"); n != 1 {
+				t.Fatalf("unknown-outcome warnings = %d, want 1; log = %q", n, buf.String())
+			}
+		})
+	}
+}
+
+// A handler error unrelated to its own job's commands still fails the job, even
+// when a command on another job failed.
+func TestHandlerOtherJobFacadeCommandErrorStillFails(t *testing.T) {
+	srv := newAckServer(t, http.StatusBadRequest, http.StatusNoContent)
+	c, _ := newAckClient(t, srv.URL)
+	job := &Job{key: "9", retries: 3}
+	vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, _ *Job) (map[string]any, error) {
+		return nil, c.CompleteJob(ctx, JobKey("10"), JobCompletionRequest{})
+	}, job)
+	c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+	if got := srv.failures.Load(); got != 1 {
+		t.Fatalf("failJob requests = %d, want 1", got)
+	}
+}
+
+// The *ActivatedJob helpers log an exhausted unknown outcome (504 then 503) once,
+// with its attempt count, and the worker adds no second warning for it.
+func TestActivatedJobHelperLogsAggregatedOutcomeOnce(t *testing.T) {
+	srv := newAckServer(t, http.StatusGatewayTimeout, http.StatusServiceUnavailable)
+	c, buf := newAckClient(t, srv.URL)
+	job := &Job{key: "9", retries: 3}
+	vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+		return nil, c.CompleteActivatedJob(ctx, j, nil)
+	}, job)
+	c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+	if got := srv.failures.Load(); got != 0 {
+		t.Fatalf("failJob requests = %d, want 0", got)
+	}
+	out := buf.String()
+	if countLines(out, "completeJob outcome unknown after 4 attempts") != 1 || countLines(out, "WARN") != 1 {
+		t.Fatalf("log = %q", out)
+	}
+}

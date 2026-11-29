@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -125,7 +126,7 @@ func settledResponse(req *http.Request) *http.Response {
 }
 
 // jobCommandRoundTrip applies the job-command retry rule.
-func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (*http.Response, error) {
+func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.Response, err error) {
 	ctx := req.Context()
 	policy := policyFrom(ctx)
 	fenced := hasLeaseToken(req)
@@ -136,6 +137,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (*http.Respo
 	if result == nil {
 		result = &JobCommandResult{}
 	}
+	defer func() { traceJobCommand(req, result, resp, err) }()
 
 	// canRetryUnknown reports whether an unknown outcome may be retried now,
 	// after waiting delay.
@@ -245,4 +247,64 @@ func (t *Transport) peekBackoff(attempt int) time.Duration {
 		exp = t.Cfg.MaxDelay
 	}
 	return exp
+}
+
+// TracedCommand is one job command recorded by a CommandTrace.
+type TracedCommand struct {
+	// JobKey is the job the command targeted (from the request path).
+	JobKey string
+	// Kind is the command's path segment ("completion", "failure" or "error").
+	Kind string
+	// Result is what happened across the command's attempts.
+	Result JobCommandResult
+	// Failed is set when the command ended in an error or a non-2xx response.
+	Failed bool
+}
+
+// CommandTrace records every job command sent with a context, so a worker can
+// recognise an error a handler got from a command on its own job even when the
+// command was sent through a call that does not mark its errors.
+type CommandTrace struct {
+	mu       sync.Mutex
+	commands []TracedCommand
+}
+
+type traceKey struct{}
+
+// WithCommandTrace attaches t to ctx; job commands sent with ctx are recorded in it.
+func WithCommandTrace(ctx context.Context, t *CommandTrace) context.Context {
+	return context.WithValue(ctx, traceKey{}, t)
+}
+
+// LastFailed returns the most recent failed command for jobKey, if any.
+func (t *CommandTrace) LastFailed(jobKey string) (TracedCommand, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := len(t.commands) - 1; i >= 0; i-- {
+		if c := t.commands[i]; c.JobKey == jobKey && c.Failed {
+			return c, true
+		}
+	}
+	return TracedCommand{}, false
+}
+
+func (t *CommandTrace) record(c TracedCommand) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.commands = append(t.commands, c)
+}
+
+// traceJobCommand records the command sent with req in the context's trace.
+func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Response, err error) {
+	t, _ := req.Context().Value(traceKey{}).(*CommandTrace)
+	if t == nil {
+		return
+	}
+	p := strings.TrimSuffix(req.URL.Path, "/")
+	t.record(TracedCommand{
+		JobKey: path.Base(path.Dir(p)),
+		Kind:   path.Base(p),
+		Result: *result,
+		Failed: err != nil || resp == nil || resp.StatusCode >= 300,
+	})
 }
