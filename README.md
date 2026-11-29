@@ -208,6 +208,8 @@ precedence over both.
 | `CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS` | — | Max transient-error retry attempts. |
 | `CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS` | — | Base backoff delay for retries, in milliseconds. |
 | `CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS` | — | Max backoff delay for retries, in milliseconds. |
+| `CAMUNDA_JOB_COMMAND_RETRY_UNFENCED` | `off` | Retry of `failJob`/`throwError` sent without a job lease token after an unknown outcome: `off` or `within-lease`. See [Job commands](#job-commands-complete-fail-throw-error). |
+| `CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS` | `2000` | With `within-lease`, stop retrying this many milliseconds before the job deadline. |
 | `CAMUNDA_SDK_EVENTUAL_POLL_DEFAULT_MS` | — | Default eventual-consistency poll timeout, in milliseconds. |
 | `CAMUNDA_SDK_LOG_LEVEL` | `info` | `off`, `error`, `warn`, `info`, `debug`, or `trace`. |
 
@@ -497,24 +499,92 @@ and hides the real error.
 ### Job commands (complete, fail, throw error)
 
 Job commands are **not idempotent**: if a command was applied but its response
-was lost, a retry gets `404 Job not found`. So job commands follow a stricter rule:
+was lost, a retry gets `404 Job not found`. Whether a retry is safe depends on
+whether the command is **fenced by a job lease token**.
 
-- They are retried only when the server says the command was **not applied** —
-  `429` or `503` — or when the connection failed **before** the request was sent
-  (connect refused, DNS, TLS handshake).
-- They are **never** retried on `504`, `502`, `500`, a read timeout, or a
-  connection reset after the request was sent: the outcome is unknown.
-- When the outcome is unknown, the worker does **not** send a follow-up `failJob`.
-  It logs a warning ("… failed: outcome unknown; the job may have completed, otherwise it
-  will time out and be re-activated") and frees the slot. If the command was not
-  applied, the job timeout makes the job available again.
-- A `404` is logged at warn level as "job not found (already completed, failed or
-  timed out)".
+Jobs activated with `withLease` (`WithJobLease(true)` / `WithStreamJobLease(true)`)
+carry a lease token, and the SDK sends it on complete, fail and throw-error. The
+engine (8.10+) applies a command bearing the current token, rejects one bearing a
+stale token with `409` (the job was re-activated), and rejects a command without a
+token on a leased job. A token therefore makes a retried command safe: if the first
+attempt landed, the retry gets `404` or `409` and cannot act on another worker's
+activation. When you hold the `*Job`, use `CompleteActivatedJob`,
+`FailActivatedJob` and `ThrowActivatedJobError` so the token is sent; with the
+generated `CompleteJob` / `FailJob` / `ThrowJobError` set `JobLeaseToken` in the
+request body yourself.
 
-The gRPC streaming worker sends its job commands once, with the same logging
-(`NOT_FOUND` → job not found; `DEADLINE_EXCEEDED` / `UNAVAILABLE` / `UNKNOWN` /
-`INTERNAL` → outcome unknown). Other operations keep the transient retry policy
-above.
+Failures fall into two classes:
+
+- **not-applied**: `429`, `503`, or a connection failure before the request was
+  sent (connect refused, DNS, TLS handshake). Always retried.
+- **unknown**: `502`, `504`, a read timeout, or a connection reset after the
+  request was sent. The command may have been applied.
+
+| Command | Lease token present | No lease token |
+| --- | --- | --- |
+| `completeJob` | Retry not-applied and unknown | Retry not-applied and unknown |
+| `failJob` | Retry not-applied and unknown | Retry not-applied only (default); unknown per the switch below |
+| `throwError` | Retry not-applied and unknown | Same as `failJob` |
+
+`completeJob` is always safe to retry: the handler's side effects are done and the
+completion only reports them. If a retry lands after another worker re-activated
+the job, that worker gets `404` on its own completion — ordinary at-least-once
+behaviour. An unfenced `failJob`/`throwError` is different: once the lease has
+expired, a late retry could fail or error-throw another worker's activation.
+
+Retries use the transient retry policy above (attempt limit and jittered backoff).
+Their outcome:
+
+- `404` on a retry: the first attempt landed or the job is gone. Treated as done
+  (logged at debug); not an error.
+- `409` on a retry of a leased command: the job was re-activated. Treated as
+  superseded (logged at info); not an error.
+- Retries exhausted after an unknown outcome: one warning, "job <key>: <command>
+  outcome unknown after N attempts; the job will time out and be re-activated".
+  No `failJob` is sent — the engine is unreachable, so it would fail the same way.
+
+An error from a job command (including its retries) is never turned into a
+`failJob` for that job. `failJob` is sent only for errors returned by the handler.
+When the handler itself sent a terminal command for its job that may have been
+applied (it succeeded, or its outcome is unknown), the worker sends no second
+terminal command, whatever the handler returns.
+
+**Handlers must be idempotent.** When a job command's outcome stays unknown, the
+job times out and is activated again, so the handler runs again. This is already
+the case under at-least-once delivery.
+
+#### Unfenced `failJob` / `throwError` after an unknown outcome
+
+`WithJobCommandRetry(camunda.JobCommandRetryConfig{...})` (client),
+`CAMUNDA_JOB_COMMAND_RETRY_UNFENCED` / `CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS`
+(environment), and `WithWorkerJobCommandRetry` / `WithStreamJobCommandRetry` (per
+worker) set `UnfencedFailAndError`:
+
+- `off` (default, `camunda.UnfencedRetryOff`): never retry them after an unknown
+  outcome.
+- `within-lease` (`camunda.UnfencedRetryWithinLease`): retry them only while this
+  worker can still hold the job, stopping at the job deadline minus `LeaseMargin`
+  (default 2 s). In this mode every retry of such a command, including a retry
+  after a not-applied failure, stops at that point.
+
+The trade-off: before the deadline no other worker can hold the job, so a retry
+that lands only makes the job available again sooner (fail) or takes the error
+path the handler chose (throw error) instead of waiting out the timeout. After the
+deadline the job may belong to another worker, so retries stop there; the margin
+covers clock skew and request latency. `within-lease` buys faster recovery at the
+cost of trusting the local clock against the job deadline.
+
+Precedence: per-worker option, then client option, then environment, then `off`.
+The client copies the setting when it is built, and each worker resolves its own
+copy when it is created; changing the `*Config` afterwards affects neither.
+Camunda 8 jobs activated without `withLease` are unfenced, so with the default
+their `failJob` behaviour is unchanged.
+
+The gRPC streaming worker applies the same rule to its gRPC commands
+(`RESOURCE_EXHAUSTED` → not applied; `DEADLINE_EXCEEDED` / `UNAVAILABLE` /
+`UNKNOWN` / `INTERNAL` → unknown; `NOT_FOUND` and, on a leased command,
+`FAILED_PRECONDITION` on a retry → done). Other operations keep the transient
+retry policy above.
 
 ## Eventual consistency
 

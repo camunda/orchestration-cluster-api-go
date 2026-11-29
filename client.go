@@ -37,6 +37,11 @@ type CamundaClient struct {
 	// nil when the user supplied WithTransport / WithHTTPClient.
 	pool *sizedTransport
 
+	// cmdRetry and jobCmdRetry are copies of cfg.Retry and cfg.JobCommandRetry
+	// taken when the client is built (see snapshotJobCommandConfig).
+	cmdRetry    RetryConfig
+	jobCmdRetry JobCommandRetryConfig
+
 	// FALCON (nanobpmn command-stream) state, lazily resolved and shared for the
 	// client's lifetime. falconMu guards a probe that caches a definitive result
 	// (nano detected, or confirmed stock) but retries after a transient failure;
@@ -88,6 +93,8 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		base = pool
 	}
 	bp := backpressure.New(backpressureProfile(cfg.BackpressureProfile), clk)
+	// The client is built after the transport chain, which logs through it.
+	cc := &CamundaClient{logger: diag.New(logLevel(cfg.LogLevel), nil, clk)}
 
 	rt := transport.New(transport.Options{
 		Base:          base,
@@ -96,6 +103,7 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		Backpressure:  bp,
 		Exempt:        exemptDrainOps,
 		NonIdempotent: isJobCommand,
+		OnSettled:     func(req *http.Request, status, attempts int) { logJobCommandSettled(cc.logger, req, status, attempts) },
 	}, clk, rnd)
 
 	oc := camundaapi.NewConfiguration()
@@ -112,15 +120,14 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		return nil, err
 	}
 
-	return &CamundaClient{
-		cfg:    cfg,
-		raw:    camundaapi.NewAPIClient(oc),
-		logger: diag.New(logLevel(cfg.LogLevel), nil, clk),
-		bp:     bp,
-		clock:  clk,
-		random: rnd,
-		pool:   pool,
-	}, nil
+	cc.cfg = cfg
+	cc.snapshotJobCommandConfig()
+	cc.raw = camundaapi.NewAPIClient(oc)
+	cc.bp = bp
+	cc.clock = clk
+	cc.random = rnd
+	cc.pool = pool
+	return cc, nil
 }
 
 // Clock returns the clock this client resolves cadence through.
@@ -153,8 +160,13 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 		if errors.As(err, &apiErr) {
 			body = string(apiErr.Body())
 		}
-		return &APIError{Status: status, Body: body}
+		mapped := &APIError{Status: status, Body: body}
+		retry.AttachResponseError(resp, mapped)
+		return mapped
 	}
+	// A 2xx/3xx with an error (e.g. a truncated body): the command may have
+	// been applied, so record the error and mark the traced command failed.
+	retry.AttachResponseError(resp, err)
 	return err
 }
 

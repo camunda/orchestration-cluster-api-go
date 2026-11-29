@@ -36,6 +36,8 @@ type Options struct {
 	// NonIdempotent marks requests (job commands) that are retried only when
 	// the server says they were not applied; see retry.Transport.NonIdempotent.
 	NonIdempotent func(*http.Request) bool
+	// OnSettled is passed to retry.Transport.OnSettled.
+	OnSettled func(req *http.Request, status, attempts int)
 }
 
 // New builds the RoundTripper chain described in the package doc. clock and
@@ -51,7 +53,7 @@ func New(o Options, clock retry.Clock, random retry.Random) http.RoundTripper {
 		o.Auth.Base = inner
 		inner = o.Auth
 	}
-	inner = &retry.Transport{Base: inner, Cfg: o.Retry, Clock: clock, Random: random, NonIdempotent: o.NonIdempotent}
+	inner = &retry.Transport{Base: inner, Cfg: o.Retry, Clock: clock, Random: random, NonIdempotent: o.NonIdempotent, OnSettled: o.OnSettled}
 	if o.Backpressure != nil {
 		inner = &BackpressureTransport{Base: inner, Mgr: o.Backpressure, Exempt: o.Exempt}
 	}

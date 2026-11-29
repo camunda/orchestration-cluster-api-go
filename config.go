@@ -160,6 +160,47 @@ type RetryConfig struct {
 	MaxDelay    time.Duration
 }
 
+// UnfencedRetryMode governs whether failJob and throwError commands sent
+// without a job lease token are retried after an unknown outcome (504, a
+// timeout, or a connection reset after the request was sent).
+type UnfencedRetryMode string
+
+const (
+	// UnfencedRetryOff never retries an unfenced failJob/throwError after an
+	// unknown outcome. This is the default.
+	UnfencedRetryOff UnfencedRetryMode = "off"
+	// UnfencedRetryWithinLease retries them only while the job's activation can
+	// still be held by this worker: until the job deadline minus LeaseMargin.
+	UnfencedRetryWithinLease UnfencedRetryMode = "within-lease"
+)
+
+// ParseUnfencedRetryMode parses "off" or "within-lease" (case-insensitive).
+// An empty string is UnfencedRetryOff.
+func ParseUnfencedRetryMode(s string) (UnfencedRetryMode, error) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "", string(UnfencedRetryOff):
+		return UnfencedRetryOff, nil
+	case string(UnfencedRetryWithinLease):
+		return UnfencedRetryWithinLease, nil
+	}
+	return UnfencedRetryOff, configErrorf("unknown CAMUNDA_JOB_COMMAND_RETRY_UNFENCED %q (expected off/within-lease)", s)
+}
+
+// defaultJobCommandLeaseMargin is the default JobCommandRetryConfig.LeaseMargin.
+const defaultJobCommandLeaseMargin = 2 * time.Second
+
+// JobCommandRetryConfig configures the job-command retry rule (see the README,
+// "Job commands"). It sets the client default; a job worker can override it with
+// WithWorkerJobCommandRetry / WithStreamJobCommandRetry.
+type JobCommandRetryConfig struct {
+	// UnfencedFailAndError is the retry mode for failJob/throwError sent without
+	// a lease token (CAMUNDA_JOB_COMMAND_RETRY_UNFENCED). Default UnfencedRetryOff.
+	UnfencedFailAndError UnfencedRetryMode
+	// LeaseMargin is how long before the job deadline UnfencedRetryWithinLease
+	// stops retrying (CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS). Default 2s.
+	LeaseMargin time.Duration
+}
+
 // TLSConfig holds TLS / mutual-TLS material. Inline PEM values take precedence
 // over the *Path file locations.
 type TLSConfig struct {
@@ -233,9 +274,11 @@ type Config struct {
 	LogLevel            LogLevel
 	EventualPollDefault time.Duration
 
-	Retry          RetryConfig
-	TLS            TLSConfig
-	WorkerDefaults WorkerDefaults
+	Retry RetryConfig
+	// JobCommandRetry configures retries of complete/fail/throw-error.
+	JobCommandRetry JobCommandRetryConfig
+	TLS             TLSConfig
+	WorkerDefaults  WorkerDefaults
 
 	// MaxIdleConns and MaxIdleConnsPerHost size the SDK's own HTTP connection
 	// pool (CAMUNDA_SDK_HTTP_MAX_IDLE_CONNS / CAMUNDA_SDK_HTTP_MAX_IDLE_CONNS_PER_HOST,
@@ -380,6 +423,10 @@ func resolveFromEnv(getenv func(string) string, overrides map[string]string) (*C
 	if err != nil {
 		return nil, err
 	}
+	cfg.JobCommandRetry, err = resolveJobCommandRetry(get)
+	if err != nil {
+		return nil, err
+	}
 	cfg.MaxIdleConns, cfg.MaxIdleConnsPerHost, err = resolveHTTPPool(get)
 	cfg.MaxIdleConnsPinned = strings.TrimSpace(get("CAMUNDA_SDK_HTTP_MAX_IDLE_CONNS")) != ""
 	cfg.MaxIdleConnsPerHostPinned = strings.TrimSpace(get("CAMUNDA_SDK_HTTP_MAX_IDLE_CONNS_PER_HOST")) != ""
@@ -437,6 +484,23 @@ func resolveRetry(get func(...string) string) (RetryConfig, error) {
 		rc.MaxDelay = time.Duration(ms) * time.Millisecond
 	}
 	return rc, nil
+}
+
+func resolveJobCommandRetry(get func(...string) string) (JobCommandRetryConfig, error) {
+	jc := JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryOff, LeaseMargin: defaultJobCommandLeaseMargin}
+	mode, err := ParseUnfencedRetryMode(get("CAMUNDA_JOB_COMMAND_RETRY_UNFENCED"))
+	if err != nil {
+		return jc, err
+	}
+	jc.UnfencedFailAndError = mode
+	if raw := get("CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS"); strings.TrimSpace(raw) != "" {
+		ms, err := parseMillis(raw, "CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS")
+		if err != nil {
+			return jc, err
+		}
+		jc.LeaseMargin = time.Duration(ms) * time.Millisecond
+	}
+	return jc, nil
 }
 
 func resolveWorkerDefaults(get func(...string) string) (WorkerDefaults, error) {
@@ -529,6 +593,20 @@ func (c *Config) Validate() error {
 	if c.Retry.MaxAttempts < 1 {
 		return configErrorf("retry max attempts must be >= 1, got %d", c.Retry.MaxAttempts)
 	}
+<<<<<<< HEAD
+=======
+	switch c.JobCommandRetry.UnfencedFailAndError {
+	case "", UnfencedRetryOff, UnfencedRetryWithinLease:
+	default:
+		return configErrorf("unknown job command unfenced retry mode %q (expected off/within-lease)", c.JobCommandRetry.UnfencedFailAndError)
+	}
+	if c.JobCommandRetry.LeaseMargin < 0 {
+		return configErrorf("job command lease margin must be >= 0, got %s", c.JobCommandRetry.LeaseMargin)
+	}
+	if c.Transport != nil && isNilUnderlyingValue(c.Transport) {
+		return configErrorf("HTTP transport must not be a typed-nil value")
+	}
+>>>>>>> 32314c0 (feat: fence job-command retries by lease token, add unfenced retry switch (#250))
 	if c.HTTPClient != nil && c.Transport != nil {
 		return configErrorf("WithHTTPClient and WithTransport are mutually exclusive; set only one")
 	}
