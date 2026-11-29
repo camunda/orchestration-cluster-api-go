@@ -71,6 +71,9 @@ var ConfigSchema = []ConfigField{
 	{Keys: []string{"CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS"}, Description: "Base backoff delay for retries, in milliseconds."},
 	{Keys: []string{"CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS"}, Description: "Max backoff delay for retries, in milliseconds."},
 
+	{Keys: []string{"CAMUNDA_JOB_COMMAND_RETRY_UNFENCED"}, Default: "off", Description: "Retry of failJob/throwError sent without a job lease token after an unknown outcome: off or within-lease."},
+	{Keys: []string{"CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS"}, Default: "2000", Description: "With within-lease, stop retrying this many milliseconds before the job deadline."},
+
 	{Keys: []string{"CAMUNDA_SDK_HTTP_MAX_IDLE_CONNS"}, Default: "256", Description: "Max idle (keep-alive) HTTP connections across all hosts."},
 	{Keys: []string{"CAMUNDA_SDK_HTTP_MAX_IDLE_CONNS_PER_HOST"}, Default: "256", Description: "Max idle (keep-alive) HTTP connections per host. Size to at least the sum of the workers' max concurrent jobs plus pollers; raise CAMUNDA_SDK_HTTP_MAX_IDLE_CONNS too (or set it to 0), since it caps the idle pool across all hosts."},
 

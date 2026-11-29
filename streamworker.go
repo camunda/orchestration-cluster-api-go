@@ -91,6 +91,8 @@ type StreamJobWorker struct {
 	pollBackoff      StreamPollBackoff
 	tenantIDs        []string
 	withLease        bool
+	jobCommandRetry  *JobCommandRetryConfig
+	jobCmd           JobCommandRetryConfig // resolved once in NewStreamJobWorker
 	// streamUp reports whether a gRPC stream is currently open. The sidecar poll
 	// only backs off while it is: during a stream outage the poll is the only
 	// delivery channel and must run at the base interval.
@@ -227,6 +229,13 @@ func WithStreamTenantIDs(ids ...string) StreamWorkerOption {
 	return func(w *StreamJobWorker) { w.tenantIDs = ids }
 }
 
+// WithStreamJobCommandRetry sets this worker's job-command retry configuration,
+// overriding the client's (WithJobCommandRetry, then the environment). An empty
+// mode or a non-positive margin keeps the client's value for that field.
+func WithStreamJobCommandRetry(jc JobCommandRetryConfig) StreamWorkerOption {
+	return func(w *StreamJobWorker) { w.jobCommandRetry = &jc }
+}
+
 // WithStreamJobLease requests leased jobs. Each job then carries a distinct
 // lease token, which this worker sends back on complete, fail, and throw-error.
 // The engine rejects a command bearing a stale token, fencing the job against a
@@ -326,6 +335,9 @@ func (c *CamundaClient) NewStreamJobWorker(jobType string, handler JobHandler, o
 		// An empty tenant option must not erase the default-tenant rule.
 		w.tenantIDs = defaultTenantIDs(c.cfg.DefaultTenantID)
 	}
+	// Resolve once, into a value the worker owns: later client or option
+	// changes cannot reach this worker, and its acks read no shared state.
+	w.jobCmd = c.resolveJobCommandRetry(w.jobCommandRetry)
 	w.startupDelay = startupJitter(c.random, wd.StartupJitterMaxSeconds)
 	return w
 }
@@ -566,10 +578,10 @@ func (w *StreamJobWorker) runSidecarPoll(ctx context.Context, sem chan struct{},
 			go func() {
 				defer wg.Done()
 				defer func() { <-sem }()
-				vars, herr := w.client.invokeHandler(ctx, w.handler, job)
+				vars, herr := w.client.invokeHandler(ctx, w.handler, job, &w.jobCmd)
 				ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 				defer cancel()
-				w.client.restAck(ackCtx, job, vars, herr)
+				w.client.restAck(ackCtx, job, vars, herr, w.jobCmd)
 			}()
 		}
 		if err == nil {
@@ -665,7 +677,11 @@ func (w *StreamJobWorker) pollOnce(ctx context.Context) ([]camundaapi.ActivatedJ
 }
 
 func (w *StreamJobWorker) handle(ctx context.Context, gw pb.GatewayClient, job *Job) {
-	vars, err := w.client.invokeHandler(ctx, w.handler, job)
+	vars, err := w.client.invokeHandler(ctx, w.handler, job, &w.jobCmd)
+	if jce, ok := ownJobCommandErr(err, job); ok {
+		w.client.logOwnJobCommandErr(job, jce)
+		return
+	}
 
 	// Acknowledge even while shutting down so a completed handler's result is not
 	// dropped because Run's ctx was canceled. Bound the ack with its own timeout.
@@ -707,9 +723,11 @@ func (w *StreamJobWorker) completeJob(ctx context.Context, gw pb.GatewayClient, 
 	if job.leaseToken != "" {
 		req.JobLeaseToken = &job.leaseToken
 	}
-	if _, err := gw.CompleteJob(ctx, req); err != nil {
-		w.client.logJobCommandFailure("complete job", job.key, classifyGRPCJobCommandErr(err), err)
-	}
+	w.client.runGRPCJobCommand(ctx, job, "completeJob", w.jobCmd,
+		func(ctx context.Context) error {
+			_, err := gw.CompleteJob(ctx, req)
+			return err
+		})
 }
 
 func (w *StreamJobWorker) failJob(ctx context.Context, gw pb.GatewayClient, job *Job, cause error) {
@@ -729,9 +747,11 @@ func (w *StreamJobWorker) failJob(ctx context.Context, gw pb.GatewayClient, job 
 	if job.leaseToken != "" {
 		req.JobLeaseToken = &job.leaseToken
 	}
-	if _, err := gw.FailJob(ctx, req); err != nil {
-		w.client.logJobCommandFailure("fail job", job.key, classifyGRPCJobCommandErr(err), err)
-	}
+	w.client.runGRPCJobCommand(ctx, job, "failJob", w.jobCmd,
+		func(ctx context.Context) error {
+			_, err := gw.FailJob(ctx, req)
+			return err
+		})
 }
 
 func (w *StreamJobWorker) throwError(ctx context.Context, gw pb.GatewayClient, job *Job, bpmn *BpmnError) {
@@ -749,7 +769,9 @@ func (w *StreamJobWorker) throwError(ctx context.Context, gw pb.GatewayClient, j
 	if job.leaseToken != "" {
 		req.JobLeaseToken = &job.leaseToken
 	}
-	if _, err := gw.ThrowError(ctx, req); err != nil {
-		w.client.logJobCommandFailure("throw job error", job.key, classifyGRPCJobCommandErr(err), err)
-	}
+	w.client.runGRPCJobCommand(ctx, job, "throwError", w.jobCmd,
+		func(ctx context.Context) error {
+			_, err := gw.ThrowError(ctx, req)
+			return err
+		})
 }

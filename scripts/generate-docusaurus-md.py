@@ -611,6 +611,8 @@ CONFIGURATION_TYPES = [
     "AuthStrategy",
     "TLSConfig",
     "RetryConfig",
+    "JobCommandRetryConfig",
+    "UnfencedRetryMode",
     "WorkerDefaults",
     "BackpressureProfile",
     "LogLevel",
