@@ -241,18 +241,24 @@ func ackScenarios() []func(c *CamundaClient, ctx context.Context) {
 	plain := &Job{key: "1/2", retries: 3}
 	leased := &Job{key: "7", retries: 0, leaseToken: "tok"}
 	return []func(*CamundaClient, context.Context){
-		func(c *CamundaClient, ctx context.Context) { c.restAck(ctx, plain, nil, nil) },
-		func(c *CamundaClient, ctx context.Context) { c.restAck(ctx, plain, map[string]any{}, nil) },
+		func(c *CamundaClient, ctx context.Context) { c.restAck(ctx, plain, nil, nil, JobCommandRetryConfig{}) },
 		func(c *CamundaClient, ctx context.Context) {
-			c.restAck(ctx, leased, map[string]any{"a": 1.0, "n": map[string]any{"b": "x"}}, nil)
-		},
-		func(c *CamundaClient, ctx context.Context) { c.restAck(ctx, plain, nil, errors.New("boom")) },
-		func(c *CamundaClient, ctx context.Context) { c.restAck(ctx, leased, nil, errors.New("")) },
-		func(c *CamundaClient, ctx context.Context) {
-			c.restAck(ctx, plain, nil, &BpmnError{Code: "E1"})
+			c.restAck(ctx, plain, map[string]any{}, nil, JobCommandRetryConfig{})
 		},
 		func(c *CamundaClient, ctx context.Context) {
-			c.restAck(ctx, leased, nil, &BpmnError{Code: "E2", Message: "m", Variables: map[string]any{"v": true}})
+			c.restAck(ctx, leased, map[string]any{"a": 1.0, "n": map[string]any{"b": "x"}}, nil, JobCommandRetryConfig{})
+		},
+		func(c *CamundaClient, ctx context.Context) {
+			c.restAck(ctx, plain, nil, errors.New("boom"), JobCommandRetryConfig{})
+		},
+		func(c *CamundaClient, ctx context.Context) {
+			c.restAck(ctx, leased, nil, errors.New(""), JobCommandRetryConfig{})
+		},
+		func(c *CamundaClient, ctx context.Context) {
+			c.restAck(ctx, plain, nil, &BpmnError{Code: "E1"}, JobCommandRetryConfig{})
+		},
+		func(c *CamundaClient, ctx context.Context) {
+			c.restAck(ctx, leased, nil, &BpmnError{Code: "E2", Message: "m", Variables: map[string]any{"v": true}}, JobCommandRetryConfig{})
 		},
 	}
 }
@@ -300,9 +306,9 @@ func TestRESTAckLightPathLogsAPIError(t *testing.T) {
 	}
 	buf := &syncBuffer{}
 	c.logger = diag.New(diag.LevelTrace, buf, c.clock)
-	c.restAck(context.Background(), &Job{key: "9", retries: 1}, nil, nil)
+	c.restAck(context.Background(), &Job{key: "9", retries: 1}, nil, nil, JobCommandRetryConfig{})
 	out := buf.String()
-	if !strings.Contains(out, "complete job failed") || !strings.Contains(out, "409") || !strings.Contains(out, "nope") {
+	if !strings.Contains(out, "completeJob failed") || !strings.Contains(out, "409") || !strings.Contains(out, "nope") {
 		t.Fatalf("log = %q, want complete-job failure with status 409 and body", out)
 	}
 }
@@ -335,7 +341,7 @@ func benchAck(b *testing.B, generated bool) {
 			}
 			continue
 		}
-		c.restAck(ctx, job, nil, nil)
+		c.restAck(ctx, job, nil, nil, JobCommandRetryConfig{})
 	}
 }
 
@@ -392,9 +398,9 @@ func TestRESTAckLightPathLogsDrainError(t *testing.T) {
 	}
 	buf := &syncBuffer{}
 	c.logger = diag.New(diag.LevelTrace, buf, c.clock)
-	c.restAck(context.Background(), &Job{key: "9", retries: 1}, nil, nil)
-	if out := buf.String(); !strings.Contains(out, "complete job failed") {
-		t.Fatalf("log = %q, want complete-job failure for truncated body", out)
+	c.restAck(context.Background(), &Job{key: "9", retries: 1}, nil, nil, JobCommandRetryConfig{})
+	if out := buf.String(); !strings.Contains(out, "completeJob outcome unknown") {
+		t.Fatalf("log = %q, want complete-job unknown outcome for truncated body", out)
 	}
 }
 

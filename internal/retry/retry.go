@@ -45,13 +45,20 @@ type Transport struct {
 	// Random draws the jitter. Required; transport.New always sets it.
 	Random Random
 
-	// NonIdempotent marks requests (job commands: completion, failure, error)
-	// that must not be replayed when their outcome is unknown. Such a request is
-	// retried only when the server says it was not applied (429, 503) or when the
-	// connection failed before the request was sent. A 502, 504, other status, or
-	// a transport error after the request was sent is returned after one attempt.
-	// If nil, every request follows the default policy.
+	// NonIdempotent marks job commands (completion, failure, error). They follow
+	// the job-command retry rule instead of the default policy: not-applied
+	// failures (429, 503, a connection failure before send) are always retried;
+	// unknown outcomes (502, 504, a transport error after send) are retried for
+	// completions and for commands carrying a jobLeaseToken, and for unfenced
+	// failure/error only as a JobCommandPolicy on the request context allows. A
+	// 404 on a retry, or a 409 on a retry of a fenced command, means the command
+	// is done and is returned as 204. If nil, every request follows the default
+	// policy.
 	NonIdempotent func(*http.Request) bool
+
+	// OnSettled, if set, is called when a job-command retry got status (404, or
+	// 409 on a fenced command) and was treated as done after attempts requests.
+	OnSettled func(req *http.Request, status, attempts int)
 }
 
 // IsNotAppliedStatus reports whether a status code means the server did not
@@ -199,7 +206,9 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	ctx := req.Context()
 
-	strict := t.NonIdempotent != nil && t.NonIdempotent(req)
+	if t.NonIdempotent != nil && t.NonIdempotent(req) {
+		return t.jobCommandRoundTrip(req, max)
+	}
 
 	var lastResp *http.Response
 	var lastErr error
@@ -225,16 +234,13 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		resp, err := t.base().RoundTrip(req)
 		if err != nil {
 			lastErr, lastResp = err, nil
-			if !isRetryableErr(err) || (strict && !IsPreSendError(err)) || attempt == max-1 {
+			if !isRetryableErr(err) || attempt == max-1 {
 				return nil, err
 			}
 			continue
 		}
 
 		retryable := IsRetryableStatus(resp.StatusCode)
-		if strict {
-			retryable = IsNotAppliedStatus(resp.StatusCode)
-		}
 		if !retryable || isTerminalGatewayTimeout(resp) || attempt == max-1 {
 			return resp, nil
 		}

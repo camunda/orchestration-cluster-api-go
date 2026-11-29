@@ -1,0 +1,273 @@
+package camunda
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/diag"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+// ackServer answers job commands with the statuses in order (the last repeats)
+// and counts requests per command.
+type ackServer struct {
+	*httptest.Server
+	completions, failures, errorsN atomic.Int32
+	bodies                         chan string
+}
+
+func newAckServer(t *testing.T, statuses ...int) *ackServer {
+	t.Helper()
+	s := &ackServer{bodies: make(chan string, 64)}
+	var n atomic.Int32
+	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		select {
+		case s.bodies <- string(b):
+		default:
+		}
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/completion"):
+			s.completions.Add(1)
+		case strings.HasSuffix(r.URL.Path, "/failure"):
+			s.failures.Add(1)
+		case strings.HasSuffix(r.URL.Path, "/error"):
+			s.errorsN.Add(1)
+		}
+		i := int(n.Add(1)) - 1
+		if i >= len(statuses) {
+			i = len(statuses) - 1
+		}
+		w.WriteHeader(statuses[i])
+	}))
+	t.Cleanup(s.Close)
+	return s
+}
+
+func newAckClient(t *testing.T, url string, opts ...Option) (*CamundaClient, *syncBuffer) {
+	t.Helper()
+	opts = append([]Option{
+		WithRestAddress(url), WithLogLevel(LogOff),
+		WithRetry(RetryConfig{MaxAttempts: 4, BaseDelay: time.Millisecond, MaxDelay: 2 * time.Millisecond}),
+	}, opts...)
+	c, err := New(opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := &syncBuffer{}
+	c.logger = diag.New(diag.LevelDebug, buf, c.clock)
+	return c, buf
+}
+
+func countLines(out, substr string) int {
+	n := 0
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, substr) {
+			n++
+		}
+	}
+	return n
+}
+
+// Retries exhausted after an unknown outcome: no failJob, exactly one warn log.
+func TestJobCommandRetriesExhaustedNoFailJobOneWarn(t *testing.T) {
+	srv := newAckServer(t, http.StatusGatewayTimeout)
+	c, buf := newAckClient(t, srv.URL)
+	c.restAck(context.Background(), &Job{key: "9", retries: 3, leaseToken: "tok"}, nil, nil, c.resolveJobCommandRetry(nil))
+	if got := srv.completions.Load(); got != 4 {
+		t.Fatalf("completions = %d, want 4", got)
+	}
+	if got := srv.failures.Load(); got != 0 {
+		t.Fatalf("failJob requests = %d, want 0", got)
+	}
+	out := buf.String()
+	want := "job 9: completeJob outcome unknown after 4 attempts; the job will time out and be re-activated"
+	if countLines(out, want) != 1 || countLines(out, "WARN") != 1 {
+		t.Fatalf("log = %q, want exactly one warn %q", out, want)
+	}
+}
+
+// 404 on a retry is done: no error log, no failJob, a debug record.
+func TestJobCommandNotFoundOnRetryIsDone(t *testing.T) {
+	srv := newAckServer(t, http.StatusGatewayTimeout, http.StatusNotFound)
+	c, buf := newAckClient(t, srv.URL)
+	c.restAck(context.Background(), &Job{key: "9", retries: 3}, nil, nil, c.resolveJobCommandRetry(nil))
+	out := buf.String()
+	if srv.failures.Load() != 0 || strings.Contains(out, "WARN") || strings.Contains(out, "ERROR") {
+		t.Fatalf("failures = %d, log = %q", srv.failures.Load(), out)
+	}
+	if !strings.Contains(out, "completeJob retry found no job") {
+		t.Fatalf("log = %q, want debug record", out)
+	}
+}
+
+// 409 on a retry of a leased command is superseded: logged at info, not an error.
+func TestJobCommandConflictOnLeasedRetryIsSuperseded(t *testing.T) {
+	srv := newAckServer(t, http.StatusGatewayTimeout, http.StatusConflict)
+	c, buf := newAckClient(t, srv.URL)
+	c.restAck(context.Background(), &Job{key: "9", retries: 3, leaseToken: "tok"}, nil, errors.New("boom"), c.resolveJobCommandRetry(nil))
+	out := buf.String()
+	if srv.failures.Load() != 2 || strings.Contains(out, "WARN") || strings.Contains(out, "ERROR") {
+		t.Fatalf("failures = %d, log = %q", srv.failures.Load(), out)
+	}
+	if countLines(out, "stale lease token") != 1 || countLines(out, "INFO") != 1 {
+		t.Fatalf("log = %q, want one info record", out)
+	}
+}
+
+// An unfenced failJob after an unknown outcome is not retried when off, and is
+// retried within the lease when within-lease.
+func TestJobCommandUnfencedFailSwitch(t *testing.T) {
+	for _, tc := range []struct {
+		mode UnfencedRetryMode
+		want int32
+	}{
+		{UnfencedRetryOff, 1},
+		{UnfencedRetryWithinLease, 2},
+	} {
+		srv := newAckServer(t, http.StatusGatewayTimeout, http.StatusNoContent)
+		c, _ := newAckClient(t, srv.URL)
+		job := &Job{key: "9", retries: 3, deadline: c.clock.Now().Add(time.Minute)}
+		c.restAck(context.Background(), job, nil, errors.New("boom"), c.resolveJobCommandRetry(&JobCommandRetryConfig{UnfencedFailAndError: tc.mode}))
+		if got := srv.failures.Load(); got != tc.want {
+			t.Errorf("%s: failJob requests = %d, want %d", tc.mode, got, tc.want)
+		}
+	}
+}
+
+// A handler error still fails the job.
+func TestJobCommandHandlerErrorFailsJob(t *testing.T) {
+	srv := newAckServer(t, http.StatusNoContent)
+	c, _ := newAckClient(t, srv.URL)
+	c.restAck(context.Background(), &Job{key: "9", retries: 3}, nil, errors.New("handler boom"), c.resolveJobCommandRetry(nil))
+	if srv.failures.Load() != 1 || srv.completions.Load() != 0 {
+		t.Fatalf("failures = %d, completions = %d", srv.failures.Load(), srv.completions.Load())
+	}
+}
+
+// The client helpers send the job's lease token.
+func TestActivatedJobHelpersSendLeaseToken(t *testing.T) {
+	srv := newAckServer(t, http.StatusNoContent)
+	c, _ := newAckClient(t, srv.URL)
+	job := &Job{key: "9", retries: 3, leaseToken: "tok-9"}
+	ctx := context.Background()
+	if err := c.CompleteActivatedJob(ctx, job, map[string]any{"a": 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.FailActivatedJob(ctx, job, errors.New("x")); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.ThrowActivatedJobError(ctx, job, &BpmnError{Code: "E"}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		if b := <-srv.bodies; !strings.Contains(b, `"jobLeaseToken":"tok-9"`) {
+			t.Fatalf("body %d = %s, want lease token", i, b)
+		}
+	}
+}
+
+// Precedence: per-worker option, then explicit client config, then
+// environment, then default off.
+func TestJobCommandRetryPrecedence(t *testing.T) {
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+
+	cfg, err := loadConfig(noEnv, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.JobCommandRetry != (JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryOff, LeaseMargin: 2 * time.Second}) {
+		t.Fatalf("default = %+v", cfg.JobCommandRetry)
+	}
+
+	withinEnv := env(map[string]string{
+		"CAMUNDA_JOB_COMMAND_RETRY_UNFENCED":        "within-lease",
+		"CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS": "500",
+	})
+	cfg, err = loadConfig(withinEnv, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.JobCommandRetry != (JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryWithinLease, LeaseMargin: 500 * time.Millisecond}) {
+		t.Fatalf("env = %+v", cfg.JobCommandRetry)
+	}
+
+	cfg, err = loadConfig(withinEnv, nil, WithJobCommandRetry(JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryOff}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.JobCommandRetry.UnfencedFailAndError != UnfencedRetryOff || cfg.JobCommandRetry.LeaseMargin != 500*time.Millisecond {
+		t.Fatalf("client over env = %+v", cfg.JobCommandRetry)
+	}
+
+	c := &CamundaClient{cfg: cfg}
+	if got := c.resolveJobCommandRetry(nil); got.UnfencedFailAndError != UnfencedRetryOff {
+		t.Fatalf("no worker override = %+v", got)
+	}
+	got := c.resolveJobCommandRetry(&JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryWithinLease, LeaseMargin: time.Second})
+	if got != (JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryWithinLease, LeaseMargin: time.Second}) {
+		t.Fatalf("worker over client = %+v", got)
+	}
+
+	if _, err := loadConfig(env(map[string]string{"CAMUNDA_JOB_COMMAND_RETRY_UNFENCED": "always"}), nil); !errors.Is(err, ErrConfig) {
+		t.Fatalf("always: err = %v, want ErrConfig", err)
+	}
+
+	// The worker options carry the override to the worker.
+	w := (&CamundaClient{cfg: cfg, random: LiveRandom{}, clock: LiveClock{}}).NewJobWorker("t", nil,
+		WithWorkerJobCommandRetry(JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryWithinLease}))
+	if w.jobCommandRetry == nil || w.jobCommandRetry.UnfencedFailAndError != UnfencedRetryWithinLease {
+		t.Fatalf("worker option not applied: %+v", w.jobCommandRetry)
+	}
+}
+
+// The gRPC stream worker applies the same rule.
+func TestGRPCJobCommandRule(t *testing.T) {
+	unknown := status.Error(codes.DeadlineExceeded, "slow")
+	for _, tc := range []struct {
+		name    string
+		command string
+		token   string
+		mode    UnfencedRetryMode
+		errs    []error
+		calls   int
+		logWarn int
+	}{
+		{"complete unfenced unknown retried", "completeJob", "", UnfencedRetryOff, []error{unknown, nil}, 2, 0},
+		{"complete leased unknown retried", "completeJob", "t", UnfencedRetryOff, []error{unknown, nil}, 2, 0},
+		{"fail unfenced off not retried", "failJob", "", UnfencedRetryOff, []error{unknown, nil}, 1, 1},
+		{"fail unfenced within-lease retried", "failJob", "", UnfencedRetryWithinLease, []error{unknown, nil}, 2, 0},
+		{"fail leased retried", "failJob", "t", UnfencedRetryOff, []error{unknown, nil}, 2, 0},
+		{"not found on retry is done", "throwError", "t", UnfencedRetryOff, []error{unknown, status.Error(codes.NotFound, "")}, 2, 0},
+		{"stale lease on retry is done", "failJob", "t", UnfencedRetryOff, []error{unknown, status.Error(codes.FailedPrecondition, "")}, 2, 0},
+		{"exhausted", "completeJob", "", UnfencedRetryOff, []error{unknown}, 4, 1},
+		{"backpressure retried", "failJob", "", UnfencedRetryOff, []error{status.Error(codes.ResourceExhausted, ""), nil}, 2, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, buf := newAckClient(t, "http://127.0.0.1:1")
+			job := &Job{key: "5", leaseToken: tc.token, deadline: c.clock.Now().Add(time.Minute)}
+			calls := 0
+			c.runGRPCJobCommand(context.Background(), job, tc.command, JobCommandRetryConfig{UnfencedFailAndError: tc.mode, LeaseMargin: time.Second},
+				func(context.Context) error {
+					i := min(calls, len(tc.errs)-1)
+					calls++
+					return tc.errs[i]
+				})
+			if calls != tc.calls {
+				t.Errorf("calls = %d, want %d", calls, tc.calls)
+			}
+			if got := countLines(buf.String(), "WARN"); got != tc.logWarn {
+				t.Errorf("warn lines = %d, want %d: %q", got, tc.logWarn, buf.String())
+			}
+		})
+	}
+}

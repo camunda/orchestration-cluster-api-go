@@ -88,6 +88,8 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		base = pool
 	}
 	bp := backpressure.New(backpressureProfile(cfg.BackpressureProfile), clk)
+	// The client is built after the transport chain, which logs through it.
+	cc := &CamundaClient{logger: diag.New(logLevel(cfg.LogLevel), nil, clk)}
 
 	rt := transport.New(transport.Options{
 		Base:          base,
@@ -96,6 +98,7 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		Backpressure:  bp,
 		Exempt:        exemptDrainOps,
 		NonIdempotent: isJobCommand,
+		OnSettled:     func(req *http.Request, status, attempts int) { logJobCommandSettled(cc.logger, req, status, attempts) },
 	}, clk, rnd)
 
 	oc := camundaapi.NewConfiguration()
@@ -112,15 +115,13 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		return nil, err
 	}
 
-	return &CamundaClient{
-		cfg:    cfg,
-		raw:    camundaapi.NewAPIClient(oc),
-		logger: diag.New(logLevel(cfg.LogLevel), nil, clk),
-		bp:     bp,
-		clock:  clk,
-		random: rnd,
-		pool:   pool,
-	}, nil
+	cc.cfg = cfg
+	cc.raw = camundaapi.NewAPIClient(oc)
+	cc.bp = bp
+	cc.clock = clk
+	cc.random = rnd
+	cc.pool = pool
+	return cc, nil
 }
 
 // Clock returns the clock this client resolves cadence through.

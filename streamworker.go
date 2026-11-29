@@ -91,6 +91,7 @@ type StreamJobWorker struct {
 	pollBackoff      StreamPollBackoff
 	tenantIDs        []string
 	withLease        bool
+	jobCommandRetry  *JobCommandRetryConfig
 	// streamUp reports whether a gRPC stream is currently open. The sidecar poll
 	// only backs off while it is: during a stream outage the poll is the only
 	// delivery channel and must run at the base interval.
@@ -225,6 +226,13 @@ func WithStreamPollMaxJobs(n int) StreamWorkerOption {
 // overriding the client's default tenant. An empty list keeps the default.
 func WithStreamTenantIDs(ids ...string) StreamWorkerOption {
 	return func(w *StreamJobWorker) { w.tenantIDs = ids }
+}
+
+// WithStreamJobCommandRetry sets this worker's job-command retry configuration,
+// overriding the client's (WithJobCommandRetry, then the environment). An empty
+// mode or a non-positive margin keeps the client's value for that field.
+func WithStreamJobCommandRetry(jc JobCommandRetryConfig) StreamWorkerOption {
+	return func(w *StreamJobWorker) { w.jobCommandRetry = &jc }
 }
 
 // WithStreamJobLease requests leased jobs. Each job then carries a distinct
@@ -569,7 +577,7 @@ func (w *StreamJobWorker) runSidecarPoll(ctx context.Context, sem chan struct{},
 				vars, herr := w.client.invokeHandler(ctx, w.handler, job)
 				ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 				defer cancel()
-				w.client.restAck(ackCtx, job, vars, herr)
+				w.client.restAck(ackCtx, job, vars, herr, w.client.resolveJobCommandRetry(w.jobCommandRetry))
 			}()
 		}
 		if err == nil {
@@ -707,9 +715,11 @@ func (w *StreamJobWorker) completeJob(ctx context.Context, gw pb.GatewayClient, 
 	if job.leaseToken != "" {
 		req.JobLeaseToken = &job.leaseToken
 	}
-	if _, err := gw.CompleteJob(ctx, req); err != nil {
-		w.client.logJobCommandFailure("complete job", job.key, classifyGRPCJobCommandErr(err), err)
-	}
+	w.client.runGRPCJobCommand(ctx, job, "completeJob", w.client.resolveJobCommandRetry(w.jobCommandRetry),
+		func(ctx context.Context) error {
+			_, err := gw.CompleteJob(ctx, req)
+			return err
+		})
 }
 
 func (w *StreamJobWorker) failJob(ctx context.Context, gw pb.GatewayClient, job *Job, cause error) {
@@ -729,9 +739,11 @@ func (w *StreamJobWorker) failJob(ctx context.Context, gw pb.GatewayClient, job 
 	if job.leaseToken != "" {
 		req.JobLeaseToken = &job.leaseToken
 	}
-	if _, err := gw.FailJob(ctx, req); err != nil {
-		w.client.logJobCommandFailure("fail job", job.key, classifyGRPCJobCommandErr(err), err)
-	}
+	w.client.runGRPCJobCommand(ctx, job, "failJob", w.client.resolveJobCommandRetry(w.jobCommandRetry),
+		func(ctx context.Context) error {
+			_, err := gw.FailJob(ctx, req)
+			return err
+		})
 }
 
 func (w *StreamJobWorker) throwError(ctx context.Context, gw pb.GatewayClient, job *Job, bpmn *BpmnError) {
@@ -749,7 +761,9 @@ func (w *StreamJobWorker) throwError(ctx context.Context, gw pb.GatewayClient, j
 	if job.leaseToken != "" {
 		req.JobLeaseToken = &job.leaseToken
 	}
-	if _, err := gw.ThrowError(ctx, req); err != nil {
-		w.client.logJobCommandFailure("throw job error", job.key, classifyGRPCJobCommandErr(err), err)
-	}
+	w.client.runGRPCJobCommand(ctx, job, "throwError", w.client.resolveJobCommandRetry(w.jobCommandRetry),
+		func(ctx context.Context) error {
+			_, err := gw.ThrowError(ctx, req)
+			return err
+		})
 }

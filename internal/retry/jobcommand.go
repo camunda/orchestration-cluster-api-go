@@ -1,0 +1,221 @@
+package retry
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"path"
+	"strings"
+	"time"
+)
+
+// JobCommandPolicy carries the per-call parts of the job-command retry rule
+// (camunda/orchestration-cluster-api-go#249) that the transport cannot derive
+// from the request: whether unfenced fail/throw-error may be retried after an
+// unknown outcome, and the job deadline that bounds such retries.
+//
+// The rule, by command and lease token:
+//
+//	command      token present           no token
+//	completion   not-applied + unknown   not-applied + unknown
+//	failure      not-applied + unknown   not-applied; unknown only when UnfencedWithinLease
+//	error        not-applied + unknown   same as failure
+//
+// not-applied is 429, 503 or a connection failure before send; unknown is 502,
+// 504 or a transport error after the request was sent.
+type JobCommandPolicy struct {
+	// UnfencedWithinLease retries unfenced failure/error commands after an
+	// unknown outcome while Now() is before Deadline - Margin. It has no effect
+	// when Deadline is zero.
+	UnfencedWithinLease bool
+	// Deadline is the job's activation deadline.
+	Deadline time.Time
+	// Margin is subtracted from Deadline.
+	Margin time.Duration
+	// Now reports the current time. Required when UnfencedWithinLease is set.
+	Now func() time.Time
+	// Result, if non-nil, receives what happened to the command.
+	Result *JobCommandResult
+}
+
+// JobCommandResult records the attempts of one job command.
+type JobCommandResult struct {
+	// Attempts is the number of requests sent (or tried) for the command.
+	Attempts int
+	// Settled is non-zero when a retry got 404 (or 409 on a fenced command) and
+	// was treated as done; it holds that status.
+	Settled int
+}
+
+type policyKey struct{}
+
+// WithJobCommandPolicy attaches p to ctx for the job command sent with it.
+func WithJobCommandPolicy(ctx context.Context, p JobCommandPolicy) context.Context {
+	return context.WithValue(ctx, policyKey{}, p)
+}
+
+func policyFrom(ctx context.Context) JobCommandPolicy {
+	p, _ := ctx.Value(policyKey{}).(JobCommandPolicy)
+	return p
+}
+
+// leaseDeadline returns the instant after which an unfenced retry must not be
+// sent, and whether the policy allows such retries at all.
+func (p JobCommandPolicy) leaseDeadline() (time.Time, bool) {
+	if !p.UnfencedWithinLease || p.Deadline.IsZero() || p.Now == nil {
+		return time.Time{}, false
+	}
+	return p.Deadline.Add(-p.Margin), true
+}
+
+// jobCommandKind returns the final path segment of a job command
+// ("completion", "failure" or "error").
+func jobCommandKind(req *http.Request) string {
+	return path.Base(strings.TrimSuffix(req.URL.Path, "/"))
+}
+
+// maxBodySniff bounds how much of a job-command body is read to find its token.
+const maxBodySniff = 8 << 20
+
+// hasLeaseToken reports whether the request body carries a non-empty
+// jobLeaseToken. The body is read from a fresh GetBody copy, so the request
+// itself is left untouched; a body that cannot be re-read counts as unfenced.
+func hasLeaseToken(req *http.Request) bool {
+	if req.GetBody == nil {
+		return false
+	}
+	body, err := req.GetBody()
+	if err != nil || body == nil {
+		return false
+	}
+	defer func() { _ = body.Close() }()
+	data, err := io.ReadAll(io.LimitReader(body, maxBodySniff))
+	if err != nil || !bytes.Contains(data, []byte(`"jobLeaseToken"`)) {
+		return false
+	}
+	var b struct {
+		JobLeaseToken *string `json:"jobLeaseToken"`
+	}
+	if json.Unmarshal(data, &b) != nil || b.JobLeaseToken == nil {
+		return false
+	}
+	return *b.JobLeaseToken != ""
+}
+
+// settledResponse replaces a 404/409 received on a retry: the command was
+// applied by an earlier attempt, the job is gone, or (fenced) it has been
+// re-activated. All of these mean the command is done.
+func settledResponse(req *http.Request) *http.Response {
+	return &http.Response{
+		Status:        "204 No Content",
+		StatusCode:    http.StatusNoContent,
+		Proto:         "HTTP/1.1",
+		ProtoMajor:    1,
+		ProtoMinor:    1,
+		Header:        http.Header{},
+		Body:          http.NoBody,
+		ContentLength: 0,
+		Request:       req,
+	}
+}
+
+// jobCommandRoundTrip applies the job-command retry rule.
+func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (*http.Response, error) {
+	ctx := req.Context()
+	policy := policyFrom(ctx)
+	fenced := hasLeaseToken(req)
+	kind := jobCommandKind(req)
+	retryUnknown := fenced || kind == "completion"
+	stopAt, withinLease := policy.leaseDeadline()
+	result := policy.Result
+	if result == nil {
+		result = &JobCommandResult{}
+	}
+
+	// canRetryUnknown reports whether an unknown outcome may be retried now,
+	// after waiting delay.
+	canRetryUnknown := func(delay time.Duration) bool {
+		if retryUnknown {
+			return true
+		}
+		return withinLease && policy.Now().Add(delay).Before(stopAt)
+	}
+
+	var lastResp *http.Response
+	var lastErr error
+	for attempt := 0; attempt < max; attempt++ {
+		if attempt > 0 {
+			if req.Body != nil {
+				if req.GetBody == nil {
+					break
+				}
+				body, err := req.GetBody()
+				if err != nil {
+					break
+				}
+				req.Body = body
+			}
+			if err := t.doSleep(ctx, t.backoff(attempt-1)); err != nil {
+				return nil, err
+			}
+		}
+
+		result.Attempts = attempt + 1
+		resp, err := t.base().RoundTrip(req)
+		last := attempt == max-1
+		if err != nil {
+			lastErr, lastResp = err, nil
+			if !isRetryableErr(err) || last {
+				return nil, err
+			}
+			if !IsPreSendError(err) && !canRetryUnknown(t.peekBackoff(attempt)) {
+				return nil, err
+			}
+			continue
+		}
+
+		if attempt > 0 && (resp.StatusCode == http.StatusNotFound || (fenced && resp.StatusCode == http.StatusConflict)) {
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+			result.Settled = resp.StatusCode
+			if t.OnSettled != nil {
+				t.OnSettled(req, resp.StatusCode, attempt+1)
+			}
+			return settledResponse(req), nil
+		}
+
+		var retryable bool
+		switch {
+		case IsNotAppliedStatus(resp.StatusCode):
+			retryable = true
+		case resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusGatewayTimeout:
+			retryable = !isTerminalGatewayTimeout(resp) && canRetryUnknown(t.peekBackoff(attempt))
+		}
+		if !retryable || last {
+			return resp, nil
+		}
+		lastResp, lastErr = resp, nil
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return lastResp, nil
+}
+
+// peekBackoff is the largest delay the next attempt can wait, used to decide
+// whether that attempt would still land before the lease deadline.
+func (t *Transport) peekBackoff(attempt int) time.Duration {
+	shift := attempt
+	if shift > 30 {
+		shift = 30
+	}
+	exp := t.Cfg.BaseDelay * (1 << uint(shift))
+	if exp <= 0 || exp > t.Cfg.MaxDelay {
+		exp = t.Cfg.MaxDelay
+	}
+	return exp
+}

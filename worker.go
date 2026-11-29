@@ -14,6 +14,7 @@ import (
 
 	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/falcon"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
 )
 
 // JobWorker polls for jobs of a given type and dispatches them to a handler with
@@ -31,6 +32,8 @@ type JobWorker struct {
 	fetchVariables []string
 	tenantIDs      []string
 	withLease      bool
+	// jobCommandRetry overrides the client's job-command retry configuration.
+	jobCommandRetry *JobCommandRetryConfig
 	// startupDelay is drawn once, when the worker is built; see startupJitter.
 	startupDelay time.Duration
 }
@@ -94,6 +97,13 @@ func WithWorkerTenantIDs(ids ...string) WorkerOption {
 // outside the REST activation API.
 func WithJobLease(enabled bool) WorkerOption {
 	return func(w *JobWorker) { w.withLease = enabled }
+}
+
+// WithWorkerJobCommandRetry sets this worker's job-command retry configuration,
+// overriding the client's (WithJobCommandRetry, then the environment). An empty
+// mode or a non-positive margin keeps the client's value for that field.
+func WithWorkerJobCommandRetry(jc JobCommandRetryConfig) WorkerOption {
+	return func(w *JobWorker) { w.jobCommandRetry = &jc }
 }
 
 // NewJobWorker creates a worker for jobType. Defaults are seeded from the
@@ -458,32 +468,72 @@ func (w *JobWorker) handle(ctx context.Context, job *Job) {
 	ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 
-	w.client.restAck(ackCtx, job, vars, err)
+	w.client.restAck(ackCtx, job, vars, err, w.client.resolveJobCommandRetry(w.jobCommandRetry))
 }
 
 // restAck completes, fails, or throws a BPMN error for a REST-activated job based
 // on the handler outcome. It is used by the REST JobWorker and by the gRPC stream
 // worker's REST sidecar poll (poll-activated jobs are acknowledged over REST).
-func (c *CamundaClient) restAck(ctx context.Context, job *Job, vars map[string]any, handlerErr error) {
+//
+// handlerErr is the handler's own error. An error from the job command itself
+// (including its retries) is only logged: it never leads to failJob.
+func (c *CamundaClient) restAck(ctx context.Context, job *Job, vars map[string]any, handlerErr error, jc JobCommandRetryConfig) {
 	var result *JobResult
 	if handlerErr == nil {
 		result, handlerErr = completionResult(job, vars)
 	}
+	policy := c.jobCommandPolicy(job, jc)
+	ctx = retry.WithJobCommandPolicy(ctx, policy)
+	var command string
+	var err error
 	if handlerErr != nil {
 		var bpmn *BpmnError
 		if errors.As(handlerErr, &bpmn) {
-			c.restThrowError(ctx, job, bpmn)
+			command, err = "throwError", c.restThrowError(ctx, job, bpmn)
 		} else {
-			c.restFailJob(ctx, job, handlerErr)
+			command, err = "failJob", c.restFailJob(ctx, job, handlerErr)
 		}
-		return
+	} else {
+		command, err = "completeJob", c.restCompleteJob(ctx, job, vars, result)
 	}
-	c.restCompleteJob(ctx, job, vars, result)
+	if err != nil {
+		c.logJobCommandFailure(command, job.Key(), classifyRESTJobCommandErr(err), policy.Result.Attempts, err)
+	}
+}
+
+// CompleteActivatedJob completes an activated job, sending its lease token when
+// it has one, under the job-command retry rule (see the README, "Job commands").
+// Use it instead of CompleteJob when you hold the *Job, so a leased job is not
+// rejected for a missing token.
+func (c *CamundaClient) CompleteActivatedJob(ctx context.Context, job *Job, vars map[string]any) error {
+	result, err := completionResult(job, vars)
+	if err != nil {
+		return err
+	}
+	ctx = retry.WithJobCommandPolicy(ctx, c.jobCommandPolicy(job, c.resolveJobCommandRetry(nil)))
+	return c.restCompleteJob(ctx, job, vars, result)
+}
+
+// FailActivatedJob fails an activated job with cause, decrementing its retries
+// and sending its lease token when it has one, under the job-command retry rule.
+func (c *CamundaClient) FailActivatedJob(ctx context.Context, job *Job, cause error) error {
+	ctx = retry.WithJobCommandPolicy(ctx, c.jobCommandPolicy(job, c.resolveJobCommandRetry(nil)))
+	return c.restFailJob(ctx, job, cause)
+}
+
+// ThrowActivatedJobError throws a BPMN error for an activated job, sending its
+// lease token when it has one, under the job-command retry rule.
+func (c *CamundaClient) ThrowActivatedJobError(ctx context.Context, job *Job, bpmn *BpmnError) error {
+	if bpmn == nil {
+		return errors.New("camunda: ThrowActivatedJobError: nil BpmnError")
+	}
+	ctx = retry.WithJobCommandPolicy(ctx, c.jobCommandPolicy(job, c.resolveJobCommandRetry(nil)))
+	return c.restThrowError(ctx, job, bpmn)
 }
 
 // restCompleteJob completes a job over REST. result must already have been passed
 // through completionResult, or be nil.
-func (c *CamundaClient) restCompleteJob(ctx context.Context, job *Job, vars map[string]any, result *JobResult) {
+func (c *CamundaClient) restCompleteJob(ctx context.Context, job *Job, vars map[string]any, result *JobResult) error {
 	var err error
 	if c.useGeneratedAck() {
 		req := camundaapi.NewJobCompletionRequest()
@@ -512,12 +562,10 @@ func (c *CamundaClient) restCompleteJob(ctx context.Context, job *Job, vars map[
 			err = c.postJobAck(ctx, "JobAPIService.CompleteJob", job.key, "completion", body)
 		}
 	}
-	if err != nil {
-		c.logJobCommandFailure("complete job", job.Key(), classifyRESTJobCommandErr(err), err)
-	}
+	return err
 }
 
-func (c *CamundaClient) restFailJob(ctx context.Context, job *Job, cause error) {
+func (c *CamundaClient) restFailJob(ctx context.Context, job *Job, cause error) error {
 	retries := job.Retries() - 1
 	if retries < 0 {
 		retries = 0
@@ -548,12 +596,10 @@ func (c *CamundaClient) restFailJob(ctx context.Context, job *Job, cause error) 
 			err = c.postJobAck(ctx, "JobAPIService.FailJob", job.key, "failure", body)
 		}
 	}
-	if err != nil {
-		c.logJobCommandFailure("fail job", job.Key(), classifyRESTJobCommandErr(err), err)
-	}
+	return err
 }
 
-func (c *CamundaClient) restThrowError(ctx context.Context, job *Job, bpmn *BpmnError) {
+func (c *CamundaClient) restThrowError(ctx context.Context, job *Job, bpmn *BpmnError) error {
 	var err error
 	if c.useGeneratedAck() {
 		req := camundaapi.NewJobErrorRequest(bpmn.Code)
@@ -584,9 +630,7 @@ func (c *CamundaClient) restThrowError(ctx context.Context, job *Job, bpmn *Bpmn
 			err = c.postJobAck(ctx, "JobAPIService.ThrowJobError", job.key, "error", body)
 		}
 	}
-	if err != nil {
-		c.logJobCommandFailure("throw job error", job.Key(), classifyRESTJobCommandErr(err), err)
-	}
+	return err
 }
 
 // defaultTenantIDs returns the single-element tenant slice a job worker
