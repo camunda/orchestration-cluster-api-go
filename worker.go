@@ -478,6 +478,10 @@ func (w *JobWorker) handle(ctx context.Context, job *Job) {
 // handlerErr is the handler's own error. An error from the job command itself
 // (including its retries) is only logged: it never leads to failJob.
 func (c *CamundaClient) restAck(ctx context.Context, job *Job, vars map[string]any, handlerErr error, jc JobCommandRetryConfig) {
+	if jce, ok := ownJobCommandErr(handlerErr, job); ok {
+		c.logOwnJobCommandErr(job, jce)
+		return
+	}
 	var result *JobResult
 	if handlerErr == nil {
 		result, handlerErr = completionResult(job, vars)
@@ -497,8 +501,16 @@ func (c *CamundaClient) restAck(ctx context.Context, job *Job, vars map[string]a
 		command, err = "completeJob", c.restCompleteJob(ctx, job, vars, result)
 	}
 	if err != nil {
-		c.logJobCommandFailure(command, job.Key(), classifyRESTJobCommandErr(err), policy.Result.Attempts, err)
+		c.logJobCommandFailure(command, job.Key(),
+			aggregateOutcome(classifyRESTJobCommandErr(err), policy.Result.Unknown), policy.Result.Attempts, err)
 	}
+}
+
+// logOwnJobCommandErr logs a handler error that came from the handler's own
+// command on its job; no automatic acknowledgement follows it.
+func (c *CamundaClient) logOwnJobCommandErr(job *Job, jce *jobCommandError) {
+	c.logger.Warn(jce.command+" sent by the handler failed; not acknowledging the job again",
+		"job", job.key, "error", jce.err)
 }
 
 // CompleteActivatedJob completes an activated job, sending its lease token when
@@ -511,14 +523,44 @@ func (c *CamundaClient) CompleteActivatedJob(ctx context.Context, job *Job, vars
 		return err
 	}
 	ctx = retry.WithJobCommandPolicy(ctx, c.jobCommandPolicy(job, c.resolveJobCommandRetry(nil)))
-	return c.restCompleteJob(ctx, job, vars, result)
+	return wrapJobCommandErr("completeJob", job, c.restCompleteJob(ctx, job, vars, result))
+}
+
+// jobCommandError marks an error returned by a *ActivatedJob method, so a
+// worker whose handler returns it does not send a follow-up failJob/throwError
+// for the same job (the command may already have landed). It unwraps to the
+// underlying error, so errors.As(err, &*APIError) still works.
+type jobCommandError struct {
+	command string
+	jobKey  string
+	err     error
+}
+
+func (e *jobCommandError) Error() string { return e.err.Error() }
+func (e *jobCommandError) Unwrap() error { return e.err }
+
+func wrapJobCommandErr(command string, job *Job, err error) error {
+	if err == nil {
+		return nil
+	}
+	return &jobCommandError{command: command, jobKey: job.key, err: err}
+}
+
+// ownJobCommandErr reports whether err came from a job command the handler sent
+// for job itself; such an error must not trigger another command on that job.
+func ownJobCommandErr(err error, job *Job) (*jobCommandError, bool) {
+	var jce *jobCommandError
+	if errors.As(err, &jce) && jce.jobKey == job.key {
+		return jce, true
+	}
+	return nil, false
 }
 
 // FailActivatedJob fails an activated job with cause, decrementing its retries
 // and sending its lease token when it has one, under the job-command retry rule.
 func (c *CamundaClient) FailActivatedJob(ctx context.Context, job *Job, cause error) error {
 	ctx = retry.WithJobCommandPolicy(ctx, c.jobCommandPolicy(job, c.resolveJobCommandRetry(nil)))
-	return c.restFailJob(ctx, job, cause)
+	return wrapJobCommandErr("failJob", job, c.restFailJob(ctx, job, cause))
 }
 
 // ThrowActivatedJobError throws a BPMN error for an activated job, sending its
@@ -528,7 +570,7 @@ func (c *CamundaClient) ThrowActivatedJobError(ctx context.Context, job *Job, bp
 		return errors.New("camunda: ThrowActivatedJobError: nil BpmnError")
 	}
 	ctx = retry.WithJobCommandPolicy(ctx, c.jobCommandPolicy(job, c.resolveJobCommandRetry(nil)))
-	return c.restThrowError(ctx, job, bpmn)
+	return wrapJobCommandErr("throwError", job, c.restThrowError(ctx, job, bpmn))
 }
 
 // restCompleteJob completes a job over REST. result must already have been passed

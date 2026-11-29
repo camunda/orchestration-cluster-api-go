@@ -271,3 +271,100 @@ func TestGRPCJobCommandRule(t *testing.T) {
 		})
 	}
 }
+
+// lateClock wakes from every Sleep jump later than asked.
+type lateClock struct {
+	LiveClock
+	now  time.Time
+	jump time.Duration
+}
+
+func (c *lateClock) Now() time.Time { return c.now }
+func (c *lateClock) Sleep(context.Context, time.Duration) error {
+	c.now = c.now.Add(c.jump)
+	return nil
+}
+
+// gRPC: after an unknown outcome, an unfenced within-lease failJob is not sent
+// past the cutoff, even when backoff wakes late or a RESOURCE_EXHAUSTED
+// intervenes; the run logs a single unknown-outcome warning.
+func TestGRPCJobCommandRechecksCutoffAfterUnknown(t *testing.T) {
+	unknown := status.Error(codes.DeadlineExceeded, "slow")
+	busy := status.Error(codes.ResourceExhausted, "")
+	for _, tc := range []struct {
+		name  string
+		errs  []error
+		jump  time.Duration
+		calls int
+	}{
+		{"late wake", []error{unknown, nil}, 5 * time.Second, 1},
+		{"backpressure after unknown", []error{unknown, busy, nil}, 3 * time.Second, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, buf := newAckClient(t, "http://127.0.0.1:1")
+			clk := &lateClock{now: time.Unix(1000, 0), jump: tc.jump}
+			c.clock = clk
+			job := &Job{key: "5", deadline: clk.now.Add(6 * time.Second)}
+			calls := 0
+			c.runGRPCJobCommand(context.Background(), job, "failJob",
+				JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryWithinLease, LeaseMargin: 2 * time.Second},
+				func(context.Context) error {
+					i := min(calls, len(tc.errs)-1)
+					calls++
+					return tc.errs[i]
+				})
+			if calls != tc.calls {
+				t.Fatalf("calls = %d, want %d", calls, tc.calls)
+			}
+			if countLines(buf.String(), "outcome unknown") != 1 || countLines(buf.String(), "ERROR") != 0 {
+				t.Fatalf("log = %q, want one unknown-outcome warning", buf.String())
+			}
+		})
+	}
+}
+
+// An unknown outcome followed only by not-applied errors is still logged as
+// unknown (REST and gRPC), not as a plain failure.
+func TestJobCommandUnknownOutcomeAggregatedAcrossRetries(t *testing.T) {
+	srv := newAckServer(t, http.StatusGatewayTimeout, http.StatusServiceUnavailable)
+	c, buf := newAckClient(t, srv.URL)
+	c.restAck(context.Background(), &Job{key: "9", retries: 3}, nil, nil, c.resolveJobCommandRetry(nil))
+	if countLines(buf.String(), "completeJob outcome unknown after 4 attempts") != 1 || strings.Contains(buf.String(), "ERROR") {
+		t.Fatalf("REST log = %q", buf.String())
+	}
+
+	c2, buf2 := newAckClient(t, "http://127.0.0.1:1")
+	errs := []error{status.Error(codes.DeadlineExceeded, ""), status.Error(codes.ResourceExhausted, "")}
+	calls := 0
+	c2.runGRPCJobCommand(context.Background(), &Job{key: "5"}, "completeJob", c2.resolveJobCommandRetry(nil),
+		func(context.Context) error {
+			i := min(calls, len(errs)-1)
+			calls++
+			return errs[i]
+		})
+	if countLines(buf2.String(), "completeJob outcome unknown") != 1 || strings.Contains(buf2.String(), "ERROR") {
+		t.Fatalf("gRPC log = %q", buf2.String())
+	}
+}
+
+// A handler that returns the error of its own *ActivatedJob command is not
+// acknowledged again; an error from a command on another job still fails the job.
+func TestHandlerOwnJobCommandErrorIsNotAcked(t *testing.T) {
+	srv := newAckServer(t, http.StatusBadRequest, http.StatusNoContent)
+	c, _ := newAckClient(t, srv.URL)
+	job := &Job{key: "9", retries: 3}
+	err := c.CompleteActivatedJob(context.Background(), job, nil)
+	var apiErr *APIError
+	if err == nil || !errors.As(err, &apiErr) {
+		t.Fatalf("err = %v, want *APIError", err)
+	}
+	c.restAck(context.Background(), job, nil, err, c.resolveJobCommandRetry(nil))
+	if got := srv.failures.Load(); got != 0 {
+		t.Fatalf("own command: failJob requests = %d, want 0", got)
+	}
+	other := &Job{key: "10", retries: 3}
+	c.restAck(context.Background(), other, nil, err, c.resolveJobCommandRetry(nil))
+	if got := srv.failures.Load(); got != 1 {
+		t.Fatalf("other job: failJob requests = %d, want 1", got)
+	}
+}

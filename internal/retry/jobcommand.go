@@ -47,6 +47,9 @@ type JobCommandResult struct {
 	// Settled is non-zero when a retry got 404 (or 409 on a fenced command) and
 	// was treated as done; it holds that status.
 	Settled int
+	// Unknown is set when any attempt had an unknown outcome (the command may
+	// have been applied), even if later attempts only got not-applied errors.
+	Unknown bool
 }
 
 type policyKey struct{}
@@ -143,6 +146,16 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (*http.Respo
 		return withinLease && policy.Now().Add(delay).Before(stopAt)
 	}
 
+	// pastCutoff reports whether an unfenced fail/error retry may no longer be
+	// sent because an earlier attempt's outcome is unknown and the lease cutoff
+	// has been reached (or within-lease retries are off).
+	pastCutoff := func() bool {
+		if retryUnknown || !result.Unknown {
+			return false
+		}
+		return !withinLease || !policy.Now().Before(stopAt)
+	}
+
 	var lastResp *http.Response
 	var lastErr error
 	for attempt := 0; attempt < max; attempt++ {
@@ -160,6 +173,11 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (*http.Respo
 			if err := t.doSleep(ctx, t.backoff(attempt-1)); err != nil {
 				return nil, err
 			}
+			// Recheck right before sending: backoff may wake late, and a
+			// not-applied attempt after an unknown one must not bypass the cutoff.
+			if pastCutoff() {
+				break
+			}
 		}
 
 		result.Attempts = attempt + 1
@@ -167,6 +185,9 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (*http.Respo
 		last := attempt == max-1
 		if err != nil {
 			lastErr, lastResp = err, nil
+			if !IsPreSendError(err) {
+				result.Unknown = true
+			}
 			if !isRetryableErr(err) || last {
 				return nil, err
 			}
@@ -186,6 +207,9 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (*http.Respo
 			return settledResponse(req), nil
 		}
 
+		if resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusGatewayTimeout {
+			result.Unknown = true
+		}
 		var retryable bool
 		switch {
 		case IsNotAppliedStatus(resp.StatusCode):
@@ -196,9 +220,12 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (*http.Respo
 		if !retryable || last {
 			return resp, nil
 		}
-		lastResp, lastErr = resp, nil
-		_, _ = io.Copy(io.Discard, resp.Body)
+		// Buffer the body so the retained response is still readable if the
+		// loop ends without another send (cutoff reached, body not re-readable).
+		data, _ := io.ReadAll(io.LimitReader(resp.Body, maxBodySniff))
 		_ = resp.Body.Close()
+		resp.Body = io.NopCloser(bytes.NewReader(data))
+		lastResp, lastErr = resp, nil
 	}
 	if lastErr != nil {
 		return nil, lastErr

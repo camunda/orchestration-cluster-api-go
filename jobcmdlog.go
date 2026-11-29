@@ -180,9 +180,15 @@ func (c *CamundaClient) runGRPCJobCommand(ctx context.Context, job *Job, command
 
 	var err error
 	attempt := 0
+	sawUnknown := false
 	for attempt < maxAttempts {
 		if attempt > 0 {
 			if serr := c.clock.Sleep(ctx, c.jobCommandBackoff(attempt-1)); serr != nil {
+				break
+			}
+			// Recheck right before sending: backoff may wake late, and a
+			// not-applied attempt after an unknown one must not bypass the cutoff.
+			if sawUnknown && !retryUnknown && (!withinLease || !c.clock.Now().Before(stopAt)) {
 				break
 			}
 		}
@@ -200,10 +206,13 @@ func (c *CamundaClient) runGRPCJobCommand(ctx context.Context, job *Job, command
 			logJobCommandSettledFor(c.logger, command, job.key, st, attempt)
 			return
 		}
+		outcome := classifyGRPCJobCommandErr(err)
+		if outcome == jobCommandUnknown {
+			sawUnknown = true
+		}
 		if ctx.Err() != nil {
 			break
 		}
-		outcome := classifyGRPCJobCommandErr(err)
 		if grpcNotApplied(err) {
 			continue
 		}
@@ -218,7 +227,17 @@ func (c *CamundaClient) runGRPCJobCommand(ctx context.Context, job *Job, command
 		}
 		break
 	}
-	c.logJobCommandFailure(command, job.key, classifyGRPCJobCommandErr(err), attempt, err)
+	c.logJobCommandFailure(command, job.key, aggregateOutcome(classifyGRPCJobCommandErr(err), sawUnknown), attempt, err)
+}
+
+// aggregateOutcome reports an unknown outcome when any attempt was unknown and
+// retries then ended with a not-applied failure: the command may still have
+// been applied by the earlier attempt.
+func aggregateOutcome(final jobCommandOutcome, sawUnknown bool) jobCommandOutcome {
+	if sawUnknown && final == jobCommandFailed {
+		return jobCommandUnknown
+	}
+	return final
 }
 
 // jobCommandMaxBackoff is the upper bound of jobCommandBackoff for attempt.

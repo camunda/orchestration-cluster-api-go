@@ -674,6 +674,10 @@ func (w *StreamJobWorker) pollOnce(ctx context.Context) ([]camundaapi.ActivatedJ
 
 func (w *StreamJobWorker) handle(ctx context.Context, gw pb.GatewayClient, job *Job) {
 	vars, err := w.client.invokeHandler(ctx, w.handler, job)
+	if jce, ok := ownJobCommandErr(err, job); ok {
+		w.client.logOwnJobCommandErr(job, jce)
+		return
+	}
 
 	// Acknowledge even while shutting down so a completed handler's result is not
 	// dropped because Run's ctx was canceled. Bound the ack with its own timeout.

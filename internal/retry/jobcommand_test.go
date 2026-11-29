@@ -299,3 +299,70 @@ func TestJobCommandWithinLeaseStopsAtDeadlineMinusMargin(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// lateSleeper wakes from backoff late: each Sleep advances now by jump.
+type lateSleeper struct {
+	now  *time.Time
+	jump time.Duration
+}
+
+func (s lateSleeper) Sleep(context.Context, time.Duration) error {
+	*s.now = s.now.Add(s.jump)
+	return nil
+}
+
+// After an unknown outcome, an unfenced within-lease retry is not sent once the
+// cutoff has passed, whether the backoff woke late or an intervening
+// not-applied attempt (429/503/pre-send) would otherwise be retried blindly.
+// The retained response stays readable and the uncertainty is recorded.
+func TestJobCommandWithinLeaseRechecksCutoffBeforeEverySend(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		statuses []int
+		want     int
+	}{
+		{"late wake after unknown", []int{http.StatusGatewayTimeout, http.StatusNoContent}, 1},
+		{"not-applied after unknown", []int{http.StatusGatewayTimeout, http.StatusServiceUnavailable, http.StatusNoContent}, 2},
+		{"post-send error after unknown", []int{0, http.StatusNoContent}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			start := time.Unix(1000, 0)
+			now := start
+			stub := &stubRT{statuses: tc.statuses, err: errors.New("reset"),
+				bodies: []string{`{"title":"first"}`, `{"title":"second"}`}}
+			tr := strictTransport(stub)
+			tr.Cfg = Config{MaxAttempts: 10, BaseDelay: time.Millisecond, MaxDelay: time.Millisecond}
+			jump := 5 * time.Second
+			if tc.want == 2 {
+				// First retry (after the unknown) lands in time; the next one
+				// (after the 503) would land past the cutoff.
+				jump = 3 * time.Second
+			}
+			tr.Clock = lateSleeper{now: &now, jump: jump}
+			res := &JobCommandResult{}
+			ctx := WithJobCommandPolicy(context.Background(), JobCommandPolicy{
+				UnfencedWithinLease: true,
+				Deadline:            start.Add(6 * time.Second),
+				Margin:              2 * time.Second,
+				Now:                 func() time.Time { return now },
+				Result:              res,
+			})
+			resp, err := tr.RoundTrip(jobCmd(t, "failure", `{"retries":1}`, ctx))
+			if stub.calls != tc.want {
+				t.Fatalf("calls = %d, want %d", stub.calls, tc.want)
+			}
+			if !res.Unknown {
+				t.Fatal("Unknown = false, want true")
+			}
+			if resp != nil {
+				b, _ := io.ReadAll(resp.Body)
+				_ = resp.Body.Close()
+				if resp.StatusCode == http.StatusNoContent || len(b) == 0 {
+					t.Fatalf("status %d body %q, want retained error response", resp.StatusCode, b)
+				}
+			} else if err == nil {
+				t.Fatal("nil response and nil error")
+			}
+		})
+	}
+}
