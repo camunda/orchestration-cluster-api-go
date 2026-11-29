@@ -572,8 +572,10 @@ func (c *CamundaClient) runActivatedJobCommand(ctx context.Context, command stri
 }
 
 // markTracedJobCommandErr marks a handler error as the handler's own command
-// error when the handler sent a job command for job that failed, even through a
-// call that does not mark its errors (the generated CompleteJob, FailJob, …).
+// error when it is (or wraps) the error of a failed job command the handler sent
+// for job, even through a call that does not mark its errors (the generated
+// CompleteJob, FailJob, …). An unrelated error is left as is, so the worker
+// still fails the job.
 func markTracedJobCommandErr(err error, job *Job, trace *retry.CommandTrace) error {
 	if err == nil {
 		return nil
@@ -581,7 +583,7 @@ func markTracedJobCommandErr(err error, job *Job, trace *retry.CommandTrace) err
 	if _, ok := ownJobCommandErr(err, job); ok {
 		return err
 	}
-	tc, ok := trace.LastFailed(job.key)
+	tc, ok := trace.FailedWith(job.key, err)
 	if !ok {
 		return err
 	}

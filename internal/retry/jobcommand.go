@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"path"
@@ -259,6 +260,18 @@ type TracedCommand struct {
 	Result JobCommandResult
 	// Failed is set when the command ended in an error or a non-2xx response.
 	Failed bool
+
+	// err is the transport error the command ended in, if any.
+	err error
+	// resp is the response the command ended in, if any.
+	resp *http.Response
+	// mapped is the error the SDK built from resp (see AttachResponseError).
+	mapped error
+}
+
+// produced reports whether err is, or wraps, the error this command produced.
+func (c *TracedCommand) produced(err error) bool {
+	return (c.err != nil && errors.Is(err, c.err)) || (c.mapped != nil && errors.Is(err, c.mapped))
 }
 
 // CommandTrace records every job command sent with a context, so a worker can
@@ -276,16 +289,40 @@ func WithCommandTrace(ctx context.Context, t *CommandTrace) context.Context {
 	return context.WithValue(ctx, traceKey{}, t)
 }
 
-// LastFailed returns the most recent failed command for jobKey, if any.
-func (t *CommandTrace) LastFailed(jobKey string) (TracedCommand, bool) {
+// FailedWith returns the most recent failed command for jobKey whose error err
+// is or wraps. A handler error unrelated to the command (the handler caught the
+// command's error and returned another one) matches nothing.
+func (t *CommandTrace) FailedWith(jobKey string, err error) (TracedCommand, bool) {
+	if t == nil || err == nil {
+		return TracedCommand{}, false
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for i := len(t.commands) - 1; i >= 0; i-- {
-		if c := t.commands[i]; c.JobKey == jobKey && c.Failed {
-			return c, true
+		if c := &t.commands[i]; c.JobKey == jobKey && c.Failed && c.produced(err) {
+			return *c, true
 		}
 	}
 	return TracedCommand{}, false
+}
+
+// AttachResponseError records mapped as the error built from resp, so a traced
+// command that ended in resp is recognised by that error.
+func AttachResponseError(resp *http.Response, mapped error) {
+	if resp == nil || resp.Request == nil || mapped == nil {
+		return
+	}
+	t, _ := resp.Request.Context().Value(traceKey{}).(*CommandTrace)
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := range t.commands {
+		if t.commands[i].resp == resp {
+			t.commands[i].mapped = mapped
+		}
+	}
 }
 
 func (t *CommandTrace) record(c TracedCommand) {
@@ -306,5 +343,7 @@ func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Res
 		Kind:   path.Base(p),
 		Result: *result,
 		Failed: err != nil || resp == nil || resp.StatusCode >= 300,
+		err:    err,
+		resp:   resp,
 	})
 }

@@ -154,7 +154,9 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 		if errors.As(err, &apiErr) {
 			body = string(apiErr.Body())
 		}
-		return &APIError{Status: status, Body: body}
+		mapped := &APIError{Status: status, Body: body}
+		retry.AttachResponseError(resp, mapped)
+		return mapped
 	}
 	return err
 }

@@ -3,6 +3,7 @@ package camunda
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -438,5 +439,41 @@ func TestActivatedJobHelperLogsAggregatedOutcomeOnce(t *testing.T) {
 	out := buf.String()
 	if countLines(out, "completeJob outcome unknown after 4 attempts") != 1 || countLines(out, "WARN") != 1 {
 		t.Fatalf("log = %q", out)
+	}
+}
+
+// A handler that catches a failed command on its own job and returns an
+// unrelated error still gets the job failed: only the command's own error (or
+// one wrapping it) suppresses the worker's ack.
+func TestHandlerSwallowedOwnCommandErrorStillFails(t *testing.T) {
+	srv := newAckServer(t, http.StatusBadRequest, http.StatusNoContent)
+	c, _ := newAckClient(t, srv.URL)
+	job := &Job{key: "9", retries: 3}
+	vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+		if cerr := c.CompleteJob(ctx, JobKey(j.key), JobCompletionRequest{}); cerr == nil {
+			t.Fatal("CompleteJob succeeded, want a 400")
+		}
+		return nil, errors.New("business failure")
+	}, job)
+	c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+	if got := srv.failures.Load(); got != 1 {
+		t.Fatalf("failJob sent %d times, want 1", got)
+	}
+}
+
+// A handler that wraps its own failed command's error is still recognised.
+func TestHandlerWrappedOwnCommandErrorIsNotAcked(t *testing.T) {
+	srv := newAckServer(t, http.StatusBadRequest, http.StatusNoContent)
+	c, _ := newAckClient(t, srv.URL)
+	job := &Job{key: "9", retries: 3}
+	vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+		return nil, fmt.Errorf("completing: %w", c.CompleteJob(ctx, JobKey(j.key), JobCompletionRequest{}))
+	}, job)
+	if got := srv.failures.Load(); got != 0 {
+		t.Fatalf("failures before ack = %d", got)
+	}
+	c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+	if got := srv.failures.Load(); got != 0 {
+		t.Fatalf("failJob sent %d times, want 0", got)
 	}
 }
