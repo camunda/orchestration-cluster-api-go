@@ -106,7 +106,10 @@ func WithJobLease(enabled bool) WorkerOption {
 // overriding the client's (WithJobCommandRetry, then the environment). An empty
 // mode or a non-positive margin keeps the client's value for that field.
 func WithWorkerJobCommandRetry(jc JobCommandRetryConfig) WorkerOption {
-	return func(w *JobWorker) { w.jobCommandRetry = &jc }
+	return func(w *JobWorker) {
+		cp := jc // each worker owns its copy, even when the option is shared
+		w.jobCommandRetry = &cp
+	}
 }
 
 // NewJobWorker creates a worker for jobType. Defaults are seeded from the
@@ -249,7 +252,7 @@ const falconJobResultUnsupported = "Job results (user task corrections/denial, a
 // carrying a job result fails the job instead. Completing it without the result
 // would be wrong, not just lossy: it would approve a task the handler denied.
 func (w *JobWorker) handleFalcon(ctx context.Context, sw *falcon.StreamWorker, job *Job) {
-	vars, err := w.client.invokeHandler(ctx, w.handler, job, &w.jobCmd)
+	vars, err := w.client.invokeHandler(ctx, w.handler, job, w.jobCmd)
 	if jce, ok := ownJobCommandErr(err, job); ok {
 		// No ack frame follows, so return the job's delivery credit here.
 		w.client.logOwnJobCommandErr(job, jce)
@@ -450,7 +453,7 @@ func (w *JobWorker) activate(ctx context.Context, maxJobs int) ([]camundaapi.Act
 // error message, where it is both widely visible and durable, and a panic value
 // can carry job-variable content (see camunda/sdk-infra#89).
 func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Job,
-	jc *JobCommandRetryConfig) (vars map[string]any, err error) {
+	jc JobCommandRetryConfig) (vars map[string]any, err error) {
 	defer func() {
 		r := recover()
 		if r == nil {
@@ -470,10 +473,15 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 		vars, err = nil, ErrHandlerPanic
 	}()
 	trace := &retry.CommandTrace{}
-	if jc != nil {
-		ctx = context.WithValue(ctx, workerJobCommandRetryKey{}, jc)
-	}
+	// The worker's resolved configuration travels by value: a handler's
+	// commands never read state the worker (or anyone else) can change.
+	ctx = context.WithValue(ctx, workerJobCommandRetryKey{}, jc)
 	vars, err = h(retry.WithCommandTrace(ctx, trace), job)
+	// Take the job over before deciding on the worker's own acknowledgement:
+	// a command the handler still has in flight (for example from a goroutine
+	// it left running) is refused from here on, and one already in flight
+	// means the worker must not send its own.
+	ackAllowed := trace.Seal(job.key)
 	if err = markTracedJobCommandErr(err, job, trace); err != nil {
 		if _, ok := ownJobCommandErr(err, job); ok {
 			return vars, err
@@ -498,6 +506,16 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 		return nil, &jobCommandError{command: jobCommandName(tc.Kind), jobKey: job.key, err: cause,
 			attempts: tc.Result.Attempts, unknown: tc.Result.Unknown, logged: true, possiblyApplied: true}
 	}
+	if !ackAllowed {
+		// A handler command for this job was still in flight when the handler
+		// returned; its outcome decides the job, so the worker sends nothing.
+		cause := err
+		if cause == nil {
+			cause = errHandlerAcknowledged
+		}
+		return nil, &jobCommandError{command: "job command", jobKey: job.key, err: cause,
+			logged: true, possiblyApplied: true, unknown: true}
+	}
 	return vars, err
 }
 
@@ -506,7 +524,7 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 var errHandlerAcknowledged = errors.New("camunda: the handler already sent a terminal command for this job")
 
 func (w *JobWorker) handle(ctx context.Context, job *Job) {
-	vars, err := w.client.invokeHandler(ctx, w.handler, job, &w.jobCmd)
+	vars, err := w.client.invokeHandler(ctx, w.handler, job, w.jobCmd)
 
 	// Acknowledge the job even while the worker is shutting down: a handler that
 	// already did its work must not have its result dropped because Run's ctx was
@@ -612,12 +630,22 @@ func (e *jobCommandError) Unwrap() error { return e.err }
 // and marks the returned error as the handler's own command error.
 func (c *CamundaClient) runActivatedJobCommand(ctx context.Context, command string, job *Job,
 	send func(context.Context) error) error {
-	// A handler's helper commands follow its worker's override, if any.
-	override, _ := ctx.Value(workerJobCommandRetryKey{}).(*JobCommandRetryConfig)
-	policy := c.jobCommandPolicy(job, c.resolveJobCommandRetry(override))
+	// A handler's helper commands follow its worker's resolved configuration;
+	// outside a worker, the client's.
+	jc, ok := ctx.Value(workerJobCommandRetryKey{}).(JobCommandRetryConfig)
+	if !ok {
+		jc = c.resolveJobCommandRetry(nil)
+	}
+	policy := c.jobCommandPolicy(job, jc)
 	err := send(retry.WithJobCommandPolicy(ctx, policy))
 	if err == nil {
 		return nil
+	}
+	if errors.Is(err, retry.ErrTerminalCommandRefused) {
+		// Nothing was sent: an earlier terminal command for this activation
+		// may already have landed.
+		c.logger.Debug(command+" not sent: a terminal command for this job was already sent", "job", job.key)
+		return &jobCommandError{command: command, jobKey: job.key, err: err, logged: true, possiblyApplied: true}
 	}
 	c.logJobCommandFailure(command, job.key,
 		aggregateOutcome(classifyRESTJobCommandErr(err), policy.Result.Unknown), policy.Result.Attempts, err)

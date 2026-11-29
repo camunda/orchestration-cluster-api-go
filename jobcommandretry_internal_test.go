@@ -399,7 +399,7 @@ func TestHandlerOwnFacadeCommandErrorIsNotAcked(t *testing.T) {
 			job := &Job{key: "9", retries: 3}
 			vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
 				return nil, tc.send(ctx, c, JobKey(j.key))
-			}, job, nil)
+			}, job, c.resolveJobCommandRetry(nil))
 			before := srv.completions.Load() + srv.failures.Load() + srv.errorsN.Load()
 			c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
 			if after := srv.completions.Load() + srv.failures.Load() + srv.errorsN.Load(); after != before {
@@ -420,7 +420,7 @@ func TestHandlerOtherJobFacadeCommandErrorStillFails(t *testing.T) {
 	job := &Job{key: "9", retries: 3}
 	vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, _ *Job) (map[string]any, error) {
 		return nil, c.CompleteJob(ctx, JobKey("10"), JobCompletionRequest{})
-	}, job, nil)
+	}, job, c.resolveJobCommandRetry(nil))
 	c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
 	if got := srv.failures.Load(); got != 1 {
 		t.Fatalf("failJob requests = %d, want 1", got)
@@ -435,7 +435,7 @@ func TestActivatedJobHelperLogsAggregatedOutcomeOnce(t *testing.T) {
 	job := &Job{key: "9", retries: 3}
 	vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
 		return nil, c.CompleteActivatedJob(ctx, j, nil)
-	}, job, nil)
+	}, job, c.resolveJobCommandRetry(nil))
 	c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
 	if got := srv.failures.Load(); got != 0 {
 		t.Fatalf("failJob requests = %d, want 0", got)
@@ -458,7 +458,7 @@ func TestHandlerSwallowedOwnCommandErrorStillFails(t *testing.T) {
 			t.Fatal("CompleteJob succeeded, want a 400")
 		}
 		return nil, errors.New("business failure")
-	}, job, nil)
+	}, job, c.resolveJobCommandRetry(nil))
 	c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
 	if got := srv.failures.Load(); got != 1 {
 		t.Fatalf("failJob sent %d times, want 1", got)
@@ -472,7 +472,7 @@ func TestHandlerWrappedOwnCommandErrorIsNotAcked(t *testing.T) {
 	job := &Job{key: "9", retries: 3}
 	vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
 		return nil, fmt.Errorf("completing: %w", c.CompleteJob(ctx, JobKey(j.key), JobCompletionRequest{}))
-	}, job, nil)
+	}, job, c.resolveJobCommandRetry(nil))
 	if got := srv.failures.Load(); got != 0 {
 		t.Fatalf("failures before ack = %d", got)
 	}
@@ -500,7 +500,7 @@ func TestActivatedJobHelperUsesWorkerOverride(t *testing.T) {
 			job := &Job{key: "9", retries: 3, deadline: c.clock.Now().Add(time.Minute)}
 			_, _ = c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
 				return nil, c.FailActivatedJob(ctx, j, errors.New("boom"))
-			}, job, &JobCommandRetryConfig{UnfencedFailAndError: tc.worker})
+			}, job, c.resolveJobCommandRetry(&JobCommandRetryConfig{UnfencedFailAndError: tc.worker}))
 			if got := srv.failures.Load(); got != tc.want {
 				t.Fatalf("failJob requests = %d, want %d", got, tc.want)
 			}
@@ -527,7 +527,7 @@ func TestHandlerTruncatedCompletionResponseIsNotAcked(t *testing.T) {
 	job := &Job{key: "9", retries: 3}
 	vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
 		return nil, c.CompleteJob(ctx, JobKey(j.key), JobCompletionRequest{})
-	}, job, nil)
+	}, job, c.resolveJobCommandRetry(nil))
 	if err == nil {
 		t.Fatal("CompleteJob succeeded, want a body read error")
 	}
@@ -581,7 +581,7 @@ func TestHandlerPossiblyAppliedCommandIsNotAckedAgain(t *testing.T) {
 			vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
 				_ = tc.send(ctx, c, j)
 				return nil, tc.ret
-			}, job, nil)
+			}, job, c.resolveJobCommandRetry(nil))
 			before := srv.completions.Load() + srv.failures.Load() + srv.errorsN.Load()
 			c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
 			if after := srv.completions.Load() + srv.failures.Load() + srv.errorsN.Load(); after != before {

@@ -1,0 +1,181 @@
+package camunda
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+)
+
+// Camunda/orchestration-cluster-api-go#252: a job activation gets at most one
+// terminal command, even when an earlier command's outcome is unknown, however
+// the handler and the worker interleave.
+
+func totalCommands(s *ackServer) int32 {
+	return s.completions.Load() + s.failures.Load() + s.errorsN.Load()
+}
+
+// A second terminal command from the handler, after one that may have been
+// applied, is refused before anything is sent; the worker then sends nothing.
+func TestSecondHandlerTerminalCommandIsRefused(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		first  func(ctx context.Context, c *CamundaClient, j *Job) error
+		second func(ctx context.Context, c *CamundaClient, j *Job) error
+	}{
+		{"unknown complete then fail (helpers)", http.StatusGatewayTimeout,
+			func(ctx context.Context, c *CamundaClient, j *Job) error { return c.CompleteActivatedJob(ctx, j, nil) },
+			func(ctx context.Context, c *CamundaClient, j *Job) error {
+				return c.FailActivatedJob(ctx, j, errors.New("boom"))
+			}},
+		{"unknown fail then throw (generated)", http.StatusGatewayTimeout,
+			func(ctx context.Context, c *CamundaClient, j *Job) error {
+				return c.FailJob(ctx, JobKey(j.key), JobFailRequest{})
+			},
+			func(ctx context.Context, c *CamundaClient, j *Job) error {
+				return c.ThrowJobError(ctx, JobKey(j.key), JobErrorRequest{ErrorCode: "E"})
+			}},
+		{"completed then completed again", http.StatusNoContent,
+			func(ctx context.Context, c *CamundaClient, j *Job) error {
+				return c.CompleteJob(ctx, JobKey(j.key), JobCompletionRequest{})
+			},
+			func(ctx context.Context, c *CamundaClient, j *Job) error { return c.CompleteActivatedJob(ctx, j, nil) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newAckServer(t, tc.status)
+			c, _ := newAckClient(t, srv.URL)
+			job := &Job{key: "9", retries: 3}
+			var secondErr error
+			var afterFirst int32
+			vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+				_ = tc.first(ctx, c, j)
+				afterFirst = totalCommands(srv)
+				secondErr = tc.second(ctx, c, j)
+				return nil, secondErr
+			}, job, c.resolveJobCommandRetry(nil))
+			if !errors.Is(secondErr, ErrTerminalCommandRefused) {
+				t.Fatalf("second command error = %v, want ErrTerminalCommandRefused", secondErr)
+			}
+			c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+			if got := totalCommands(srv); got != afterFirst {
+				t.Fatalf("requests after the first command = %d, want 0", got-afterFirst)
+			}
+		})
+	}
+}
+
+// gatedServer holds every job command until release is closed.
+func gatedServer(t *testing.T, status int) (*httptest.Server, *atomic.Int32, chan struct{}, chan struct{}) {
+	t.Helper()
+	var n atomic.Int32
+	arrived := make(chan struct{}, 16)
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/jobs/") {
+			n.Add(1)
+			if !strings.HasSuffix(r.URL.Path, "/completion") {
+				n.Add(1000) // any non-completion command is counted loudly
+			}
+			select {
+			case arrived <- struct{}{}:
+			default:
+			}
+			<-release
+		}
+		w.WriteHeader(status)
+	}))
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+		srv.Close()
+	})
+	return srv, &n, arrived, release
+}
+
+// Two concurrent handler commands for the same job: only one is sent.
+func TestConcurrentHandlerTerminalCommandsSendOne(t *testing.T) {
+	srv, n, arrived, release := gatedServer(t, http.StatusNoContent)
+	c, _ := newAckClient(t, srv.URL)
+	job := &Job{key: "9", retries: 3}
+	var refused error
+	_, _ = c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() { defer wg.Done(); _ = c.CompleteActivatedJob(ctx, j, nil) }()
+		<-arrived // the first command is in flight
+		refused = c.FailActivatedJob(ctx, j, errors.New("boom"))
+		close(release)
+		wg.Wait()
+		return nil, nil
+	}, job, c.resolveJobCommandRetry(nil))
+	if !errors.Is(refused, ErrTerminalCommandRefused) {
+		t.Fatalf("concurrent command error = %v, want ErrTerminalCommandRefused", refused)
+	}
+	if got := n.Load(); got != 1 {
+		t.Fatalf("job commands sent = %d, want 1", got)
+	}
+}
+
+// A handler command still in flight when the handler returns decides the job:
+// the worker sends nothing, and a command the handler sends after returning is
+// refused.
+func TestInFlightHandlerCommandSuppressesWorkerAck(t *testing.T) {
+	srv, n, arrived, release := gatedServer(t, http.StatusGatewayTimeout)
+	c, _ := newAckClient(t, srv.URL)
+	job := &Job{key: "9", retries: 3}
+	var hctx context.Context
+	done := make(chan struct{})
+	vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+		hctx = ctx
+		go func() { defer close(done); _ = c.CompleteActivatedJob(ctx, j, nil) }()
+		<-arrived
+		return nil, nil // returns while the completion is in flight
+	}, job, c.resolveJobCommandRetry(nil))
+	if !errors.Is(err, errHandlerAcknowledged) {
+		t.Fatalf("invokeHandler error = %v, want the handler-acknowledged marker", err)
+	}
+	c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+	if late := c.FailActivatedJob(hctx, job, errors.New("late")); !errors.Is(late, ErrTerminalCommandRefused) {
+		t.Fatalf("late command error = %v, want ErrTerminalCommandRefused", late)
+	}
+	close(release)
+	<-done
+	// Only the handler's completion (and its own retries) reached the server.
+	if got := n.Load(); got < 1 || got > 4 {
+		t.Fatalf("job commands sent = %d, want only the handler's completion attempts", got)
+	}
+}
+
+// A WorkerOption shared by several workers gives each its own copy, and the
+// handler context carries the resolved configuration by value.
+func TestSharedWorkerJobCommandRetryOptionIsCopied(t *testing.T) {
+	c, _ := newAckClient(t, "http://127.0.0.1:1")
+	opt := WithWorkerJobCommandRetry(JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryWithinLease})
+	a := c.NewJobWorker("a", nil, opt)
+	b := c.NewJobWorker("b", nil, opt)
+	if a.jobCommandRetry == b.jobCommandRetry {
+		t.Fatal("workers share one override")
+	}
+	sopt := WithStreamJobCommandRetry(JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryWithinLease})
+	sa := c.NewStreamJobWorker("a", nil, sopt)
+	sb := c.NewStreamJobWorker("b", nil, sopt)
+	if sa.jobCommandRetry == sb.jobCommandRetry {
+		t.Fatal("stream workers share one override")
+	}
+	var seen any
+	_, _ = c.invokeHandler(context.Background(), func(ctx context.Context, _ *Job) (map[string]any, error) {
+		seen = ctx.Value(workerJobCommandRetryKey{})
+		return nil, nil
+	}, &Job{key: "1"}, a.jobCmd)
+	if got, ok := seen.(JobCommandRetryConfig); !ok || got != a.jobCmd {
+		t.Fatalf("handler context carries %#v, want the value %+v", seen, a.jobCmd)
+	}
+}
