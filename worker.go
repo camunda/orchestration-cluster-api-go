@@ -728,6 +728,12 @@ func markUntracedJobCommandErr(err error, job *Job) error {
 	default:
 		return err
 	}
+	if errors.Is(err, retry.ErrTerminalCommandRefused) {
+		// Nothing was sent: an earlier terminal command for this activation
+		// may already have landed, so there is no outcome to warn about.
+		return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, err: err,
+			logged: true, possiblyApplied: true}
+	}
 	return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, err: err,
 		attempts: 1, unknown: classifyRESTJobCommandErr(err) == jobCommandUnknown}
 }

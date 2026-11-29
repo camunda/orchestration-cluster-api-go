@@ -50,7 +50,7 @@ func TestSecondHandlerTerminalCommandIsRefused(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newAckServer(t, tc.status)
-			c, _ := newAckClient(t, srv.URL)
+			c, logs := newAckClient(t, srv.URL)
 			job := &Job{key: "9", retries: 3}
 			var secondErr error
 			var afterFirst int32
@@ -67,6 +67,11 @@ func TestSecondHandlerTerminalCommandIsRefused(t *testing.T) {
 			if got := totalCommands(srv); got != afterFirst {
 				t.Fatalf("requests after the first command = %d, want 0", got-afterFirst)
 			}
+			// The refused command sent nothing, so no failure is logged for it.
+			if n := countLines(logs.String(), "[WARN] camunda job 9: throwError"); n != 0 {
+				t.Fatalf("refused command logged %d line(s):\n%s", n, logs.String())
+			}
+
 		})
 	}
 }
