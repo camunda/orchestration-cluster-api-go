@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -120,5 +121,79 @@ func TestLateUnknownHelperCommandIsWarnedOnce(t *testing.T) {
 	<-done
 	if n := countLines(logs.String(), "[WARN] camunda job 9: completeJob"); n != 1 {
 		t.Fatalf("late unknown outcome warned %d time(s), want 1:\n%s", n, logs.String())
+	}
+}
+
+// truncatedBodyServer sends 200 headers for a job command, waits for release,
+// then ends the response short of its declared Content-Length.
+func truncatedBodyServer(t *testing.T) (*httptest.Server, chan struct{}, chan struct{}) {
+	t.Helper()
+	arrived := make(chan struct{}, 16)
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.URL.Path, "/jobs/") {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		select {
+		case arrived <- struct{}{}:
+		default:
+		}
+		<-release
+		_, _ = w.Write([]byte("{"))
+	}))
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+		srv.Close()
+	})
+	return srv, arrived, release
+}
+
+// A generated command whose 2xx body is truncated after the handler returned
+// is an unknown outcome, warned about exactly once.
+func TestLateTruncatedBodyGeneratedCommandIsWarnedOnce(t *testing.T) {
+	srv, arrived, release := truncatedBodyServer(t)
+	c, logs := newAckClient(t, srv.URL, WithRetry(RetryConfig{MaxAttempts: 1}))
+	job := &Job{key: "9", retries: 3}
+	done := make(chan error, 1)
+	vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+		go func() { done <- c.CompleteJob(ctx, JobKey(j.key), JobCompletionRequest{}) }()
+		<-arrived
+		return nil, nil
+	}, job, c.resolveJobCommandRetry(nil))
+	c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+	close(release)
+	if lerr := <-done; lerr == nil {
+		t.Fatal("late command error = nil, want the body-read error")
+	}
+	if n := countLines(logs.String(), "[WARN] camunda job 9: completeJob"); n != 1 {
+		t.Fatalf("late truncated body warned %d time(s), want 1:\n%s", n, logs.String())
+	}
+}
+
+// A handler that swallows a truncated-body error still gets the unknown
+// outcome reconciled and warned about exactly once.
+func TestSwallowedTruncatedBodyGeneratedCommandIsWarnedOnce(t *testing.T) {
+	srv, _, release := truncatedBodyServer(t)
+	close(release)
+	c, logs := newAckClient(t, srv.URL, WithRetry(RetryConfig{MaxAttempts: 1}))
+	job := &Job{key: "9", retries: 3}
+	vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+		if cerr := c.CompleteJob(ctx, JobKey(j.key), JobCompletionRequest{}); cerr == nil {
+			t.Error("CompleteJob error = nil, want the body-read error")
+		}
+		return nil, nil
+	}, job, c.resolveJobCommandRetry(nil))
+	c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+	if n := countLines(logs.String(), "[WARN] camunda job 9: completeJob"); n != 1 {
+		t.Fatalf("swallowed truncated body warned %d time(s), want 1:\n%s", n, logs.String())
 	}
 }

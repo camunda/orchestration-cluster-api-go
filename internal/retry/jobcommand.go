@@ -540,13 +540,31 @@ func AttachResponseError(resp *http.Response, mapped error) {
 	if t == nil {
 		return
 	}
+	var late []TracedCommand
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	for i := range t.commands {
-		if t.commands[i].resp == resp {
-			t.commands[i].mapped = mapped
-			t.commands[i].Failed = true
+		c := &t.commands[i]
+		if c.resp != resp {
+			continue
 		}
+		c.mapped = mapped
+		c.Failed = true
+		if resp.StatusCode < 300 && c.Result.Settled == 0 {
+			// Success headers arrived but the body could not be read: the
+			// command may have been applied, so its outcome is unknown.
+			c.Result.Unknown = true
+			if t.sealed[c.JobKey] && !c.Logged && t.onLateUnknown != nil {
+				// The worker has already decided the job; nobody else
+				// reconciles this outcome, so claim its warning here.
+				c.Logged = true
+				late = append(late, *c)
+			}
+		}
+	}
+	fn := t.onLateUnknown
+	t.mu.Unlock()
+	for _, c := range late {
+		fn(c)
 	}
 }
 
