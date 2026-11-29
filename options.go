@@ -102,13 +102,15 @@ func WithRetry(rc RetryConfig) Option {
 // can override it with WithWorkerJobCommandRetry / WithStreamJobCommandRetry.
 func WithJobCommandRetry(jc JobCommandRetryConfig) Option {
 	return func(c *Config) {
-		if jc.UnfencedFailAndError == "" {
-			jc.UnfencedFailAndError = UnfencedRetryOff
+		// Normalize a fresh copy: the option may be reused, also concurrently.
+		v := jc
+		if v.UnfencedFailAndError == "" {
+			v.UnfencedFailAndError = UnfencedRetryOff
 		}
-		if jc.LeaseMargin == 0 {
-			jc.LeaseMargin = c.JobCommandRetry.LeaseMargin
+		if v.LeaseMargin == 0 {
+			v.LeaseMargin = c.JobCommandRetry.LeaseMargin
 		}
-		c.JobCommandRetry = jc
+		c.JobCommandRetry = v
 	}
 }
 
@@ -190,9 +192,12 @@ func WithMaxIdleConnsPerHost(n int) Option {
 	return func(c *Config) { c.MaxIdleConnsPerHost, c.MaxIdleConnsPerHostPinned = n, true }
 }
 
-// WithHTTPClient supplies the *http.Client used for all REST calls. The client
-// is used as-is: the SDK's retry, backpressure, auth, and TLS layers are
-// bypassed, so the supplied client must carry everything the deployment needs.
+// WithHTTPClient supplies the *http.Client used for all REST calls. The SDK's
+// retry, backpressure, auth, and TLS layers are bypassed, so the supplied client
+// must carry everything the deployment needs. The SDK uses a shallow copy whose
+// transport wraps the supplied one only to enforce at most one terminal job
+// command per activation (single attempt, no retries); other requests pass
+// through unchanged.
 // Mutually exclusive with [WithTransport]; setting both fails [New] with a
 // configuration error.
 func WithHTTPClient(client *http.Client) Option {

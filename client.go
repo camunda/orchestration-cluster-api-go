@@ -109,9 +109,12 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 	oc := camundaapi.NewConfiguration()
 	oc.UserAgent = userAgent(cfg)
 	if cfg.HTTPClient != nil {
-		// A user-supplied HTTP client is used as-is: the SDK's retry,
+		// A user-supplied HTTP client bypasses the SDK's retry,
 		// backpressure, auth, and TLS layers are bypassed (see WithHTTPClient).
-		oc.HTTPClient = cfg.HTTPClient
+		// Job commands still go through a single-attempt job-command layer, so
+		// the one-terminal-command-per-activation guard holds without
+		// enabling SDK retries on the supplied client.
+		oc.HTTPClient = withJobCommandTracking(cfg.HTTPClient, clk, rnd)
 	} else {
 		oc.HTTPClient = &http.Client{Transport: rt}
 	}
@@ -487,4 +490,17 @@ func logLevel(l LogLevel) diag.Level {
 	default:
 		return diag.LevelInfo
 	}
+}
+
+// withJobCommandTracking returns a copy of hc whose transport routes job
+// commands through the job-command layer with a single attempt (no retries),
+// so handler commands are reserved and traced. Other requests pass through.
+func withJobCommandTracking(hc *http.Client, clk retry.Clock, rnd retry.Random) *http.Client {
+	cp := *hc
+	base := hc.Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	cp.Transport = &retry.Transport{Base: &retry.PreSendTracer{Base: base}, Cfg: retry.Config{MaxAttempts: 1}, Clock: clk, Random: rnd, NonIdempotent: isJobCommand}
+	return &cp
 }

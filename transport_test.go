@@ -1,11 +1,14 @@
 package camunda
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
 )
 
 // roundTripperFunc adapts a function to http.RoundTripper for transport tests.
@@ -127,8 +130,18 @@ func TestWithHTTPClientUsedAsIs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if c.Raw().GetConfig().HTTPClient != mine {
-		t.Error("expected the generated client to use the supplied *http.Client as-is")
+	got := c.Raw().GetConfig().HTTPClient
+	if got == mine {
+		t.Fatal("expected a copy carrying the job-command guard, not the caller's client")
+	}
+	if mine.Transport == nil || got.Timeout != mine.Timeout || got.Jar != mine.Jar {
+		t.Error("expected the supplied client's settings to be kept")
+	}
+	// Non-job requests still go straight to the supplied transport.
+	req, _ := http.NewRequest(http.MethodGet, "http://x/v2/topology", nil)
+	resp, err := got.Do(req)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("passthrough: %v %v", resp, err)
 	}
 }
 
@@ -258,5 +271,54 @@ func TestFalconDialerUsesCustomPlumbing(t *testing.T) {
 	_ = resp.Body.Close()
 	if !called {
 		t.Fatal("falcon dialer bypassed the WithTransport round tripper")
+	}
+}
+
+// With a supplied HTTP client a handler's terminal command is still traced:
+// after it succeeds, a second one for the same job is refused before sending.
+func TestWithHTTPClientKeepsTerminalCommandGuard(t *testing.T) {
+	sent := 0
+	mine := &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+		sent++
+		resp := okResponse(r)
+		resp.StatusCode = http.StatusNoContent
+		return resp, nil
+	})}
+	c, err := New(WithHTTPClient(mine))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	trace := &retry.CommandTrace{}
+	ctx := retry.WithCommandTrace(context.Background(), trace)
+	do := func() error {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://x/v2/jobs/5/completion", strings.NewReader(`{}`))
+		resp, err := c.Raw().GetConfig().HTTPClient.Do(req)
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		return err
+	}
+	if err := do(); err != nil {
+		t.Fatalf("first: %v", err)
+	}
+	if err := do(); !errors.Is(err, retry.ErrTerminalCommandRefused) {
+		t.Fatalf("second: err = %v, want refused", err)
+	}
+	if sent != 1 {
+		t.Fatalf("sent = %d, want 1", sent)
+	}
+}
+
+// Reusing one WithJobCommandRetry option must not leak a resolved margin
+// from one client into the next.
+func TestWithJobCommandRetryReuseDoesNotLeak(t *testing.T) {
+	opt := WithJobCommandRetry(JobCommandRetryConfig{})
+	var a, b Config
+	a.JobCommandRetry.LeaseMargin = 1
+	b.JobCommandRetry.LeaseMargin = 2
+	opt(&a)
+	opt(&b)
+	if b.JobCommandRetry.LeaseMargin != 2 {
+		t.Fatalf("margin = %v, want 2", b.JobCommandRetry.LeaseMargin)
 	}
 }

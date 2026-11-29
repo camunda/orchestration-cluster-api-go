@@ -469,6 +469,13 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 	ackAllowed := trace.Seal(job.key)
 	if err = markTracedJobCommandErr(err, job, trace); err != nil {
 		if _, ok := ownJobCommandErr(err, job); ok {
+			// A refusal can follow an earlier command whose unknown outcome
+			// nobody logged (e.g. a swallowed generated FailJob error).
+			if errors.Is(err, retry.ErrTerminalCommandRefused) {
+				if tc, ok := trace.PossiblyApplied(job.key); ok {
+					c.warnUnloggedUnknown(tc, job)
+				}
+			}
 			return vars, err
 		}
 	}
@@ -480,10 +487,7 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 		// A failed command with an unknown outcome that no helper logged (for
 		// example the generated CompleteJob, whose error the handler swallowed)
 		// gets its aggregated warning here, once.
-		if tc.Failed && tc.Result.Unknown && tc.Result.Settled == 0 && !tc.Logged {
-			c.logJobCommandFailure(jobCommandName(tc.Kind), job.key, jobCommandUnknown, tc.Result.Attempts,
-				errors.New("the handler discarded the command error"))
-		}
+		c.warnUnloggedUnknown(tc, job)
 		cause := err
 		if cause == nil {
 			cause = errHandlerAcknowledged
@@ -838,3 +842,12 @@ func sleepCtx(ctx context.Context, clock Clock, d time.Duration) error {
 // workerJobCommandRetryKey carries a worker's job-command retry override into
 // its handler's context, so *ActivatedJob helpers use the worker's policy.
 type workerJobCommandRetryKey struct{}
+
+// warnUnloggedUnknown emits the aggregated unknown-outcome warning for a
+// failed handler command that no helper has logged yet.
+func (c *CamundaClient) warnUnloggedUnknown(tc retry.TracedCommand, job *Job) {
+	if tc.Failed && tc.Result.Unknown && tc.Result.Settled == 0 && !tc.Logged {
+		c.logJobCommandFailure(jobCommandName(tc.Kind), job.key, jobCommandUnknown, tc.Result.Attempts,
+			errors.New("the handler discarded the command error"))
+	}
+}
