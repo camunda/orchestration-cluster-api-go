@@ -693,19 +693,27 @@ func markTracedJobCommandErr(err error, job *Job, trace *retry.CommandTrace) err
 }
 
 // markUntracedJobCommandErr recognises a transport error from a terminal
-// command the handler sent for its own job outside the handler's context (for
-// example with context.Background()), so no trace recorded it. The request URL
-// in the *url.Error identifies the command. Such an error is the handler's own
+// command (or an HTTP error response to one) the handler sent for its own job
+// outside the handler's context (for example with context.Background()), so no
+// trace recorded it. The request URL in the *url.Error, or the one recorded on
+// the *APIError, identifies the command. Such an error is the handler's own
 // command failing, not a handler failure: when its outcome is unknown the
 // command may have been applied, so the worker must not send failJob after it.
 // It is marked as an own job-command error (logged once, with a warning for an
 // unknown outcome) and the worker sends nothing.
 func markUntracedJobCommandErr(err error, job *Job) error {
+	var rawURL string
 	var uerr *url.Error
-	if !errors.As(err, &uerr) {
+	var apiErr *APIError
+	switch {
+	case errors.As(err, &uerr):
+		rawURL = uerr.URL
+	case errors.As(err, &apiErr) && apiErr.requestURL != "":
+		rawURL = apiErr.requestURL
+	default:
 		return err
 	}
-	u, perr := url.Parse(uerr.URL)
+	u, perr := url.Parse(rawURL)
 	if perr != nil {
 		return err
 	}

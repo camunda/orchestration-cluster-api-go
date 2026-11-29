@@ -74,6 +74,9 @@ type APIError struct {
 	Status int
 	// Body is the raw response body, if any.
 	Body string
+	// requestURL is the URL of the request that got this response, when known.
+	// It lets the worker recognise an untraced job command's error.
+	requestURL string
 }
 
 func (e *APIError) Error() string {

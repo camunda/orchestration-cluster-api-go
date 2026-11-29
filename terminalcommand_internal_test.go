@@ -232,21 +232,30 @@ func TestUntracedOwnJobCommandErrorNeverLeadsToFailJob(t *testing.T) {
 	for _, tc := range []struct {
 		name, kind, key string
 		cause           error
+		apiStatus       int // when set, the handler returns an *APIError instead
 		wantWarn        bool
 		wantFail        bool
 	}{
-		{"complete timeout", "completion", "9", context.DeadlineExceeded, true, false},
-		{"fail reset", "failure", "9", errors.New("connection reset by peer"), true, false},
-		{"throw timeout", "error", "9", context.DeadlineExceeded, true, false},
-		{"other job's command", "completion", "10", context.DeadlineExceeded, false, true},
-		{"not a job command", "variables", "9", context.DeadlineExceeded, false, true},
+		{"complete timeout", "completion", "9", context.DeadlineExceeded, 0, true, false},
+		{"fail reset", "failure", "9", errors.New("connection reset by peer"), 0, true, false},
+		{"throw timeout", "error", "9", context.DeadlineExceeded, 0, true, false},
+		{"other job's command", "completion", "10", context.DeadlineExceeded, 0, false, true},
+		{"not a job command", "variables", "9", context.DeadlineExceeded, 0, false, true},
+		{"complete 500", "completion", "9", nil, 500, true, false},
+		{"fail 502", "failure", "9", nil, 502, true, false},
+		{"throw 500", "error", "9", nil, 500, true, false},
+		{"complete 400", "completion", "9", nil, 400, false, false},
+		{"other job's complete 500", "completion", "10", nil, 500, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newAckServer(t, http.StatusNoContent)
 			c, buf := newAckClient(t, srv.URL)
 			job := &Job{key: "9", retries: 3}
-			herr := fmt.Errorf("handler: %w", &url.Error{Op: "Post",
-				URL: srv.URL + "/v2/jobs/" + tc.key + "/" + tc.kind, Err: tc.cause})
+			reqURL := srv.URL + "/v2/jobs/" + tc.key + "/" + tc.kind
+			herr := fmt.Errorf("handler: %w", &url.Error{Op: "Post", URL: reqURL, Err: tc.cause})
+			if tc.apiStatus != 0 {
+				herr = fmt.Errorf("handler: %w", &APIError{Status: tc.apiStatus, requestURL: reqURL})
+			}
 			vars, err := c.invokeHandler(context.Background(), func(context.Context, *Job) (map[string]any, error) {
 				return nil, herr
 			}, job, c.resolveJobCommandRetry(nil))
@@ -258,5 +267,17 @@ func TestUntracedOwnJobCommandErrorNeverLeadsToFailJob(t *testing.T) {
 				t.Fatalf("unknown-outcome warnings = %d, want warn=%v; log:\n%s", got, tc.wantWarn, buf.String())
 			}
 		})
+	}
+}
+
+// An HTTP error response records its request URL, so an untraced job
+// command's *APIError can be recognised.
+func TestWrapErrorRecordsRequestURL(t *testing.T) {
+	req, _ := http.NewRequest(http.MethodPost, "http://h/v2/jobs/9/completion", nil)
+	c := &CamundaClient{}
+	err := c.wrapError(&http.Response{StatusCode: 500, Request: req}, errors.New("x"))
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.requestURL != "http://h/v2/jobs/9/completion" {
+		t.Fatalf("got %#v", err)
 	}
 }
