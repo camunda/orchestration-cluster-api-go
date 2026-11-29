@@ -198,6 +198,12 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 				break
 			}
 			if err := t.doSleep(ctx, delay); err != nil {
+				// Every earlier attempt was not applied, so the command is
+				// certainly not applied: keep that certainty (errors.Is still
+				// sees the cancellation).
+				if !result.Unknown {
+					return nil, MarkPreSend(err)
+				}
 				return nil, err
 			}
 			// Recheck right before sending: backoff may wake late, and a

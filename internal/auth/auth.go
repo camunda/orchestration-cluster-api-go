@@ -426,3 +426,10 @@ func (e *tokenAcquisitionError) Unwrap() error { return e.err }
 func (e *tokenAcquisitionError) PreSend() bool { return true }
 
 func preSend(err error) error { return &tokenAcquisitionError{err: err} }
+
+// CloseIdleConnections forwards to the wrapped transport.
+func (t *Transport) CloseIdleConnections() {
+	if c, ok := t.base().(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
+}

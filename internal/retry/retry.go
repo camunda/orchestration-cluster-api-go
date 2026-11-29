@@ -257,3 +257,6 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	return lastResp, nil
 }
+
+// CloseIdleConnections forwards to the wrapped transport (see PreSendTracer).
+func (t *Transport) CloseIdleConnections() { closeIdle(t.base()) }

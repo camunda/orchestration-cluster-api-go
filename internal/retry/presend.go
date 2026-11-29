@@ -80,3 +80,13 @@ func (t *PreSendTracer) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	return resp, err
 }
+
+// CloseIdleConnections forwards to the wrapped transport, so wrapping one does
+// not hide its idle-connection cleanup from http.Client.CloseIdleConnections.
+func (t *PreSendTracer) CloseIdleConnections() { closeIdle(t.base()) }
+
+func closeIdle(rt http.RoundTripper) {
+	if c, ok := rt.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
+}

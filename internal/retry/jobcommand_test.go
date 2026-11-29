@@ -462,3 +462,51 @@ func TestClaimLogIsCommandSpecific(t *testing.T) {
 		t.Fatal("the 504 was logged by both the worker and a helper")
 	}
 }
+
+type cancelSleeper struct{}
+
+func (cancelSleeper) Sleep(context.Context, time.Duration) error { return context.Canceled }
+
+// A backoff interrupted after only not-applied attempts keeps the certainty that
+// the command was not applied, and after an unknown attempt it does not.
+func TestJobCommandInterruptedBackoffKeepsOutcomeCertainty(t *testing.T) {
+	for _, tc := range []struct {
+		status  int
+		preSend bool
+	}{{http.StatusServiceUnavailable, true}, {http.StatusGatewayTimeout, false}} {
+		stub := &stubRT{statuses: []int{tc.status}}
+		tr := strictTransport(stub)
+		tr.Cfg = Config{MaxAttempts: 3, BaseDelay: time.Second, MaxDelay: time.Second}
+		tr.Clock = cancelSleeper{}
+		ctx := WithJobCommandPolicy(context.Background(), JobCommandPolicy{
+			UnfencedWithinLease: true,
+			Deadline:            time.Now().Add(time.Hour),
+			Now:                 time.Now,
+			Result:              &JobCommandResult{},
+		})
+		_, err := tr.RoundTrip(jobCmd(t, "failure", `{"retries":1}`, ctx))
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("%d: err = %v, want context.Canceled", tc.status, err)
+		}
+		if IsPreSendError(err) != tc.preSend {
+			t.Fatalf("%d: IsPreSendError = %v, want %v", tc.status, !tc.preSend, tc.preSend)
+		}
+	}
+}
+
+type idleRecorder struct {
+	roundTripFunc
+	closed int
+}
+
+func (r *idleRecorder) CloseIdleConnections() { r.closed++ }
+
+// Wrapping a transport keeps http.Client.CloseIdleConnections reaching it.
+func TestWrappedTransportsForwardCloseIdleConnections(t *testing.T) {
+	rec := &idleRecorder{}
+	hc := &http.Client{Transport: &Transport{Base: &PreSendTracer{Base: rec}}}
+	hc.CloseIdleConnections()
+	if rec.closed != 1 {
+		t.Fatalf("closed = %d, want 1", rec.closed)
+	}
+}

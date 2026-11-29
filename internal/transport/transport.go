@@ -126,3 +126,10 @@ func drainAndRestore(resp *http.Response) string {
 	resp.Body = io.NopCloser(bytes.NewReader(data))
 	return string(data)
 }
+
+// CloseIdleConnections forwards to the wrapped transport.
+func (t *BackpressureTransport) CloseIdleConnections() {
+	if c, ok := t.base().(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
+}

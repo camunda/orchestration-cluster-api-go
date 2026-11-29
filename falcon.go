@@ -464,3 +464,10 @@ func (c *CamundaClient) resolveTenant(provided *string) string {
 	}
 	return "<default>"
 }
+
+// CloseIdleConnections forwards to the wrapped transport.
+func (t *falconAuthTransport) CloseIdleConnections() {
+	if c, ok := t.base.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
+}

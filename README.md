@@ -729,11 +729,16 @@ worker) set `UnfencedFailAndError`:
   (default 2 s). In this mode every retry of such a command, including a retry
   after a not-applied failure, stops at that point.
 
-The trade-off: before the deadline no other worker can hold the job, so a retry
-that lands only makes the job available again sooner (fail) or takes the error
-path the handler chose (throw error) instead of waiting out the timeout. After the
-deadline the job may belong to another worker, so retries stop there; the margin
-covers clock skew and request latency. `within-lease` buys faster recovery at the
+The trade-off: `within-lease` bounds exposure, it does not isolate activations.
+A retry that lands makes the job available again sooner (fail) or takes the error
+path the handler chose (throw error) instead of waiting out the timeout. But an
+applied `failJob` whose response was lost can make the job retryable at once (the
+default retry backoff is zero), so another worker may activate it before this
+worker's deadline, and an unfenced retry could then fail that newer activation.
+After the deadline the job may belong to another worker in any case, so retries
+stop there; the margin covers clock skew and request latency. When you need
+activations fenced from each other, activate with a job lease token instead.
+`within-lease` buys faster recovery at the
 cost of trusting the local clock against the job deadline.
 
 Precedence: per-worker option, then client option, then environment, then `off`.
