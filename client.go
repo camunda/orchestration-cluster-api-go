@@ -33,6 +33,10 @@ type CamundaClient struct {
 	clock  Clock
 	random Random
 
+	// handlerTraces maps the key of a job a worker handler is running for to
+	// that handler's *retry.CommandTrace (see handlerTrace).
+	handlerTraces sync.Map
+
 	// pool is the SDK-owned base transport, sized from job-worker capacity;
 	// nil when the user supplied WithTransport / WithHTTPClient.
 	pool *sizedTransport
@@ -104,6 +108,7 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		Exempt:        exemptDrainOps,
 		NonIdempotent: isJobCommand,
 		OnSettled:     func(req *http.Request, status, attempts int) { logJobCommandSettled(cc.logger, req, status, attempts) },
+		TraceLookup:   cc.handlerTrace,
 	}, clk, rnd)
 
 	oc := camundaapi.NewConfiguration()

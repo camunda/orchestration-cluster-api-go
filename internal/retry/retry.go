@@ -59,6 +59,12 @@ type Transport struct {
 	// OnSettled, if set, is called when a job-command retry got status (404, or
 	// 409 on a fenced command) and was treated as done after attempts requests.
 	OnSettled func(req *http.Request, status, attempts int)
+
+	// TraceLookup, if set, returns the CommandTrace of the handler working on
+	// jobKey (or nil). A job command whose context carries no trace is recorded
+	// in that trace, so a handler's command sent with an unrelated context is
+	// still seen by its worker.
+	TraceLookup func(jobKey string) *CommandTrace
 }
 
 // IsNotAppliedStatus reports whether a status code means the server did not

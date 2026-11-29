@@ -129,6 +129,16 @@ func settledResponse(req *http.Request) *http.Response {
 // jobCommandRoundTrip applies the job-command retry rule.
 func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.Response, err error) {
 	ctx := req.Context()
+	if traceFrom(ctx) == nil && t.TraceLookup != nil {
+		// A command sent outside a handler's context (context.Background(),
+		// the raw client) for a job a worker handler is working on is still
+		// that handler's command: record it in the handler's trace, so its
+		// outcome is known to the worker however the caller reports it.
+		if tr := t.TraceLookup(jobKeyOf(req)); tr != nil {
+			req = req.WithContext(WithCommandTrace(ctx, tr))
+			ctx = req.Context()
+		}
+	}
 	policy, ok := policyFrom(ctx)
 	if !ok {
 		// A command sent through a call that sets no policy (the generated

@@ -40,6 +40,8 @@ type JobWorker struct {
 	// jobCmd is the effective job-command retry configuration, resolved once
 	// when the worker is built.
 	jobCmd JobCommandRetryConfig
+	// configErr is an invalid option found at construction; Run returns it.
+	configErr error
 	// startupDelay is drawn once, when the worker is built; see startupJitter.
 	startupDelay time.Duration
 }
@@ -107,7 +109,8 @@ func WithJobLease(enabled bool) WorkerOption {
 
 // WithWorkerJobCommandRetry sets this worker's job-command retry configuration,
 // overriding the client's (WithJobCommandRetry, then the environment). An empty
-// mode or a non-positive margin keeps the client's value for that field.
+// mode or a non-positive margin keeps the client's value for that field. A mode
+// other than off or within-lease makes Run return an ErrConfig error.
 func WithWorkerJobCommandRetry(jc JobCommandRetryConfig) WorkerOption {
 	return func(w *JobWorker) {
 		cp := jc // each worker owns its copy, even when the option is shared
@@ -143,6 +146,8 @@ func (c *CamundaClient) NewJobWorker(jobType string, handler JobHandler, opts ..
 	}
 	// Resolve once, into a value the worker owns: later client or option
 	// changes cannot reach this worker, and its acks read no shared state.
+	// An invalid override is reported by Run, before anything is polled.
+	w.configErr = validateWorkerJobCommandRetry(w.jobCommandRetry)
 	w.jobCmd = c.resolveJobCommandRetry(w.jobCommandRetry)
 	w.startupDelay = startupJitter(c.random, wd.StartupJitterMaxSeconds)
 	return w
@@ -179,6 +184,9 @@ func waitStartup(ctx context.Context, clock Clock, d time.Duration) error {
 // REST long-polling. If the subscription cannot be established (e.g. a proxy
 // blocks WebSockets) the worker transparently falls back to REST polling.
 func (w *JobWorker) Run(ctx context.Context) error {
+	if w.configErr != nil {
+		return w.configErr
+	}
 	if err := waitStartup(ctx, w.client.clock, w.startupDelay); err != nil {
 		return err
 	}
@@ -472,6 +480,12 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 	// The worker's resolved configuration travels by value: a handler's
 	// commands never read state the worker (or anyone else) can change.
 	ctx = context.WithValue(ctx, workerJobCommandRetryKey{}, jc)
+	// A command the handler sends for its job with another context (for
+	// example context.Background() through the raw client, whose errors carry
+	// no request URL) is still recorded in this trace while the handler runs.
+	if _, loaded := c.handlerTraces.LoadOrStore(job.key, trace); !loaded {
+		defer c.handlerTraces.CompareAndDelete(job.key, trace)
+	}
 	// The panic is recovered inside callHandler, so the one-terminal-command
 	// guard below also runs when a handler completes its job and then panics:
 	// the worker must then not send failJob as a second terminal command.
@@ -541,6 +555,15 @@ func (c *CamundaClient) callHandler(ctx context.Context, h JobHandler, job *Job)
 		vars, err = nil, ErrHandlerPanic
 	}()
 	return h(ctx, job)
+}
+
+// handlerTrace returns the CommandTrace of the handler running for jobKey, or
+// nil when none is.
+func (c *CamundaClient) handlerTrace(jobKey string) *retry.CommandTrace {
+	if v, ok := c.handlerTraces.Load(jobKey); ok {
+		return v.(*retry.CommandTrace)
+	}
+	return nil
 }
 
 // errHandlerAcknowledged stands in for a nil handler error when the handler

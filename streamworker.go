@@ -93,6 +93,7 @@ type StreamJobWorker struct {
 	withLease        bool
 	jobCommandRetry  *JobCommandRetryConfig
 	jobCmd           JobCommandRetryConfig // resolved once in NewStreamJobWorker
+	configErr        error                 // invalid option found at construction; Run returns it
 	// streamUp reports whether a gRPC stream is currently open. The sidecar poll
 	// only backs off while it is: during a stream outage the poll is the only
 	// delivery channel and must run at the base interval.
@@ -231,7 +232,8 @@ func WithStreamTenantIDs(ids ...string) StreamWorkerOption {
 
 // WithStreamJobCommandRetry sets this worker's job-command retry configuration,
 // overriding the client's (WithJobCommandRetry, then the environment). An empty
-// mode or a non-positive margin keeps the client's value for that field.
+// mode or a non-positive margin keeps the client's value for that field. A mode
+// other than off or within-lease makes Run return an ErrConfig error.
 func WithStreamJobCommandRetry(jc JobCommandRetryConfig) StreamWorkerOption {
 	return func(w *StreamJobWorker) {
 		cp := jc // each worker owns its copy, even when the option is shared
@@ -340,6 +342,8 @@ func (c *CamundaClient) NewStreamJobWorker(jobType string, handler JobHandler, o
 	}
 	// Resolve once, into a value the worker owns: later client or option
 	// changes cannot reach this worker, and its acks read no shared state.
+	// An invalid override is reported by Run, before anything is polled.
+	w.configErr = validateWorkerJobCommandRetry(w.jobCommandRetry)
 	w.jobCmd = c.resolveJobCommandRetry(w.jobCommandRetry)
 	w.startupDelay = startupJitter(c.random, wd.StartupJitterMaxSeconds)
 	return w
@@ -354,6 +358,9 @@ func (c *CamundaClient) NewStreamJobWorker(jobType string, handler JobHandler, o
 // A worker configured with a startup jitter (CAMUNDA_WORKER_STARTUP_JITTER_MAX_SECONDS)
 // first waits out its delay on the client's clock.
 func (w *StreamJobWorker) Run(ctx context.Context) error {
+	if w.configErr != nil {
+		return w.configErr
+	}
 	if w.maxLifetime > 0 && w.inactivityTimeout > 0 && w.inactivityTimeout >= w.maxLifetime {
 		return configErrorf("stream inactivity timeout (%s) must be less than the max stream lifetime (%s)",
 			w.inactivityTimeout, w.maxLifetime)

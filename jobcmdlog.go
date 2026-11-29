@@ -143,6 +143,21 @@ func logJobCommandSettledFor(logger *diag.Logger, command, jobKey string, status
 		jobKey, command), "job", jobKey, "attempts", attempts)
 }
 
+// validateWorkerJobCommandRetry rejects a per-worker override whose unfenced
+// retry mode is not empty (inherit), off or within-lease. An unknown mode must
+// not silently resolve to "no retries".
+func validateWorkerJobCommandRetry(override *JobCommandRetryConfig) error {
+	if override == nil {
+		return nil
+	}
+	switch override.UnfencedFailAndError {
+	case "", UnfencedRetryOff, UnfencedRetryWithinLease:
+		return nil
+	}
+	return configErrorf("unknown worker job command unfenced retry mode %q (expected off/within-lease)",
+		override.UnfencedFailAndError)
+}
+
 // resolveJobCommandRetry returns the job-command retry configuration for a
 // worker: its own override when set, else the client's.
 func (c *CamundaClient) resolveJobCommandRetry(override *JobCommandRetryConfig) JobCommandRetryConfig {
