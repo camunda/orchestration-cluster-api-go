@@ -1,3 +1,10 @@
+# [11.0.0-alpha.34](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.33...v11.0.0-alpha.34) (2026-11-30)
+
+
+### Bug Fixes
+
+* key terminal-command refusals by activation identity ([#289](https://github.com/camunda/orchestration-cluster-api-go/issues/289)) ([52ee19c](https://github.com/camunda/orchestration-cluster-api-go/commit/52ee19c8dc69eb5745bd87cd6848c6933f7bd72b)), closes [#288](https://github.com/camunda/orchestration-cluster-api-go/issues/288)
+
 # [11.0.0-alpha.33](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.32...v11.0.0-alpha.33) (2026-11-30)
 
 
