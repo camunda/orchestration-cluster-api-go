@@ -1511,6 +1511,13 @@
       "label": "Search user task variables"
     }
   ],
+  "getVariableHistoryItem": [
+    {
+      "file": "variable.go",
+      "region": "GetVariableHistoryItem",
+      "label": "Get a variable history item"
+    }
+  ],
   "searchVariableHistory": [
     {
       "file": "variable.go",
