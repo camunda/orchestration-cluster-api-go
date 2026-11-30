@@ -26,7 +26,8 @@ import (
 //	error        not-applied + unknown   same as failure
 //
 // not-applied is 429, 503 or a connection failure before send; unknown is 502,
-// 504 or a transport error after the request was sent.
+// 504 or a transport error after the request was sent. Any other 5xx (e.g. 500)
+// is also unknown (possibly applied) but is not retried.
 type JobCommandPolicy struct {
 	// UnfencedWithinLease retries unfenced failure/error commands after an
 	// unknown outcome while Now() is before Deadline - Margin. It has no effect
