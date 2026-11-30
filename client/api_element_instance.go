@@ -62,6 +62,13 @@ func (a *ElementInstanceAPIService) CreateElementInstanceVariables(ctx context.C
 
 // Execute executes the request
 func (a *ElementInstanceAPIService) CreateElementInstanceVariablesExecute(r ApiCreateElementInstanceVariablesRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.createElementInstanceVariablesExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *ElementInstanceAPIService) createElementInstanceVariablesExecuteUnmarked(r ApiCreateElementInstanceVariablesRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPut
 		localVarPostBody   interface{}
@@ -204,6 +211,13 @@ func (a *ElementInstanceAPIService) GetElementInstance(ctx context.Context, elem
 //
 //	@return ElementInstanceResult
 func (a *ElementInstanceAPIService) GetElementInstanceExecute(r ApiGetElementInstanceRequest) (*ElementInstanceResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getElementInstanceExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ElementInstanceAPIService) getElementInstanceExecuteUnmarked(r ApiGetElementInstanceRequest) (*ElementInstanceResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -374,6 +388,13 @@ func (a *ElementInstanceAPIService) SearchElementInstanceIncidents(ctx context.C
 //
 //	@return IncidentSearchQueryResult
 func (a *ElementInstanceAPIService) SearchElementInstanceIncidentsExecute(r ApiSearchElementInstanceIncidentsRequest) (*IncidentSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchElementInstanceIncidentsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ElementInstanceAPIService) searchElementInstanceIncidentsExecuteUnmarked(r ApiSearchElementInstanceIncidentsRequest) (*IncidentSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -540,6 +561,13 @@ func (a *ElementInstanceAPIService) SearchElementInstanceWaitStates(ctx context.
 //
 //	@return ElementInstanceWaitStateQueryResult
 func (a *ElementInstanceAPIService) SearchElementInstanceWaitStatesExecute(r ApiSearchElementInstanceWaitStatesRequest) (*ElementInstanceWaitStateQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchElementInstanceWaitStatesExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ElementInstanceAPIService) searchElementInstanceWaitStatesExecuteUnmarked(r ApiSearchElementInstanceWaitStatesRequest) (*ElementInstanceWaitStateQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -691,6 +719,13 @@ func (a *ElementInstanceAPIService) SearchElementInstances(ctx context.Context) 
 //
 //	@return ElementInstanceSearchQueryResult
 func (a *ElementInstanceAPIService) SearchElementInstancesExecute(r ApiSearchElementInstancesRequest) (*ElementInstanceSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchElementInstancesExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ElementInstanceAPIService) searchElementInstancesExecuteUnmarked(r ApiSearchElementInstancesRequest) (*ElementInstanceSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}

@@ -53,6 +53,13 @@ func (a *AgentDefinitionAPIService) GetAgentDefinition(ctx context.Context, agen
 //
 //	@return AgentDefinitionResult
 func (a *AgentDefinitionAPIService) GetAgentDefinitionExecute(r ApiGetAgentDefinitionRequest) (*AgentDefinitionResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getAgentDefinitionExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *AgentDefinitionAPIService) getAgentDefinitionExecuteUnmarked(r ApiGetAgentDefinitionRequest) (*AgentDefinitionResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -214,6 +221,13 @@ func (a *AgentDefinitionAPIService) SearchAgentDefinitions(ctx context.Context) 
 //
 //	@return AgentDefinitionSearchQueryResult
 func (a *AgentDefinitionAPIService) SearchAgentDefinitionsExecute(r ApiSearchAgentDefinitionsRequest) (*AgentDefinitionSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchAgentDefinitionsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *AgentDefinitionAPIService) searchAgentDefinitionsExecuteUnmarked(r ApiSearchAgentDefinitionsRequest) (*AgentDefinitionSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}

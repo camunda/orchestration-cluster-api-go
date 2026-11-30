@@ -56,6 +56,13 @@ func (a *ClusterVariableAPIService) CreateGlobalClusterVariable(ctx context.Cont
 //
 //	@return ClusterVariableResult
 func (a *ClusterVariableAPIService) CreateGlobalClusterVariableExecute(r ApiCreateGlobalClusterVariableRequest) (*ClusterVariableResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.createGlobalClusterVariableExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ClusterVariableAPIService) createGlobalClusterVariableExecuteUnmarked(r ApiCreateGlobalClusterVariableRequest) (*ClusterVariableResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -224,6 +231,13 @@ func (a *ClusterVariableAPIService) CreateTenantClusterVariable(ctx context.Cont
 //
 //	@return ClusterVariableResult
 func (a *ClusterVariableAPIService) CreateTenantClusterVariableExecute(r ApiCreateTenantClusterVariableRequest) (*ClusterVariableResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.createTenantClusterVariableExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ClusterVariableAPIService) createTenantClusterVariableExecuteUnmarked(r ApiCreateTenantClusterVariableRequest) (*ClusterVariableResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -402,6 +416,13 @@ func (a *ClusterVariableAPIService) DeleteGlobalClusterVariable(ctx context.Cont
 
 // Execute executes the request
 func (a *ClusterVariableAPIService) DeleteGlobalClusterVariableExecute(r ApiDeleteGlobalClusterVariableRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.deleteGlobalClusterVariableExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *ClusterVariableAPIService) deleteGlobalClusterVariableExecuteUnmarked(r ApiDeleteGlobalClusterVariableRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -557,6 +578,13 @@ func (a *ClusterVariableAPIService) DeleteTenantClusterVariable(ctx context.Cont
 
 // Execute executes the request
 func (a *ClusterVariableAPIService) DeleteTenantClusterVariableExecute(r ApiDeleteTenantClusterVariableRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.deleteTenantClusterVariableExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *ClusterVariableAPIService) deleteTenantClusterVariableExecuteUnmarked(r ApiDeleteTenantClusterVariableRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -718,6 +746,13 @@ func (a *ClusterVariableAPIService) GetGlobalClusterVariable(ctx context.Context
 //
 //	@return ClusterVariableResult
 func (a *ClusterVariableAPIService) GetGlobalClusterVariableExecute(r ApiGetGlobalClusterVariableRequest) (*ClusterVariableResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getGlobalClusterVariableExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ClusterVariableAPIService) getGlobalClusterVariableExecuteUnmarked(r ApiGetGlobalClusterVariableRequest) (*ClusterVariableResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -885,6 +920,13 @@ func (a *ClusterVariableAPIService) GetTenantClusterVariable(ctx context.Context
 //
 //	@return ClusterVariableResult
 func (a *ClusterVariableAPIService) GetTenantClusterVariableExecute(r ApiGetTenantClusterVariableRequest) (*ClusterVariableResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getTenantClusterVariableExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ClusterVariableAPIService) getTenantClusterVariableExecuteUnmarked(r ApiGetTenantClusterVariableRequest) (*ClusterVariableResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -1066,6 +1108,13 @@ func (a *ClusterVariableAPIService) SearchClusterVariables(ctx context.Context) 
 //
 //	@return ClusterVariableSearchQueryResult
 func (a *ClusterVariableAPIService) SearchClusterVariablesExecute(r ApiSearchClusterVariablesRequest) (*ClusterVariableSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchClusterVariablesExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ClusterVariableAPIService) searchClusterVariablesExecuteUnmarked(r ApiSearchClusterVariablesRequest) (*ClusterVariableSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1224,6 +1273,13 @@ func (a *ClusterVariableAPIService) UpdateGlobalClusterVariable(ctx context.Cont
 //
 //	@return ClusterVariableResult
 func (a *ClusterVariableAPIService) UpdateGlobalClusterVariableExecute(r ApiUpdateGlobalClusterVariableRequest) (*ClusterVariableResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.updateGlobalClusterVariableExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ClusterVariableAPIService) updateGlobalClusterVariableExecuteUnmarked(r ApiUpdateGlobalClusterVariableRequest) (*ClusterVariableResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPut
 		localVarPostBody    interface{}
@@ -1403,6 +1459,13 @@ func (a *ClusterVariableAPIService) UpdateTenantClusterVariable(ctx context.Cont
 //
 //	@return ClusterVariableResult
 func (a *ClusterVariableAPIService) UpdateTenantClusterVariableExecute(r ApiUpdateTenantClusterVariableRequest) (*ClusterVariableResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.updateTenantClusterVariableExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ClusterVariableAPIService) updateTenantClusterVariableExecuteUnmarked(r ApiUpdateTenantClusterVariableRequest) (*ClusterVariableResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPut
 		localVarPostBody    interface{}

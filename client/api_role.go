@@ -54,6 +54,13 @@ func (a *RoleAPIService) AssignRoleToClient(ctx context.Context, roleId string, 
 
 // Execute executes the request
 func (a *RoleAPIService) AssignRoleToClientExecute(r ApiAssignRoleToClientRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.assignRoleToClientExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *RoleAPIService) assignRoleToClientExecuteUnmarked(r ApiAssignRoleToClientRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPut
 		localVarPostBody   interface{}
@@ -227,6 +234,13 @@ func (a *RoleAPIService) AssignRoleToGroup(ctx context.Context, roleId string, g
 
 // Execute executes the request
 func (a *RoleAPIService) AssignRoleToGroupExecute(r ApiAssignRoleToGroupRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.assignRoleToGroupExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *RoleAPIService) assignRoleToGroupExecuteUnmarked(r ApiAssignRoleToGroupRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPut
 		localVarPostBody   interface{}
@@ -400,6 +414,13 @@ func (a *RoleAPIService) AssignRoleToMappingRule(ctx context.Context, roleId str
 
 // Execute executes the request
 func (a *RoleAPIService) AssignRoleToMappingRuleExecute(r ApiAssignRoleToMappingRuleRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.assignRoleToMappingRuleExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *RoleAPIService) assignRoleToMappingRuleExecuteUnmarked(r ApiAssignRoleToMappingRuleRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPut
 		localVarPostBody   interface{}
@@ -573,6 +594,13 @@ func (a *RoleAPIService) AssignRoleToUser(ctx context.Context, roleId string, us
 
 // Execute executes the request
 func (a *RoleAPIService) AssignRoleToUserExecute(r ApiAssignRoleToUserRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.assignRoleToUserExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *RoleAPIService) assignRoleToUserExecuteUnmarked(r ApiAssignRoleToUserRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPut
 		localVarPostBody   interface{}
@@ -748,6 +776,13 @@ func (a *RoleAPIService) CreateRole(ctx context.Context) ApiCreateRoleRequest {
 //
 //	@return RoleCreateResult
 func (a *RoleAPIService) CreateRoleExecute(r ApiCreateRoleRequest) (*RoleCreateResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.createRoleExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *RoleAPIService) createRoleExecuteUnmarked(r ApiCreateRoleRequest) (*RoleCreateResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -916,6 +951,13 @@ func (a *RoleAPIService) DeleteRole(ctx context.Context, roleId string) ApiDelet
 
 // Execute executes the request
 func (a *RoleAPIService) DeleteRoleExecute(r ApiDeleteRoleRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.deleteRoleExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *RoleAPIService) deleteRoleExecuteUnmarked(r ApiDeleteRoleRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -1059,6 +1101,13 @@ func (a *RoleAPIService) GetRole(ctx context.Context, roleId string) ApiGetRoleR
 //
 //	@return RoleResult
 func (a *RoleAPIService) GetRoleExecute(r ApiGetRoleRequest) (*RoleResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getRoleExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *RoleAPIService) getRoleExecuteUnmarked(r ApiGetRoleRequest) (*RoleResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -1218,6 +1267,13 @@ func (a *RoleAPIService) SearchClientsForRole(ctx context.Context, roleId string
 //
 //	@return RoleClientSearchResult
 func (a *RoleAPIService) SearchClientsForRoleExecute(r ApiSearchClientsForRoleRequest) (*RoleClientSearchResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchClientsForRoleExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *RoleAPIService) searchClientsForRoleExecuteUnmarked(r ApiSearchClientsForRoleRequest) (*RoleClientSearchResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1390,6 +1446,13 @@ func (a *RoleAPIService) SearchGroupsForRole(ctx context.Context, roleId string)
 //
 //	@return RoleGroupSearchResult
 func (a *RoleAPIService) SearchGroupsForRoleExecute(r ApiSearchGroupsForRoleRequest) (*RoleGroupSearchResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchGroupsForRoleExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *RoleAPIService) searchGroupsForRoleExecuteUnmarked(r ApiSearchGroupsForRoleRequest) (*RoleGroupSearchResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1562,6 +1625,13 @@ func (a *RoleAPIService) SearchMappingRulesForRole(ctx context.Context, roleId s
 //
 //	@return RoleMappingRuleSearchResult
 func (a *RoleAPIService) SearchMappingRulesForRoleExecute(r ApiSearchMappingRulesForRoleRequest) (*RoleMappingRuleSearchResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchMappingRulesForRoleExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *RoleAPIService) searchMappingRulesForRoleExecuteUnmarked(r ApiSearchMappingRulesForRoleRequest) (*RoleMappingRuleSearchResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1731,6 +1801,13 @@ func (a *RoleAPIService) SearchRoles(ctx context.Context) ApiSearchRolesRequest 
 //
 //	@return RoleSearchQueryResult
 func (a *RoleAPIService) SearchRolesExecute(r ApiSearchRolesRequest) (*RoleSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchRolesExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *RoleAPIService) searchRolesExecuteUnmarked(r ApiSearchRolesRequest) (*RoleSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1885,6 +1962,13 @@ func (a *RoleAPIService) SearchUsersForRole(ctx context.Context, roleId string) 
 //
 //	@return RoleUserSearchResult
 func (a *RoleAPIService) SearchUsersForRoleExecute(r ApiSearchUsersForRoleRequest) (*RoleUserSearchResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchUsersForRoleExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *RoleAPIService) searchUsersForRoleExecuteUnmarked(r ApiSearchUsersForRoleRequest) (*RoleUserSearchResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -2052,6 +2136,13 @@ func (a *RoleAPIService) UnassignRoleFromClient(ctx context.Context, roleId stri
 
 // Execute executes the request
 func (a *RoleAPIService) UnassignRoleFromClientExecute(r ApiUnassignRoleFromClientRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.unassignRoleFromClientExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *RoleAPIService) unassignRoleFromClientExecuteUnmarked(r ApiUnassignRoleFromClientRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -2214,6 +2305,13 @@ func (a *RoleAPIService) UnassignRoleFromGroup(ctx context.Context, roleId strin
 
 // Execute executes the request
 func (a *RoleAPIService) UnassignRoleFromGroupExecute(r ApiUnassignRoleFromGroupRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.unassignRoleFromGroupExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *RoleAPIService) unassignRoleFromGroupExecuteUnmarked(r ApiUnassignRoleFromGroupRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -2376,6 +2474,13 @@ func (a *RoleAPIService) UnassignRoleFromMappingRule(ctx context.Context, roleId
 
 // Execute executes the request
 func (a *RoleAPIService) UnassignRoleFromMappingRuleExecute(r ApiUnassignRoleFromMappingRuleRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.unassignRoleFromMappingRuleExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *RoleAPIService) unassignRoleFromMappingRuleExecuteUnmarked(r ApiUnassignRoleFromMappingRuleRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -2538,6 +2643,13 @@ func (a *RoleAPIService) UnassignRoleFromUser(ctx context.Context, roleId string
 
 // Execute executes the request
 func (a *RoleAPIService) UnassignRoleFromUserExecute(r ApiUnassignRoleFromUserRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.unassignRoleFromUserExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *RoleAPIService) unassignRoleFromUserExecuteUnmarked(r ApiUnassignRoleFromUserRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -2705,6 +2817,13 @@ func (a *RoleAPIService) UpdateRole(ctx context.Context, roleId string) ApiUpdat
 //
 //	@return RoleUpdateResult
 func (a *RoleAPIService) UpdateRoleExecute(r ApiUpdateRoleRequest) (*RoleUpdateResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.updateRoleExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *RoleAPIService) updateRoleExecuteUnmarked(r ApiUpdateRoleRequest) (*RoleUpdateResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPut
 		localVarPostBody    interface{}

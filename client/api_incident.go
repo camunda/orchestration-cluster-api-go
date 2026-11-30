@@ -53,6 +53,13 @@ func (a *IncidentAPIService) GetIncident(ctx context.Context, incidentKey Incide
 //
 //	@return IncidentResult
 func (a *IncidentAPIService) GetIncidentExecute(r ApiGetIncidentRequest) (*IncidentResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getIncidentExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *IncidentAPIService) getIncidentExecuteUnmarked(r ApiGetIncidentRequest) (*IncidentResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -216,6 +223,13 @@ func (a *IncidentAPIService) GetProcessInstanceStatisticsByDefinition(ctx contex
 //
 //	@return IncidentProcessInstanceStatisticsByDefinitionQueryResult
 func (a *IncidentAPIService) GetProcessInstanceStatisticsByDefinitionExecute(r ApiGetProcessInstanceStatisticsByDefinitionRequest) (*IncidentProcessInstanceStatisticsByDefinitionQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getProcessInstanceStatisticsByDefinitionExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *IncidentAPIService) getProcessInstanceStatisticsByDefinitionExecuteUnmarked(r ApiGetProcessInstanceStatisticsByDefinitionRequest) (*IncidentProcessInstanceStatisticsByDefinitionQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -371,6 +385,13 @@ func (a *IncidentAPIService) GetProcessInstanceStatisticsByError(ctx context.Con
 //
 //	@return IncidentProcessInstanceStatisticsByErrorQueryResult
 func (a *IncidentAPIService) GetProcessInstanceStatisticsByErrorExecute(r ApiGetProcessInstanceStatisticsByErrorRequest) (*IncidentProcessInstanceStatisticsByErrorQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getProcessInstanceStatisticsByErrorExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *IncidentAPIService) getProcessInstanceStatisticsByErrorExecuteUnmarked(r ApiGetProcessInstanceStatisticsByErrorRequest) (*IncidentProcessInstanceStatisticsByErrorQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -524,6 +545,13 @@ func (a *IncidentAPIService) ResolveIncident(ctx context.Context, incidentKey In
 
 // Execute executes the request
 func (a *IncidentAPIService) ResolveIncidentExecute(r ApiResolveIncidentRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.resolveIncidentExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *IncidentAPIService) resolveIncidentExecuteUnmarked(r ApiResolveIncidentRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -677,6 +705,13 @@ func (a *IncidentAPIService) SearchIncidents(ctx context.Context) ApiSearchIncid
 //
 //	@return IncidentSearchQueryResult
 func (a *IncidentAPIService) SearchIncidentsExecute(r ApiSearchIncidentsRequest) (*IncidentSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchIncidentsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *IncidentAPIService) searchIncidentsExecuteUnmarked(r ApiSearchIncidentsRequest) (*IncidentSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
