@@ -112,3 +112,51 @@ func TestOverlappingRawUntracedCommandIsNeverFollowedByAnotherTerminalCommand(t 
 		}
 	}
 }
+
+// A raw command with an unknown outcome is warned about exactly once, at the
+// point its outcome becomes unknown, however long an observing handler runs:
+// here the first-registered activation's handler stays blocked until after
+// the warning must already have been emitted.
+func TestRawUnknownOutcomeWarnedOnceDespiteBlockedObserver(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		status   int
+		truncate bool
+		send     func(ctx context.Context, c *CamundaClient) error
+	}{
+		{"fail 504", http.StatusGatewayTimeout, false, rawFail},
+		{"complete 504", http.StatusGatewayTimeout, false, rawComplete},
+		{"complete truncated body", 0, true, rawComplete},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newOverlapServer(t, tc.status, tc.truncate)
+			c, logs := newAckClient(t, srv.URL, WithRetry(RetryConfig{MaxAttempts: 1}))
+			jc := c.resolveJobCommandRetry(nil)
+			jobA := &Job{key: "9", retries: 3}
+			started, release := make(chan struct{}), make(chan struct{})
+			doneA := make(chan struct{})
+			go func() {
+				defer close(doneA)
+				vars, err := c.invokeHandler(context.Background(), func(context.Context, *Job) (map[string]any, error) {
+					close(started)
+					<-release // a slow or blocked observer
+					return nil, nil
+				}, jobA, jc)
+				c.restAck(context.Background(), jobA, vars, err, jc)
+			}()
+			<-started
+			_ = tc.send(context.Background(), c) // outside any handler: raw
+			if got := countLines(logs.String(), "outcome unknown"); got != 1 {
+				t.Fatalf("unknown outcome warned %d times while an observer is blocked, want 1:\n%s", got, logs.String())
+			}
+			close(release)
+			<-doneA
+			if got := srv.terminal.Load(); got != 1 {
+				t.Fatalf("terminal commands sent = %d, want 1 (the raw command only)", got)
+			}
+			if got := countLines(logs.String(), "outcome unknown"); got != 1 {
+				t.Fatalf("unknown outcome warned %d times, want 1:\n%s", got, logs.String())
+			}
+		})
+	}
+}

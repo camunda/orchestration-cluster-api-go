@@ -477,6 +477,14 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 		c.logJobCommandFailure(jobCommandName(tc.Kind), job.key, jobCommandUnknown, tc.Result.Attempts,
 			errors.New("the command finished after the handler returned"))
 	})
+	// A command sent for this job outside the handler's context (for example
+	// through the raw client) whose outcome becomes unknown is warned about
+	// right then, once across every activation observing it, however long
+	// this or any other handler keeps running.
+	trace.OnRawUnknown(func(tc retry.TracedCommand) {
+		c.logJobCommandFailure(jobCommandName(tc.Kind), job.key, jobCommandUnknown, tc.Result.Attempts,
+			errors.New("a job command sent outside the handler's context"))
+	})
 	// The worker's resolved configuration travels by value: a handler's
 	// commands never read state the worker (or anyone else) can change.
 	ctx = context.WithValue(ctx, workerJobCommandRetryKey{}, jc)

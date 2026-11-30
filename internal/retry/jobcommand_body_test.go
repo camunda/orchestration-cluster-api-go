@@ -142,6 +142,7 @@ func TestLateActivationSeesTruncatedSuccessBody(t *testing.T) {
 	late := &CommandTrace{}
 	var warned []TracedCommand
 	late.OnLateUnknown(func(c TracedCommand) { warned = append(warned, c) })
+	late.OnRawUnknown(func(c TracedCommand) { warned = append(warned, c) })
 	tr := strictTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		body := &errAfter{r: strings.NewReader(`{"ok"`), err: io.ErrUnexpectedEOF}
 		return &http.Response{StatusCode: http.StatusNoContent, Body: io.NopCloser(body), Request: r}, nil

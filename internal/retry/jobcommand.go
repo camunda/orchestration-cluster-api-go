@@ -137,6 +137,10 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	// returning the traces of activations that started while it was in
 	// flight (late observers); they must record its outcome too.
 	var finishPending func() []*CommandTrace
+	// raw is set for a command sent outside any handler's context: every
+	// trace recording it shares it, so its unknown outcome is warned about
+	// once, as soon as it is known, whatever the observing handlers do.
+	var raw *rawUnknownWarning
 	takeLate := func() []*CommandTrace {
 		if finishPending == nil {
 			return nil
@@ -152,6 +156,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		// outcome is known to the worker however the caller reports it.
 		trs, fin := t.TraceLookup(jobKeyOf(req))
 		finishPending = fin
+		raw = &rawUnknownWarning{}
 		switch len(trs) {
 		case 0:
 		case 1:
@@ -216,8 +221,8 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		}
 		capture := captureErrorBody(resp)
 		traced := traceFrom(ctx) != nil
-		traceJobCommand(req, result, resp, err, capture)
-		observeJobCommand(observers, req, result, resp, err, capture, traced)
+		traceJobCommand(req, result, resp, err, capture, raw)
+		observeJobCommand(observers, req, result, resp, err, capture, traced, raw)
 		warned := traced || len(observers) > 0
 		late := func(rerr error) {
 			// An activation that started while the body was read records
@@ -231,7 +236,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 				}
 				lres, lerr = &r, rerr
 			}
-			observeJobCommand(takeLate(), req, lres, resp, lerr, capture, warned)
+			observeJobCommand(takeLate(), req, lres, resp, lerr, capture, warned, raw)
 		}
 		if resp == nil || resp.Body == nil || resp.Body == http.NoBody {
 			late(nil)
@@ -399,6 +404,33 @@ type TracedCommand struct {
 	mapped error
 	// body holds the error response's body as the caller read it.
 	body *bodyCapture
+	// raw is set for a command sent outside any handler's context and shared
+	// by every trace that records it: its unknown outcome is warned about
+	// once, when it becomes unknown (see rawUnknownWarning).
+	raw *rawUnknownWarning
+}
+
+// rawUnknownWarning emits, exactly once, the warning for a raw job command (one
+// sent outside any handler's context) whose outcome is unknown. Every trace
+// that records the command shares it, so the warning fires as soon as the
+// outcome becomes unknown, through the first recipient with a warning hook,
+// whatever the handlers observing it do afterwards: a slow or blocked handler
+// cannot delay or suppress it.
+type rawUnknownWarning struct {
+	once sync.Once
+}
+
+// fire emits the warning for c through fn, unless it was emitted already.
+func (w *rawUnknownWarning) fire(fn func(TracedCommand), c TracedCommand) {
+	if w == nil || fn == nil {
+		return
+	}
+	w.once.Do(func() { fn(c) })
+}
+
+// unknownOutcome reports whether c ended with an outcome nobody can know.
+func (c *TracedCommand) unknownOutcome() bool {
+	return c.Failed && c.Result.Unknown && c.Result.Settled == 0
 }
 
 // produced reports whether err is, or wraps, the error this command produced.
@@ -427,6 +459,20 @@ type CommandTrace struct {
 	// onLateUnknown is called, once, for a command on a sealed job that ends
 	// with an unknown outcome nobody has logged yet.
 	onLateUnknown func(TracedCommand)
+	// onRawUnknown is called for a raw command (sent outside any handler's
+	// context) recorded in this trace when its outcome becomes unknown; the
+	// command's shared rawUnknownWarning makes it fire once across traces.
+	onRawUnknown func(TracedCommand)
+}
+
+// OnRawUnknown sets fn to be called, as soon as its outcome becomes unknown,
+// for a job command sent outside any handler's context that this trace
+// records. The warning is shared with every other trace recording the same
+// command and emitted exactly once, whatever the handlers do.
+func (t *CommandTrace) OnRawUnknown(fn func(TracedCommand)) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.onRawUnknown = fn
 }
 
 // SetJobPolicy makes fn the source of the policy for a command on jobKey sent
@@ -637,7 +683,7 @@ func (t *CommandTrace) attachResponseError(resp *http.Response, mapped error) {
 	if t == nil {
 		return
 	}
-	var late []TracedCommand
+	var late, raw []TracedCommand
 	t.mu.Lock()
 	for i := range t.commands {
 		c := &t.commands[i]
@@ -650,7 +696,12 @@ func (t *CommandTrace) attachResponseError(resp *http.Response, mapped error) {
 			// Success headers arrived but the body could not be read: the
 			// command may have been applied, so its outcome is unknown.
 			c.Result.Unknown = true
-			if t.sealed[c.JobKey] && !c.Logged && t.onLateUnknown != nil {
+			if c.raw != nil {
+				// A raw command's outcome is warned about now, once
+				// across every trace recording it.
+				c.Logged = true
+				raw = append(raw, *c)
+			} else if t.sealed[c.JobKey] && !c.Logged && t.onLateUnknown != nil {
 				// The worker has already decided the job; nobody else
 				// reconciles this outcome, so claim its warning here.
 				c.Logged = true
@@ -658,16 +709,25 @@ func (t *CommandTrace) attachResponseError(resp *http.Response, mapped error) {
 			}
 		}
 	}
-	fn := t.onLateUnknown
+	fn, rfn := t.onLateUnknown, t.onRawUnknown
 	t.mu.Unlock()
 	for _, c := range late {
 		fn(c)
+	}
+	for _, c := range raw {
+		c.raw.fire(rfn, c)
 	}
 }
 
 func (t *CommandTrace) record(c TracedCommand) {
 	t.mu.Lock()
-	late := t.sealed[c.JobKey] && !c.Logged && c.Failed && c.Result.Unknown && c.Result.Settled == 0 && t.onLateUnknown != nil
+	rawUnknown := c.raw != nil && c.unknownOutcome()
+	if c.raw != nil {
+		// A raw command is warned about through its shared warning, never
+		// by a worker reconciling its own handler's commands.
+		c.Logged = true
+	}
+	late := t.sealed[c.JobKey] && !c.Logged && c.unknownOutcome() && t.onLateUnknown != nil
 	if late {
 		// The worker has already decided the job; nobody else reconciles
 		// this outcome, so claim its warning here.
@@ -677,15 +737,18 @@ func (t *CommandTrace) record(c TracedCommand) {
 	if t.inFlight[c.JobKey] > 0 {
 		t.inFlight[c.JobKey]--
 	}
-	fn := t.onLateUnknown
+	fn, rfn := t.onLateUnknown, t.onRawUnknown
 	t.mu.Unlock()
 	if late {
 		fn(c)
 	}
+	if rawUnknown {
+		c.raw.fire(rfn, c)
+	}
 }
 
 // traceJobCommand records the command sent with req in the context's trace.
-func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Response, err error, capture *bodyCapture) {
+func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Response, err error, capture *bodyCapture, raw *rawUnknownWarning) {
 	t, _ := req.Context().Value(traceKey{}).(*CommandTrace)
 	if t == nil {
 		return
@@ -705,6 +768,7 @@ func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Res
 		err:    err,
 		resp:   resp,
 		body:   capture,
+		raw:    raw,
 	})
 }
 
@@ -762,7 +826,7 @@ func (t *CommandTrace) Unobserve(jobKey string) {
 // failed (decrementing its retries) after an unknown outcome. Only the first
 // observer may warn about an unknown outcome, and none when warned is set (an
 // earlier recipient already may), so it is warned about once.
-func observeJobCommand(observers []*CommandTrace, req *http.Request, result *JobCommandResult, resp *http.Response, err error, capture *bodyCapture, warned bool) {
+func observeJobCommand(observers []*CommandTrace, req *http.Request, result *JobCommandResult, resp *http.Response, err error, capture *bodyCapture, warned bool, raw *rawUnknownWarning) {
 	if len(observers) == 0 {
 		return
 	}
@@ -786,6 +850,7 @@ func observeJobCommand(observers []*CommandTrace, req *http.Request, result *Job
 			err:    err,
 			resp:   resp,
 			body:   capture,
+			raw:    raw,
 		})
 	}
 }
