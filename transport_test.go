@@ -6,6 +6,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/camunda/orchestration-cluster-api-go/v10/internal/retry"
 )
 
 // roundTripperFunc adapts a function to http.RoundTripper for transport tests.
@@ -122,13 +125,25 @@ func TestBuildBaseTransportUserTransportWins(t *testing.T) {
 }
 
 func TestWithHTTPClientUsedAsIs(t *testing.T) {
-	mine := &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) { return okResponse(r), nil })}
+	called := false
+	mine := &http.Client{Timeout: 7 * time.Second, Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) { called = true; return okResponse(r), nil })}
 	c, err := New(WithHTTPClient(mine))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if c.Raw().GetConfig().HTTPClient != mine {
-		t.Error("expected the generated client to use the supplied *http.Client as-is")
+	got := c.Raw().GetConfig().HTTPClient
+	tt, ok := got.Transport.(*retry.TraceTransport)
+	if !ok || got.Timeout != mine.Timeout {
+		t.Fatalf("expected the supplied client's settings wrapped only by the job-command trace, got %#v", got)
+	}
+	req, _ := http.NewRequest(http.MethodGet, "http://localhost:8080/v2/topology", nil)
+	resp, err := tt.RoundTrip(req)
+	if err != nil {
+		t.Fatalf("RoundTrip: %v", err)
+	}
+	_ = resp.Body.Close()
+	if !called {
+		t.Error("expected requests to reach the supplied transport")
 	}
 }
 
