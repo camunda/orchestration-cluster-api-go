@@ -971,6 +971,9 @@ type VariableAPIService = camundaapi.VariableAPIService
 // Fields and methods are documented on [camundaapi.ApiGetVariableRequest].
 type ApiGetVariableRequest = camundaapi.ApiGetVariableRequest
 
+// Fields and methods are documented on [camundaapi.ApiGetVariableHistoryItemRequest].
+type ApiGetVariableHistoryItemRequest = camundaapi.ApiGetVariableHistoryItemRequest
+
 // Fields and methods are documented on [camundaapi.ApiSearchVariableHistoryRequest].
 type ApiSearchVariableHistoryRequest = camundaapi.ApiSearchVariableHistoryRequest
 
@@ -19346,6 +19349,33 @@ type NullableVariableHistoryItemOperationTypeFilterProperty = camundaapi.Nullabl
 
 func NewNullableVariableHistoryItemOperationTypeFilterProperty(val *VariableHistoryItemOperationTypeFilterProperty) *NullableVariableHistoryItemOperationTypeFilterProperty {
 	return camundaapi.NewNullableVariableHistoryItemOperationTypeFilterProperty(val)
+}
+
+// VariableHistoryItemResult struct for VariableHistoryItemResult
+//
+// Fields and methods are documented on [camundaapi.VariableHistoryItemResult].
+type VariableHistoryItemResult = camundaapi.VariableHistoryItemResult
+
+// NewVariableHistoryItemResult instantiates a new VariableHistoryItemResult object
+// This constructor will assign default values to properties that have it defined,
+// and makes sure properties required by API are set, but the set of arguments
+// will change when the set of required properties is changed
+func NewVariableHistoryItemResult(variableHistoryItemKey VariableHistoryItemKey, variableKey VariableKey, name string, scopeKey ScopeKey, elementInstanceKey NullableElementInstanceKey, elementId NullableElementId, processInstanceKey ProcessInstanceKey, rootProcessInstanceKey NullableProcessInstanceKey, processDefinitionKey ProcessDefinitionKey, processDefinitionId ProcessDefinitionId, tenantId TenantId, timestamp time.Time, operationType VariableHistoryItemOperationTypeEnum, variableOperationType VariableHistoryItemVariableOperationTypeEnum, actorType VariableHistoryItemActorTypeEnum, actorId NullableString, agentElementId NullableElementId, value string) *VariableHistoryItemResult {
+	return camundaapi.NewVariableHistoryItemResult(variableHistoryItemKey, variableKey, name, scopeKey, elementInstanceKey, elementId, processInstanceKey, rootProcessInstanceKey, processDefinitionKey, processDefinitionId, tenantId, timestamp, operationType, variableOperationType, actorType, actorId, agentElementId, value)
+}
+
+// NewVariableHistoryItemResultWithDefaults instantiates a new VariableHistoryItemResult object
+// This constructor will only assign default values to properties that have it defined,
+// but it doesn't guarantee that properties required by API are set
+func NewVariableHistoryItemResultWithDefaults() *VariableHistoryItemResult {
+	return camundaapi.NewVariableHistoryItemResultWithDefaults()
+}
+
+// Fields and methods are documented on [camundaapi.NullableVariableHistoryItemResult].
+type NullableVariableHistoryItemResult = camundaapi.NullableVariableHistoryItemResult
+
+func NewNullableVariableHistoryItemResult(val *VariableHistoryItemResult) *NullableVariableHistoryItemResult {
+	return camundaapi.NewNullableVariableHistoryItemResult(val)
 }
 
 // VariableHistoryItemResultBase Variable history item response base.

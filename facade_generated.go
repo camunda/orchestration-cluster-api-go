@@ -4893,6 +4893,24 @@ func (c *CamundaClient) GetVariable(ctx context.Context, variableKey VariableKey
 	return value, c.wrapError(resp, err)
 }
 
+// GetVariableHistoryItem calls the GetVariableHistoryItem operation.
+//
+// Example:
+//
+//	item, err := client.GetVariableHistoryItem(ctx, camunda.MustVariableHistoryItemKey("2251799813685391"))
+//	if err != nil {
+//		return err
+//	}
+//	fmt.Printf("%s changed to %s at %s\n", item.GetName(), item.GetValue(), item.GetTimestamp())
+func (c *CamundaClient) GetVariableHistoryItem(ctx context.Context, variableHistoryItemKey VariableHistoryItemKey, opts ...func(ApiGetVariableHistoryItemRequest) ApiGetVariableHistoryItemRequest) (*VariableHistoryItemResult, error) {
+	req := c.raw.VariableAPI.GetVariableHistoryItem(ctx, variableHistoryItemKey)
+	for _, opt := range opts {
+		req = opt(req)
+	}
+	value, resp, err := req.Execute()
+	return value, c.wrapError(resp, err)
+}
+
 // SearchVariableHistory calls the SearchVariableHistory operation.
 //
 // Example:
