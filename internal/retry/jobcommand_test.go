@@ -535,3 +535,32 @@ func TestAttachResponseErrorWithNilResponseRequest(t *testing.T) {
 		t.Fatal("mapped error not reconciled with the traced command")
 	}
 }
+
+type truncRT struct{}
+
+type truncReader struct{ err error }
+
+func (e truncReader) Read([]byte) (int, error) { return 0, e.err }
+
+func (truncRT) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: 204, Body: io.NopCloser(truncReader{io.ErrUnexpectedEOF}), Header: http.Header{}}, nil
+}
+
+// A caller reading a traced success body itself (the raw client) gets a read
+// error it does not map: the trace must still see an unknown outcome.
+func TestRawBodyReadErrorIsUnknownOutcome(t *testing.T) {
+	trace := &CommandTrace{}
+	ctx := WithCommandTrace(context.Background(), trace)
+	tr := strictTransport(truncRT{})
+	tr.Cfg.MaxAttempts = 1
+	resp, err := tr.RoundTrip(jobCmd(t, "completion", `{}`, ctx))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rerr := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	tc, ok := trace.FailedWith("7", rerr)
+	if !ok || !tc.Result.Unknown {
+		t.Fatalf("read error not reconciled as unknown: ok=%v %+v", ok, tc)
+	}
+}

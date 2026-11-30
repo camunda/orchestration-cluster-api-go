@@ -614,6 +614,12 @@ func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Res
 		// needs it to reconcile the response with this trace.
 		resp.Request = req
 	}
+	if resp != nil && resp.StatusCode < 300 && resp.Body != nil && resp.Body != http.NoBody {
+		// A caller that reads the body itself (the raw generated client)
+		// returns a read error without mapping it: reconcile it here, so a
+		// truncated success response is an unknown outcome however it is read.
+		resp.Body = &tracedBody{ReadCloser: resp.Body, resp: resp}
+	}
 	p := strings.TrimSuffix(req.URL.Path, "/")
 	t.record(TracedCommand{
 		JobKey: path.Base(path.Dir(p)),
@@ -623,4 +629,23 @@ func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Res
 		err:    err,
 		resp:   resp,
 	})
+}
+
+// TraceFrom returns the CommandTrace carried by ctx, or nil.
+func TraceFrom(ctx context.Context) *CommandTrace { return traceFrom(ctx) }
+
+// tracedBody reports a failed read of a traced command's success body to its
+// trace, so the command's outcome becomes unknown.
+type tracedBody struct {
+	io.ReadCloser
+	resp *http.Response
+	once sync.Once
+}
+
+func (b *tracedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil && err != io.EOF {
+		b.once.Do(func() { AttachResponseError(b.resp, err) })
+	}
+	return n, err
 }

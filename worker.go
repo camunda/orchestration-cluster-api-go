@@ -684,6 +684,13 @@ func (c *CamundaClient) runActivatedJobCommand(ctx context.Context, command stri
 		jc = c.resolveJobCommandRetry(nil)
 	}
 	policy := c.jobCommandPolicy(job, jc)
+	if retry.TraceFrom(ctx) == nil {
+		// Use the handler's trace for an unrelated context too, so the
+		// transport and this helper's log claim share one trace.
+		if tr := c.handlerTrace(job.key); tr != nil {
+			ctx = retry.WithCommandTrace(ctx, tr)
+		}
+	}
 	err := send(retry.WithJobCommandPolicy(ctx, policy))
 	if err == nil {
 		return nil
