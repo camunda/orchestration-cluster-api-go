@@ -676,6 +676,12 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 			return err
 		}
 		marked := c.markUntracedJobCommandErr(pruned, job)
+		if _, own := ownJobCommandErr(marked, job); !own {
+			// Pruning serves attribution only: an error that is not this
+			// activation's own command error goes back unchanged, keeping
+			// the handler's diagnostic context.
+			return err
+		}
 		if jce, own := marked.(*jobCommandError); own && changed {
 			jce.err = err
 		}

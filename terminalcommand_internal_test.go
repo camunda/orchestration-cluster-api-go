@@ -473,3 +473,29 @@ func TestSavedHTTPErrorHelperFromPreviousActivationDoesNotSuppressAck(t *testing
 		})
 	}
 }
+
+// Pruning another activation's saved command error serves attribution only:
+// when nothing in the handler error is the current activation's own command
+// error, the handler's error comes back unchanged, keeping its context.
+func TestSavedForeignErrorKeepsHandlerContext(t *testing.T) {
+	srv := newAckServer(t, http.StatusBadRequest)
+	c, _ := newAckClient(t, srv.URL)
+	jc := c.resolveJobCommandRetry(nil)
+	first := &Job{key: "9", retries: 3}
+	var saved error
+	_, _ = c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+		saved = c.CompleteActivatedJob(ctx, j, nil)
+		return nil, saved
+	}, first, jc)
+	second := &Job{key: "9", retries: 3}
+	business := errors.New("business failure")
+	_, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+		return nil, fmt.Errorf("order 123 processing: %w", errors.Join(saved, business))
+	}, second, jc)
+	if err == nil || !strings.Contains(err.Error(), "order 123 processing") || !errors.Is(err, business) {
+		t.Fatalf("handler error lost its context: %v", err)
+	}
+	if _, own := ownJobCommandErr(err, second); own {
+		t.Fatalf("foreign saved error attributed to activation 2: %v", err)
+	}
+}
