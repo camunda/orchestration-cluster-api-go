@@ -707,9 +707,9 @@ func (t *TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	// the command's outcome is final: when its response body is finished
 	// (read to the end, failed, or closed), so a body-read failure is
 	// recorded before another terminal command may be sent.
-	release := func() {}
-	if req.Context().Value(traceOwnedKey{}) == nil {
-		jobKey := jobKeyOf(req)
+	owned := req.Context().Value(traceOwnedKey{}) == nil
+	jobKey := jobKeyOf(req)
+	if owned {
 		if berr := tr.begin(jobKey); berr != nil {
 			// A RoundTripper must close the request body even on error.
 			if req.Body != nil {
@@ -717,8 +717,6 @@ func (t *TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			}
 			return nil, berr
 		}
-		var once sync.Once
-		release = func() { once.Do(func() { tr.release(jobKey) }) }
 		req = req.WithContext(context.WithValue(req.Context(), traceOwnedKey{}, true))
 	}
 	// A nested TraceTransport joins the outer invocation, so the command is
@@ -743,9 +741,9 @@ func (t *TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		traceJobCommand(req, result, resp, err)
 	}
 	if resp != nil && resp.Body != nil && resp.Body != http.NoBody {
-		resp.Body = &tracedBody{ReadCloser: resp.Body, trace: tr, resp: resp, release: release}
-	} else {
-		release()
+		resp.Body = &tracedBody{ReadCloser: resp.Body, trace: tr, resp: resp, jobKey: jobKey, owned: owned}
+	} else if owned {
+		tr.release(jobKey)
 	}
 	return resp, err
 }
@@ -774,48 +772,75 @@ func (t *CommandTrace) hasInvocation(inv uint64) bool {
 	return false
 }
 
-// tracedBody marks the traced command that ended in resp unknown when reading
-// its body fails.
+// tracedBody settles the traced command that ended in resp when its body is
+// finished: read to a clean end, failed, or closed. Settling records the
+// command's final outcome (unknown when the body failed or was closed before
+// its end) and frees the reservation in one step under the trace lock, so no
+// other terminal command for the job can be admitted before the outcome is
+// recorded, whichever of Read and Close (possibly concurrent) finishes first.
 type tracedBody struct {
 	io.ReadCloser
-	trace *CommandTrace
-	resp  *http.Response
-	once  sync.Once
-	// release frees the command's reservation once its outcome is final.
-	release func()
+	trace  *CommandTrace
+	resp   *http.Response
+	jobKey string
+	// owned reports whether this layer holds the job's reservation.
+	owned bool
+
+	mu   sync.Mutex
+	done bool
 }
 
 func (b *tracedBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
-	// Only a bare io.EOF is a clean end of body (the io.Reader contract); a
-	// wrapped EOF or io.ErrUnexpectedEOF means the body was cut short.
-	if err != nil && err != io.EOF { //nolint:errorlint // bare io.EOF is the clean-end sentinel
-		b.once.Do(func() { b.trace.attachReadError(b.resp, err) })
-	}
-	if err != nil && b.release != nil {
-		// The body ended (cleanly or not) and any failure is recorded.
-		b.release()
+	switch {
+	case err == nil:
+	case err == io.EOF: //nolint:errorlint // bare io.EOF is the clean-end sentinel
+		// Only a bare io.EOF is a clean end of body (the io.Reader contract).
+		b.settle(nil, false)
+	default:
+		// A wrapped EOF or io.ErrUnexpectedEOF means the body was cut short.
+		b.settle(err, true)
 	}
 	return n, err
 }
 
-// Close closes the body and frees the command's reservation.
+// Close settles the command (unknown if its body was not read to the end)
+// before closing the body and freeing the reservation.
 func (b *tracedBody) Close() error {
-	err := b.ReadCloser.Close()
-	if b.release != nil {
-		b.release()
-	}
-	return err
+	b.settle(nil, true)
+	return b.ReadCloser.Close()
 }
 
-func (t *CommandTrace) attachReadError(resp *http.Response, err error) {
+// settle runs once per body: it records readErr (or, with unknown set, an
+// unknown outcome) and releases the reservation atomically.
+func (b *tracedBody) settle(readErr error, unknown bool) {
+	b.mu.Lock()
+	if b.done {
+		b.mu.Unlock()
+		return
+	}
+	b.done = true
+	b.mu.Unlock()
+	b.trace.settleBody(b.resp, b.jobKey, b.owned, readErr, unknown)
+}
+
+// settleBody records the outcome of the command that ended in resp and, when
+// owned, frees jobKey's reservation, under one lock acquisition.
+func (t *CommandTrace) settleBody(resp *http.Response, jobKey string, owned bool, readErr error, unknown bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for i := range t.commands {
 		if c := &t.commands[i]; c.resp == resp {
-			c.mapped = err
-			c.Failed = true
-			c.Result.Unknown = true
+			if readErr != nil {
+				c.mapped = readErr
+				c.Failed = true
+			}
+			if unknown {
+				c.Result.Unknown = true
+			}
 		}
+	}
+	if owned && t.inFlight[jobKey] > 0 {
+		t.inFlight[jobKey]--
 	}
 }
