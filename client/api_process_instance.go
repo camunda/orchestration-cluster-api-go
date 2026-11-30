@@ -64,6 +64,13 @@ func (a *ProcessInstanceAPIService) AssignProcessInstanceBusinessId(ctx context.
 
 // Execute executes the request
 func (a *ProcessInstanceAPIService) AssignProcessInstanceBusinessIdExecute(r ApiAssignProcessInstanceBusinessIdRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.assignProcessInstanceBusinessIdExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *ProcessInstanceAPIService) assignProcessInstanceBusinessIdExecuteUnmarked(r ApiAssignProcessInstanceBusinessIdRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -221,6 +228,13 @@ func (a *ProcessInstanceAPIService) CancelProcessInstance(ctx context.Context, p
 
 // Execute executes the request
 func (a *ProcessInstanceAPIService) CancelProcessInstanceExecute(r ApiCancelProcessInstanceRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.cancelProcessInstanceExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *ProcessInstanceAPIService) cancelProcessInstanceExecuteUnmarked(r ApiCancelProcessInstanceRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -390,6 +404,13 @@ func (a *ProcessInstanceAPIService) CancelProcessInstancesBatchOperation(ctx con
 //
 //	@return BatchOperationCreatedResult
 func (a *ProcessInstanceAPIService) CancelProcessInstancesBatchOperationExecute(r ApiCancelProcessInstancesBatchOperationRequest) (*BatchOperationCreatedResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.cancelProcessInstancesBatchOperationExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ProcessInstanceAPIService) cancelProcessInstancesBatchOperationExecuteUnmarked(r ApiCancelProcessInstancesBatchOperationRequest) (*BatchOperationCreatedResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -551,6 +572,13 @@ func (a *ProcessInstanceAPIService) CreateProcessInstance(ctx context.Context) A
 //
 //	@return CreateProcessInstanceResult
 func (a *ProcessInstanceAPIService) CreateProcessInstanceExecute(r ApiCreateProcessInstanceRequest) (*CreateProcessInstanceResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.createProcessInstanceExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ProcessInstanceAPIService) createProcessInstanceExecuteUnmarked(r ApiCreateProcessInstanceRequest) (*CreateProcessInstanceResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -717,6 +745,13 @@ func (a *ProcessInstanceAPIService) DeleteProcessInstance(ctx context.Context, p
 
 // Execute executes the request
 func (a *ProcessInstanceAPIService) DeleteProcessInstanceExecute(r ApiDeleteProcessInstanceRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.deleteProcessInstanceExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *ProcessInstanceAPIService) deleteProcessInstanceExecuteUnmarked(r ApiDeleteProcessInstanceRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -883,6 +918,13 @@ func (a *ProcessInstanceAPIService) DeleteProcessInstancesBatchOperation(ctx con
 //
 //	@return BatchOperationCreatedResult
 func (a *ProcessInstanceAPIService) DeleteProcessInstancesBatchOperationExecute(r ApiDeleteProcessInstancesBatchOperationRequest) (*BatchOperationCreatedResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.deleteProcessInstancesBatchOperationExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ProcessInstanceAPIService) deleteProcessInstancesBatchOperationExecuteUnmarked(r ApiDeleteProcessInstancesBatchOperationRequest) (*BatchOperationCreatedResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1034,6 +1076,13 @@ func (a *ProcessInstanceAPIService) GetProcessInstance(ctx context.Context, proc
 //
 //	@return ProcessInstanceResult
 func (a *ProcessInstanceAPIService) GetProcessInstanceExecute(r ApiGetProcessInstanceRequest) (*ProcessInstanceResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getProcessInstanceExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ProcessInstanceAPIService) getProcessInstanceExecuteUnmarked(r ApiGetProcessInstanceRequest) (*ProcessInstanceResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -1192,6 +1241,13 @@ func (a *ProcessInstanceAPIService) GetProcessInstanceCallHierarchy(ctx context.
 //
 //	@return []ProcessInstanceCallHierarchyEntry
 func (a *ProcessInstanceAPIService) GetProcessInstanceCallHierarchyExecute(r ApiGetProcessInstanceCallHierarchyRequest) ([]ProcessInstanceCallHierarchyEntry, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getProcessInstanceCallHierarchyExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ProcessInstanceAPIService) getProcessInstanceCallHierarchyExecuteUnmarked(r ApiGetProcessInstanceCallHierarchyRequest) ([]ProcessInstanceCallHierarchyEntry, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -1350,6 +1406,13 @@ func (a *ProcessInstanceAPIService) GetProcessInstanceSequenceFlows(ctx context.
 //
 //	@return ProcessInstanceSequenceFlowsQueryResult
 func (a *ProcessInstanceAPIService) GetProcessInstanceSequenceFlowsExecute(r ApiGetProcessInstanceSequenceFlowsRequest) (*ProcessInstanceSequenceFlowsQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getProcessInstanceSequenceFlowsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ProcessInstanceAPIService) getProcessInstanceSequenceFlowsExecuteUnmarked(r ApiGetProcessInstanceSequenceFlowsRequest) (*ProcessInstanceSequenceFlowsQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -1497,6 +1560,13 @@ func (a *ProcessInstanceAPIService) GetProcessInstanceStatistics(ctx context.Con
 //
 //	@return ProcessInstanceElementStatisticsQueryResult
 func (a *ProcessInstanceAPIService) GetProcessInstanceStatisticsExecute(r ApiGetProcessInstanceStatisticsRequest) (*ProcessInstanceElementStatisticsQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getProcessInstanceStatisticsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ProcessInstanceAPIService) getProcessInstanceStatisticsExecuteUnmarked(r ApiGetProcessInstanceStatisticsRequest) (*ProcessInstanceElementStatisticsQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -1644,6 +1714,13 @@ func (a *ProcessInstanceAPIService) GetProcessInstanceWaitStateStatistics(ctx co
 //
 //	@return ProcessInstanceWaitStateStatisticsQueryResult
 func (a *ProcessInstanceAPIService) GetProcessInstanceWaitStateStatisticsExecute(r ApiGetProcessInstanceWaitStateStatisticsRequest) (*ProcessInstanceWaitStateStatisticsQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getProcessInstanceWaitStateStatisticsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ProcessInstanceAPIService) getProcessInstanceWaitStateStatisticsExecuteUnmarked(r ApiGetProcessInstanceWaitStateStatisticsRequest) (*ProcessInstanceWaitStateStatisticsQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -1801,6 +1878,13 @@ func (a *ProcessInstanceAPIService) MigrateProcessInstance(ctx context.Context, 
 
 // Execute executes the request
 func (a *ProcessInstanceAPIService) MigrateProcessInstanceExecute(r ApiMigrateProcessInstanceRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.migrateProcessInstanceExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *ProcessInstanceAPIService) migrateProcessInstanceExecuteUnmarked(r ApiMigrateProcessInstanceRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -1960,6 +2044,13 @@ func (a *ProcessInstanceAPIService) MigrateProcessInstancesBatchOperation(ctx co
 //
 //	@return BatchOperationCreatedResult
 func (a *ProcessInstanceAPIService) MigrateProcessInstancesBatchOperationExecute(r ApiMigrateProcessInstancesBatchOperationRequest) (*BatchOperationCreatedResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.migrateProcessInstancesBatchOperationExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ProcessInstanceAPIService) migrateProcessInstancesBatchOperationExecuteUnmarked(r ApiMigrateProcessInstancesBatchOperationRequest) (*BatchOperationCreatedResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -2120,6 +2211,13 @@ func (a *ProcessInstanceAPIService) ModifyProcessInstance(ctx context.Context, p
 
 // Execute executes the request
 func (a *ProcessInstanceAPIService) ModifyProcessInstanceExecute(r ApiModifyProcessInstanceRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.modifyProcessInstanceExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *ProcessInstanceAPIService) modifyProcessInstanceExecuteUnmarked(r ApiModifyProcessInstanceRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -2270,6 +2368,13 @@ func (a *ProcessInstanceAPIService) ModifyProcessInstancesBatchOperation(ctx con
 //
 //	@return BatchOperationCreatedResult
 func (a *ProcessInstanceAPIService) ModifyProcessInstancesBatchOperationExecute(r ApiModifyProcessInstancesBatchOperationRequest) (*BatchOperationCreatedResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.modifyProcessInstancesBatchOperationExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ProcessInstanceAPIService) modifyProcessInstancesBatchOperationExecuteUnmarked(r ApiModifyProcessInstancesBatchOperationRequest) (*BatchOperationCreatedResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -2427,6 +2532,13 @@ func (a *ProcessInstanceAPIService) ResolveIncidentsBatchOperation(ctx context.C
 //
 //	@return BatchOperationCreatedResult
 func (a *ProcessInstanceAPIService) ResolveIncidentsBatchOperationExecute(r ApiResolveIncidentsBatchOperationRequest) (*BatchOperationCreatedResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.resolveIncidentsBatchOperationExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ProcessInstanceAPIService) resolveIncidentsBatchOperationExecuteUnmarked(r ApiResolveIncidentsBatchOperationRequest) (*BatchOperationCreatedResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -2575,6 +2687,13 @@ func (a *ProcessInstanceAPIService) ResolveProcessInstanceIncidents(ctx context.
 //
 //	@return BatchOperationCreatedResult
 func (a *ProcessInstanceAPIService) ResolveProcessInstanceIncidentsExecute(r ApiResolveProcessInstanceIncidentsRequest) (*BatchOperationCreatedResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.resolveProcessInstanceIncidentsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ProcessInstanceAPIService) resolveProcessInstanceIncidentsExecuteUnmarked(r ApiResolveProcessInstanceIncidentsRequest) (*BatchOperationCreatedResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -2740,6 +2859,13 @@ func (a *ProcessInstanceAPIService) ResumeProcessInstance(ctx context.Context, p
 
 // Execute executes the request
 func (a *ProcessInstanceAPIService) ResumeProcessInstanceExecute(r ApiResumeProcessInstanceRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.resumeProcessInstanceExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *ProcessInstanceAPIService) resumeProcessInstanceExecuteUnmarked(r ApiResumeProcessInstanceRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -2898,6 +3024,13 @@ func (a *ProcessInstanceAPIService) ResumeProcessInstancesBatchOperation(ctx con
 //
 //	@return BatchOperationCreatedResult
 func (a *ProcessInstanceAPIService) ResumeProcessInstancesBatchOperationExecute(r ApiResumeProcessInstancesBatchOperationRequest) (*BatchOperationCreatedResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.resumeProcessInstancesBatchOperationExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ProcessInstanceAPIService) resumeProcessInstancesBatchOperationExecuteUnmarked(r ApiResumeProcessInstancesBatchOperationRequest) (*BatchOperationCreatedResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -3060,6 +3193,13 @@ func (a *ProcessInstanceAPIService) SearchProcessInstanceIncidents(ctx context.C
 //
 //	@return IncidentSearchQueryResult
 func (a *ProcessInstanceAPIService) SearchProcessInstanceIncidentsExecute(r ApiSearchProcessInstanceIncidentsRequest) (*IncidentSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchProcessInstanceIncidentsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ProcessInstanceAPIService) searchProcessInstanceIncidentsExecuteUnmarked(r ApiSearchProcessInstanceIncidentsRequest) (*IncidentSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -3223,6 +3363,13 @@ func (a *ProcessInstanceAPIService) SearchProcessInstances(ctx context.Context) 
 //
 //	@return ProcessInstanceSearchQueryResult
 func (a *ProcessInstanceAPIService) SearchProcessInstancesExecute(r ApiSearchProcessInstancesRequest) (*ProcessInstanceSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchProcessInstancesExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ProcessInstanceAPIService) searchProcessInstancesExecuteUnmarked(r ApiSearchProcessInstancesRequest) (*ProcessInstanceSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -3378,6 +3525,13 @@ func (a *ProcessInstanceAPIService) SuspendProcessInstance(ctx context.Context, 
 
 // Execute executes the request
 func (a *ProcessInstanceAPIService) SuspendProcessInstanceExecute(r ApiSuspendProcessInstanceRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.suspendProcessInstanceExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *ProcessInstanceAPIService) suspendProcessInstanceExecuteUnmarked(r ApiSuspendProcessInstanceRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -3536,6 +3690,13 @@ func (a *ProcessInstanceAPIService) SuspendProcessInstancesBatchOperation(ctx co
 //
 //	@return BatchOperationCreatedResult
 func (a *ProcessInstanceAPIService) SuspendProcessInstancesBatchOperationExecute(r ApiSuspendProcessInstancesBatchOperationRequest) (*BatchOperationCreatedResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.suspendProcessInstancesBatchOperationExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ProcessInstanceAPIService) suspendProcessInstancesBatchOperationExecuteUnmarked(r ApiSuspendProcessInstancesBatchOperationRequest) (*BatchOperationCreatedResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}

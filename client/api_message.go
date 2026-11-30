@@ -58,6 +58,13 @@ func (a *MessageAPIService) CorrelateMessage(ctx context.Context) ApiCorrelateMe
 //
 //	@return MessageCorrelationResult
 func (a *MessageAPIService) CorrelateMessageExecute(r ApiCorrelateMessageRequest) (*MessageCorrelationResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.correlateMessageExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *MessageAPIService) correlateMessageExecuteUnmarked(r ApiCorrelateMessageRequest) (*MessageCorrelationResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -227,6 +234,13 @@ func (a *MessageAPIService) PublishMessage(ctx context.Context) ApiPublishMessag
 //
 //	@return MessagePublicationResult
 func (a *MessageAPIService) PublishMessageExecute(r ApiPublishMessageRequest) (*MessagePublicationResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.publishMessageExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *MessageAPIService) publishMessageExecuteUnmarked(r ApiPublishMessageRequest) (*MessagePublicationResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}

@@ -54,6 +54,13 @@ func (a *SystemAPIService) GetSystemConfiguration(ctx context.Context) ApiGetSys
 //
 //	@return SystemConfigurationResponse
 func (a *SystemAPIService) GetSystemConfigurationExecute(r ApiGetSystemConfigurationRequest) (*SystemConfigurationResponse, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getSystemConfigurationExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *SystemAPIService) getSystemConfigurationExecuteUnmarked(r ApiGetSystemConfigurationRequest) (*SystemConfigurationResponse, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -203,6 +210,13 @@ func (a *SystemAPIService) GetUsageMetrics(ctx context.Context) ApiGetUsageMetri
 //
 //	@return UsageMetricsResponse
 func (a *SystemAPIService) GetUsageMetricsExecute(r ApiGetUsageMetricsRequest) (*UsageMetricsResponse, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getUsageMetricsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *SystemAPIService) getUsageMetricsExecuteUnmarked(r ApiGetUsageMetricsRequest) (*UsageMetricsResponse, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}

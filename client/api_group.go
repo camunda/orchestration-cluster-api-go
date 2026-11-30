@@ -55,6 +55,13 @@ func (a *GroupAPIService) AssignClientToGroup(ctx context.Context, groupId strin
 
 // Execute executes the request
 func (a *GroupAPIService) AssignClientToGroupExecute(r ApiAssignClientToGroupRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.assignClientToGroupExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *GroupAPIService) assignClientToGroupExecuteUnmarked(r ApiAssignClientToGroupRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPut
 		localVarPostBody   interface{}
@@ -228,6 +235,13 @@ func (a *GroupAPIService) AssignMappingRuleToGroup(ctx context.Context, groupId 
 
 // Execute executes the request
 func (a *GroupAPIService) AssignMappingRuleToGroupExecute(r ApiAssignMappingRuleToGroupRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.assignMappingRuleToGroupExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *GroupAPIService) assignMappingRuleToGroupExecuteUnmarked(r ApiAssignMappingRuleToGroupRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPut
 		localVarPostBody   interface{}
@@ -402,6 +416,13 @@ func (a *GroupAPIService) AssignUserToGroup(ctx context.Context, groupId string,
 
 // Execute executes the request
 func (a *GroupAPIService) AssignUserToGroupExecute(r ApiAssignUserToGroupRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.assignUserToGroupExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *GroupAPIService) assignUserToGroupExecuteUnmarked(r ApiAssignUserToGroupRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPut
 		localVarPostBody   interface{}
@@ -592,6 +613,13 @@ func (a *GroupAPIService) CreateGroup(ctx context.Context) ApiCreateGroupRequest
 //
 //	@return GroupCreateResult
 func (a *GroupAPIService) CreateGroupExecute(r ApiCreateGroupRequest) (*GroupCreateResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.createGroupExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *GroupAPIService) createGroupExecuteUnmarked(r ApiCreateGroupRequest) (*GroupCreateResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -760,6 +788,13 @@ func (a *GroupAPIService) DeleteGroup(ctx context.Context, groupId string) ApiDe
 
 // Execute executes the request
 func (a *GroupAPIService) DeleteGroupExecute(r ApiDeleteGroupRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.deleteGroupExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *GroupAPIService) deleteGroupExecuteUnmarked(r ApiDeleteGroupRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -903,6 +938,13 @@ func (a *GroupAPIService) GetGroup(ctx context.Context, groupId string) ApiGetGr
 //
 //	@return GroupResult
 func (a *GroupAPIService) GetGroupExecute(r ApiGetGroupRequest) (*GroupResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getGroupExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *GroupAPIService) getGroupExecuteUnmarked(r ApiGetGroupRequest) (*GroupResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -1062,6 +1104,13 @@ func (a *GroupAPIService) SearchClientsForGroup(ctx context.Context, groupId str
 //
 //	@return GroupClientSearchResult
 func (a *GroupAPIService) SearchClientsForGroupExecute(r ApiSearchClientsForGroupRequest) (*GroupClientSearchResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchClientsForGroupExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *GroupAPIService) searchClientsForGroupExecuteUnmarked(r ApiSearchClientsForGroupRequest) (*GroupClientSearchResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1231,6 +1280,13 @@ func (a *GroupAPIService) SearchGroups(ctx context.Context) ApiSearchGroupsReque
 //
 //	@return GroupSearchQueryResult
 func (a *GroupAPIService) SearchGroupsExecute(r ApiSearchGroupsRequest) (*GroupSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchGroupsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *GroupAPIService) searchGroupsExecuteUnmarked(r ApiSearchGroupsRequest) (*GroupSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1385,6 +1441,13 @@ func (a *GroupAPIService) SearchMappingRulesForGroup(ctx context.Context, groupI
 //
 //	@return GroupMappingRuleSearchResult
 func (a *GroupAPIService) SearchMappingRulesForGroupExecute(r ApiSearchMappingRulesForGroupRequest) (*GroupMappingRuleSearchResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchMappingRulesForGroupExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *GroupAPIService) searchMappingRulesForGroupExecuteUnmarked(r ApiSearchMappingRulesForGroupRequest) (*GroupMappingRuleSearchResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1557,6 +1620,13 @@ func (a *GroupAPIService) SearchRolesForGroup(ctx context.Context, groupId strin
 //
 //	@return GroupRoleSearchResult
 func (a *GroupAPIService) SearchRolesForGroupExecute(r ApiSearchRolesForGroupRequest) (*GroupRoleSearchResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchRolesForGroupExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *GroupAPIService) searchRolesForGroupExecuteUnmarked(r ApiSearchRolesForGroupRequest) (*GroupRoleSearchResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1729,6 +1799,13 @@ func (a *GroupAPIService) SearchUsersForGroup(ctx context.Context, groupId strin
 //
 //	@return GroupUserSearchResult
 func (a *GroupAPIService) SearchUsersForGroupExecute(r ApiSearchUsersForGroupRequest) (*GroupUserSearchResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchUsersForGroupExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *GroupAPIService) searchUsersForGroupExecuteUnmarked(r ApiSearchUsersForGroupRequest) (*GroupUserSearchResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1897,6 +1974,13 @@ func (a *GroupAPIService) UnassignClientFromGroup(ctx context.Context, groupId s
 
 // Execute executes the request
 func (a *GroupAPIService) UnassignClientFromGroupExecute(r ApiUnassignClientFromGroupRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.unassignClientFromGroupExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *GroupAPIService) unassignClientFromGroupExecuteUnmarked(r ApiUnassignClientFromGroupRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -2059,6 +2143,13 @@ func (a *GroupAPIService) UnassignMappingRuleFromGroup(ctx context.Context, grou
 
 // Execute executes the request
 func (a *GroupAPIService) UnassignMappingRuleFromGroupExecute(r ApiUnassignMappingRuleFromGroupRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.unassignMappingRuleFromGroupExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *GroupAPIService) unassignMappingRuleFromGroupExecuteUnmarked(r ApiUnassignMappingRuleFromGroupRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -2222,6 +2313,13 @@ func (a *GroupAPIService) UnassignUserFromGroup(ctx context.Context, groupId str
 
 // Execute executes the request
 func (a *GroupAPIService) UnassignUserFromGroupExecute(r ApiUnassignUserFromGroupRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.unassignUserFromGroupExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *GroupAPIService) unassignUserFromGroupExecuteUnmarked(r ApiUnassignUserFromGroupRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -2389,6 +2487,13 @@ func (a *GroupAPIService) UpdateGroup(ctx context.Context, groupId string) ApiUp
 //
 //	@return GroupUpdateResult
 func (a *GroupAPIService) UpdateGroupExecute(r ApiUpdateGroupRequest) (*GroupUpdateResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.updateGroupExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *GroupAPIService) updateGroupExecuteUnmarked(r ApiUpdateGroupRequest) (*GroupUpdateResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPut
 		localVarPostBody    interface{}

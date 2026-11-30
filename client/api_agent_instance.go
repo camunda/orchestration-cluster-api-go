@@ -57,6 +57,13 @@ func (a *AgentInstanceAPIService) CreateAgentInstance(ctx context.Context) ApiCr
 //
 //	@return AgentInstanceCreationResult
 func (a *AgentInstanceAPIService) CreateAgentInstanceExecute(r ApiCreateAgentInstanceRequest) (*AgentInstanceCreationResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.createAgentInstanceExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *AgentInstanceAPIService) createAgentInstanceExecuteUnmarked(r ApiCreateAgentInstanceRequest) (*AgentInstanceCreationResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -241,6 +248,13 @@ func (a *AgentInstanceAPIService) GetAgentInstance(ctx context.Context, agentIns
 //
 //	@return AgentInstanceResult
 func (a *AgentInstanceAPIService) GetAgentInstanceExecute(r ApiGetAgentInstanceRequest) (*AgentInstanceResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getAgentInstanceExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *AgentInstanceAPIService) getAgentInstanceExecuteUnmarked(r ApiGetAgentInstanceRequest) (*AgentInstanceResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -417,6 +431,13 @@ func (a *AgentInstanceAPIService) SearchAgentInstanceHistory(ctx context.Context
 //
 //	@return AgentInstanceHistorySearchQueryResult
 func (a *AgentInstanceAPIService) SearchAgentInstanceHistoryExecute(r ApiSearchAgentInstanceHistoryRequest) (*AgentInstanceHistorySearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchAgentInstanceHistoryExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *AgentInstanceAPIService) searchAgentInstanceHistoryExecuteUnmarked(r ApiSearchAgentInstanceHistoryRequest) (*AgentInstanceHistorySearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -580,6 +601,13 @@ func (a *AgentInstanceAPIService) SearchAgentInstances(ctx context.Context) ApiS
 //
 //	@return AgentInstanceSearchQueryResult
 func (a *AgentInstanceAPIService) SearchAgentInstancesExecute(r ApiSearchAgentInstancesRequest) (*AgentInstanceSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchAgentInstancesExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *AgentInstanceAPIService) searchAgentInstancesExecuteUnmarked(r ApiSearchAgentInstancesRequest) (*AgentInstanceSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -736,6 +764,13 @@ func (a *AgentInstanceAPIService) UpdateAgentInstance(ctx context.Context, agent
 //
 //	@return AgentInstanceUpdateResult
 func (a *AgentInstanceAPIService) UpdateAgentInstanceExecute(r ApiUpdateAgentInstanceRequest) (*AgentInstanceUpdateResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.updateAgentInstanceExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *AgentInstanceAPIService) updateAgentInstanceExecuteUnmarked(r ApiUpdateAgentInstanceRequest) (*AgentInstanceUpdateResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPatch
 		localVarPostBody    interface{}

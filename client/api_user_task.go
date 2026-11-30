@@ -57,6 +57,13 @@ func (a *UserTaskAPIService) AssignUserTask(ctx context.Context, userTaskKey Use
 
 // Execute executes the request
 func (a *UserTaskAPIService) AssignUserTaskExecute(r ApiAssignUserTaskRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.assignUserTaskExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *UserTaskAPIService) assignUserTaskExecuteUnmarked(r ApiAssignUserTaskRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -225,6 +232,13 @@ func (a *UserTaskAPIService) CompleteUserTask(ctx context.Context, userTaskKey U
 
 // Execute executes the request
 func (a *UserTaskAPIService) CompleteUserTaskExecute(r ApiCompleteUserTaskRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.completeUserTaskExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *UserTaskAPIService) completeUserTaskExecuteUnmarked(r ApiCompleteUserTaskRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -386,6 +400,13 @@ func (a *UserTaskAPIService) GetUserTask(ctx context.Context, userTaskKey UserTa
 //
 //	@return UserTaskResult
 func (a *UserTaskAPIService) GetUserTaskExecute(r ApiGetUserTaskRequest) (*UserTaskResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getUserTaskExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *UserTaskAPIService) getUserTaskExecuteUnmarked(r ApiGetUserTaskRequest) (*UserTaskResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -545,6 +566,13 @@ func (a *UserTaskAPIService) GetUserTaskForm(ctx context.Context, userTaskKey Us
 //
 //	@return FormResult
 func (a *UserTaskAPIService) GetUserTaskFormExecute(r ApiGetUserTaskFormRequest) (*FormResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getUserTaskFormExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *UserTaskAPIService) getUserTaskFormExecuteUnmarked(r ApiGetUserTaskFormRequest) (*FormResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -672,6 +700,224 @@ func (a *UserTaskAPIService) GetUserTaskFormExecute(r ApiGetUserTaskFormRequest)
 	return localVarReturnValue, localVarHTTPResponse, nil
 }
 
+<<<<<<< HEAD
+=======
+type ApiLookupUserTaskRequest struct {
+	ctx                   context.Context
+	ApiService            *UserTaskAPIService
+	userTaskKey           UserTaskKey
+	userTaskLookupRequest *UserTaskLookupRequest
+}
+
+func (r ApiLookupUserTaskRequest) UserTaskLookupRequest(userTaskLookupRequest UserTaskLookupRequest) ApiLookupUserTaskRequest {
+	r.userTaskLookupRequest = &userTaskLookupRequest
+	return r
+}
+
+func (r ApiLookupUserTaskRequest) Execute() (*UserTaskLookupResult, *http.Response, error) {
+	return r.ApiService.LookupUserTaskExecute(r)
+}
+
+/*
+LookupUserTask Look up an active user task (alpha)
+
+Returns an active user task together with the variables visible to it, read from the
+engine's state instead of secondary storage. The task and its variables are read at the
+same point in processing, so they are consistent with each other and with any command the
+engine has already processed, for example the completion of a previous task.
+
+The response includes the task's lifecycle `state`. Use it to interpret the returned
+values: while a change to the task is in progress, the task fields and variables are the
+ones from before the change, and `state` names the pending change. For example, with
+`ASSIGNING` the returned `assignee` is still the previous one, because task listeners can
+deny the new assignment; with `COMPLETING` the variables don't include the ones sent with
+the completion yet.
+
+Only active tasks can be looked up. The lookup returns 404 when the task doesn't exist,
+when it was already completed or canceled (use the user task search for those), or when it
+belongs to a tenant the caller isn't assigned to. It returns 409 when the task's process
+instance is banned: an instance that hit an unrecoverable error and can only be canceled.
+
+Each lookup is processed by the engine. Use it when a task is opened, not for polling.
+
+This endpoint is an alpha feature and may be subject to change
+in future releases.
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@param userTaskKey The key of the user task to look up.
+	@return ApiLookupUserTaskRequest
+*/
+func (a *UserTaskAPIService) LookupUserTask(ctx context.Context, userTaskKey UserTaskKey) ApiLookupUserTaskRequest {
+	return ApiLookupUserTaskRequest{
+		ApiService:  a,
+		ctx:         ctx,
+		userTaskKey: userTaskKey,
+	}
+}
+
+// Execute executes the request
+//
+//	@return UserTaskLookupResult
+func (a *UserTaskAPIService) LookupUserTaskExecute(r ApiLookupUserTaskRequest) (*UserTaskLookupResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.lookupUserTaskExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *UserTaskAPIService) lookupUserTaskExecuteUnmarked(r ApiLookupUserTaskRequest) (*UserTaskLookupResult, *http.Response, error) {
+	var (
+		localVarHTTPMethod  = http.MethodPost
+		localVarPostBody    interface{}
+		formFiles           []formFile
+		localVarReturnValue *UserTaskLookupResult
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "UserTaskAPIService.LookupUserTask")
+	if err != nil {
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/user-tasks/{userTaskKey}/lookup"
+	localVarPath = strings.Replace(localVarPath, "{"+"userTaskKey"+"}", url.PathEscape(parameterValueToString(r.userTaskKey, "userTaskKey")), -1)
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{"application/json"}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json", "application/problem+json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	// body params
+	localVarPostBody = r.userTaskLookupRequest
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return localVarReturnValue, nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		if localVarHTTPResponse.StatusCode == 400 {
+			var v ProblemDetail
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 401 {
+			var v ProblemDetail
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 403 {
+			var v ProblemDetail
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 404 {
+			var v ProblemDetail
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 409 {
+			var v ProblemDetail
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 500 {
+			var v ProblemDetail
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 503 {
+			var v ProblemDetail
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+	if err != nil {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: err.Error(),
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	return localVarReturnValue, localVarHTTPResponse, nil
+}
+
+>>>>>>> 19e98dd (fix: mark all generated-client pre-send errors at one choke point (#272))
 type ApiSearchUserTaskAuditLogsRequest struct {
 	ctx                                context.Context
 	ApiService                         *UserTaskAPIService
@@ -709,6 +955,13 @@ func (a *UserTaskAPIService) SearchUserTaskAuditLogs(ctx context.Context, userTa
 //
 //	@return AuditLogSearchQueryResult
 func (a *UserTaskAPIService) SearchUserTaskAuditLogsExecute(r ApiSearchUserTaskAuditLogsRequest) (*AuditLogSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchUserTaskAuditLogsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *UserTaskAPIService) searchUserTaskAuditLogsExecuteUnmarked(r ApiSearchUserTaskAuditLogsRequest) (*AuditLogSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -854,6 +1107,13 @@ func (a *UserTaskAPIService) SearchUserTaskEffectiveVariables(ctx context.Contex
 //
 //	@return VariableSearchQueryResult
 func (a *UserTaskAPIService) SearchUserTaskEffectiveVariablesExecute(r ApiSearchUserTaskEffectiveVariablesRequest) (*VariableSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchUserTaskEffectiveVariablesExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *UserTaskAPIService) searchUserTaskEffectiveVariablesExecuteUnmarked(r ApiSearchUserTaskEffectiveVariablesRequest) (*VariableSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1003,6 +1263,13 @@ func (a *UserTaskAPIService) SearchUserTaskVariables(ctx context.Context, userTa
 //
 //	@return VariableSearchQueryResult
 func (a *UserTaskAPIService) SearchUserTaskVariablesExecute(r ApiSearchUserTaskVariablesRequest) (*VariableSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchUserTaskVariablesExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *UserTaskAPIService) searchUserTaskVariablesExecuteUnmarked(r ApiSearchUserTaskVariablesRequest) (*VariableSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1136,6 +1403,13 @@ func (a *UserTaskAPIService) SearchUserTasks(ctx context.Context) ApiSearchUserT
 //
 //	@return UserTaskSearchQueryResult
 func (a *UserTaskAPIService) SearchUserTasksExecute(r ApiSearchUserTasksRequest) (*UserTaskSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchUserTasksExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *UserTaskAPIService) searchUserTasksExecuteUnmarked(r ApiSearchUserTasksRequest) (*UserTaskSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1282,6 +1556,13 @@ func (a *UserTaskAPIService) UnassignUserTask(ctx context.Context, userTaskKey U
 
 // Execute executes the request
 func (a *UserTaskAPIService) UnassignUserTaskExecute(r ApiUnassignUserTaskRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.unassignUserTaskExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *UserTaskAPIService) unassignUserTaskExecuteUnmarked(r ApiUnassignUserTaskRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -1445,6 +1726,13 @@ func (a *UserTaskAPIService) UpdateUserTask(ctx context.Context, userTaskKey Use
 
 // Execute executes the request
 func (a *UserTaskAPIService) UpdateUserTaskExecute(r ApiUpdateUserTaskRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.updateUserTaskExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *UserTaskAPIService) updateUserTaskExecuteUnmarked(r ApiUpdateUserTaskRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPatch
 		localVarPostBody   interface{}

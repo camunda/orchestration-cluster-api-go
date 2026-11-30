@@ -49,6 +49,13 @@ func (a *AuthenticationAPIService) GetAuthentication(ctx context.Context) ApiGet
 //
 //	@return CamundaUserResult
 func (a *AuthenticationAPIService) GetAuthenticationExecute(r ApiGetAuthenticationRequest) (*CamundaUserResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getAuthenticationExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *AuthenticationAPIService) getAuthenticationExecuteUnmarked(r ApiGetAuthenticationRequest) (*CamundaUserResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -187,6 +194,13 @@ func (a *AuthenticationAPIService) SearchOwnAuthorizations(ctx context.Context) 
 //
 //	@return OwnAuthorizationSearchResult
 func (a *AuthenticationAPIService) SearchOwnAuthorizationsExecute(r ApiSearchOwnAuthorizationsRequest) (*OwnAuthorizationSearchResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchOwnAuthorizationsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *AuthenticationAPIService) searchOwnAuthorizationsExecuteUnmarked(r ApiSearchOwnAuthorizationsRequest) (*OwnAuthorizationSearchResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
