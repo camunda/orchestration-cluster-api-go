@@ -102,13 +102,16 @@ func WithRetry(rc RetryConfig) Option {
 // can override it with WithWorkerJobCommandRetry / WithStreamJobCommandRetry.
 func WithJobCommandRetry(jc JobCommandRetryConfig) Option {
 	return func(c *Config) {
-		if jc.UnfencedFailAndError == "" {
-			jc.UnfencedFailAndError = UnfencedRetryOff
+		// Resolve into a fresh copy: the captured jc must stay untouched so a
+		// reused Option resolves against each client's own config.
+		resolved := jc
+		if resolved.UnfencedFailAndError == "" {
+			resolved.UnfencedFailAndError = UnfencedRetryOff
 		}
-		if jc.LeaseMargin == 0 {
-			jc.LeaseMargin = c.JobCommandRetry.LeaseMargin
+		if resolved.LeaseMargin == 0 {
+			resolved.LeaseMargin = c.JobCommandRetry.LeaseMargin
 		}
-		c.JobCommandRetry = jc
+		c.JobCommandRetry = resolved
 	}
 }
 

@@ -149,6 +149,9 @@ func logJobCommandSettled(logger *diag.Logger, req *http.Request, status, attemp
 }
 
 func logJobCommandSettledFor(logger *diag.Logger, command, jobKey string, status, attempts int) {
+	// The job key comes from the request path / server; %q-escape it so a key
+	// containing control characters cannot forge log records.
+	jobKey = fmt.Sprintf("%q", jobKey)
 	if status == http.StatusConflict {
 		logger.Info(fmt.Sprintf("job %s: %s retry rejected; the job was re-activated (stale lease token), treating it as superseded",
 			jobKey, command), "job", jobKey, "attempts", attempts)

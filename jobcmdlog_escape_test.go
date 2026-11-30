@@ -21,3 +21,15 @@ func TestLogJobCommandFailureEscapesErrorAndKey(t *testing.T) {
 		}
 	}
 }
+
+// Settled-outcome messages (404 and 409 branches) must escape the job key too.
+func TestLogJobCommandSettledEscapesKey(t *testing.T) {
+	for _, status := range []int{404, 409} {
+		var buf bytes.Buffer
+		logger := diag.New(diag.LevelTrace, &buf, fixedClock{})
+		logJobCommandSettledFor(logger, "completeJob", "1\n1970-01-01T00:00:00Z [ERROR] forged", status, 2)
+		if n := strings.Count(buf.String(), "\n"); n != 1 {
+			t.Fatalf("status %d: want 1 log line, got %d: %q", status, n, buf.String())
+		}
+	}
+}

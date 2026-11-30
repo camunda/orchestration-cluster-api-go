@@ -224,7 +224,9 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			return settledResponse(req), nil
 		}
 
-		if resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusGatewayTimeout {
+		// Any 5xx other than 503 (not applied) leaves the outcome unknown;
+		// only 502/504 are retried, but all are traced as unknown.
+		if resp.StatusCode >= 500 && resp.StatusCode != http.StatusServiceUnavailable {
 			result.Unknown = true
 		}
 		var retryable bool
