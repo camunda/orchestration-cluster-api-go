@@ -538,8 +538,12 @@ FALCON command stream, the gRPC stream, and the gRPC worker's REST sidecar poll)
 - The job is failed exactly as it would be for a returned error, so its retries
   decrement and the engine schedules a retry instead of leaving the job to sit
   until its activation timeout expires.
-- The recovered panic is observable through the SDK log and through the failed
-  job (and its incident) on the cluster. It is **not** returned to your code:
+- Exception: if the handler already sent a terminal command for its job that may
+  have been applied (see "Job command retries" below), no automatic `failJob` is
+  sent, so none of these cluster-side effects occur; the panic is still written
+  to the SDK error log.
+- The recovered panic is observable through the SDK log and (unless the exception
+  above applies) through the failed job and its incident on the cluster. It is **not** returned to your code:
   the worker consumes the resulting `camunda.ErrHandlerPanic` internally and
   `Run` does not return per-job handler errors, so `errors.Is` cannot be used
   to detect it from application code.
@@ -697,6 +701,12 @@ returns: no automatic complete when it returns normally, and no automatic
 `failJob` / `throwError` when it returns an error or panics. The worker consults
 the per-activation command ledger before every automatic command and logs the
 skip at debug level.
+
+The ledger only sees commands sent with the handler's context (or one derived
+from it) through the SDK's transport chain. A command sent with a fresh context
+(`context.Background()`), or through a client built with `WithHTTPClient`, is not
+recorded, so a later error or panic still triggers the automatic `failJob`. To
+customise HTTP, use `WithTransport`, which keeps the SDK chain.
 
 > **Behaviour change (11.0.0-alpha):** earlier versions sent the automatic
 > `failJob` when a handler panicked after sending its own terminal command. The
