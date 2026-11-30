@@ -1,3 +1,10 @@
+# [11.0.0-alpha.35](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.34...v11.0.0-alpha.35) (2026-11-30)
+
+
+### Bug Fixes
+
+* one job-command outcome classifier and per-activation reservations ([#287](https://github.com/camunda/orchestration-cluster-api-go/issues/287)) ([95056ef](https://github.com/camunda/orchestration-cluster-api-go/commit/95056efa5fcfeab432ef089276c9302b81c91ca2)), closes [#279](https://github.com/camunda/orchestration-cluster-api-go/issues/279) [#254](https://github.com/camunda/orchestration-cluster-api-go/issues/254) [#266](https://github.com/camunda/orchestration-cluster-api-go/issues/266)
+
 # [11.0.0-alpha.34](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.33...v11.0.0-alpha.34) (2026-11-30)
 
 
