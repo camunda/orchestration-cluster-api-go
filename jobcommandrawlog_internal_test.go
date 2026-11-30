@@ -2,6 +2,7 @@ package camunda
 
 import (
 	"context"
+	"net/http"
 	"testing"
 )
 
@@ -57,5 +58,35 @@ func TestUntracedRawCompleteJobDoesNotInheritEarlierLogClaim(t *testing.T) {
 	}
 	if n := countLines(buf.String(), "outcome unknown"); n != 1 {
 		t.Fatalf("unknown-outcome warnings = %d, want 1; log:\n%s", n, buf.String())
+	}
+}
+
+// A raw generated CompleteJob error for a fully read rejected response keeps
+// its HTTP status, so it is not reported as an unknown outcome.
+func TestRawCompleteJobRejectedIsNotUnknownOutcome(t *testing.T) {
+	for _, status := range []int{400, 404, 429, 503} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			srv := newAckServer(t, status, status, status, status, status, status, status, status)
+			c, buf := newAckClient(t, srv.URL)
+			job := &Job{key: "9", retries: 3}
+			jc := c.resolveJobCommandRetry(nil)
+			vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+				resp, err := c.Raw().JobAPI.CompleteJob(ctx, JobKey(j.key)).JobCompletionRequest(JobCompletionRequest{}).Execute()
+				if resp != nil && resp.Body != nil {
+					_ = resp.Body.Close()
+				}
+				return nil, err
+			}, job, jc)
+			if err == nil {
+				t.Fatalf("handler returned nil, want the %d error", status)
+			}
+			if got := classifyRESTJobCommandErr(err); got == jobCommandUnknown {
+				t.Fatalf("classified %d as unknown outcome", status)
+			}
+			c.restAck(context.Background(), job, vars, err, jc)
+			if n := countLines(buf.String(), "outcome unknown"); n != 0 {
+				t.Fatalf("unknown-outcome warnings = %d, want 0; log:\n%s", n, buf.String())
+			}
+		})
 	}
 }

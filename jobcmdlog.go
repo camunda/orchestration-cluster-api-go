@@ -44,16 +44,17 @@ func classifyRESTJobCommandErr(err error) jobCommandOutcome {
 	}
 	var apiErr *APIError
 	if errors.As(err, &apiErr) {
-		switch {
-		case apiErr.Status == 404:
-			return jobCommandNotFound
-		case apiErr.Status == 429 || apiErr.Status == 503:
-			// Not applied (retries exhausted).
-			return jobCommandFailed
-		case apiErr.Status >= 500:
-			return jobCommandUnknown
-		}
-		return jobCommandFailed
+		return classifyRESTJobCommandStatus(apiErr.Status)
+	}
+	// A raw generated-client error (for example a handler returning
+	// CompleteJob(...).Execute()'s error) carries no *APIError, but the
+	// generated client attributes it to the response status it got. The body
+	// of that response was read in full (an unreadable one is a
+	// *ResponseBodyError, handled above), so the status is what the server
+	// answered.
+	var st interface{ SDKResponseStatus() int }
+	if errors.As(err, &st) && st.SDKResponseStatus() >= 400 {
+		return classifyRESTJobCommandStatus(st.SDKResponseStatus())
 	}
 	// A request body that could not be serialized was never sent.
 	var unsupType *json.UnsupportedTypeError
@@ -282,4 +283,19 @@ func (c *CamundaClient) jobCommandMaxBackoff(attempt int) time.Duration {
 // client's retry policy (the same backoff as the REST retry layer).
 func (c *CamundaClient) jobCommandBackoff(attempt int) time.Duration {
 	return time.Duration(float64(c.jobCommandMaxBackoff(attempt)) * c.random.Float64())
+}
+
+// classifyRESTJobCommandStatus classifies a job command answered with an
+// error HTTP status.
+func classifyRESTJobCommandStatus(status int) jobCommandOutcome {
+	switch {
+	case status == 404:
+		return jobCommandNotFound
+	case status == 429 || status == 503:
+		// Not applied (retries exhausted).
+		return jobCommandFailed
+	case status >= 500:
+		return jobCommandUnknown
+	}
+	return jobCommandFailed
 }

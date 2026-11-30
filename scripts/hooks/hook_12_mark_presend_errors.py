@@ -35,7 +35,8 @@ from pathlib import Path
 _DO = "\tresp, err := c.cfg.HTTPClient.Do(request)\n"
 _DO_PROBED = (
     "\t// Everything before this point is pre-send; see markUnsent.\n"
-    "\tif p, _ := request.Context().Value(sendProbeKey{}).(*sendProbe); p != nil {\n"
+    "\tprobe, _ := request.Context().Value(sendProbeKey{}).(*sendProbe)\n"
+    "\tif p := probe; p != nil {\n"
     "\t\tp.sent = true\n"
     "\t\tp.method = request.Method\n"
     "\t\tif request.URL != nil {\n"
@@ -43,6 +44,9 @@ _DO_PROBED = (
     "\t\t}\n"
     "\t}\n"
     "\tresp, err := c.cfg.HTTPClient.Do(request)\n"
+    "\tif probe != nil && resp != nil {\n"
+    "\t\tprobe.status = resp.StatusCode\n"
+    "\t}\n"
 )
 
 _CALL_API = "// callAPI do the request.\n"
@@ -71,12 +75,14 @@ func markPreSend(err error) error {
 
 type sendProbeKey struct{}
 
-// sendProbe records whether callAPI handed the request to HTTPClient.Do, and
-// the method and URL of the request it sent.
+// sendProbe records whether callAPI handed the request to HTTPClient.Do, the
+// method and URL of the request it sent, and the HTTP status it got back (0
+// when no response arrived).
 type sendProbe struct {
 	sent   bool
 	method string
 	url    string
+	status int
 }
 
 // sdkRequestError attributes an error to a request this client sent. Its
@@ -86,6 +92,7 @@ type sdkRequestError struct {
 	err    error
 	method string
 	url    string
+	status int
 }
 
 func (e *sdkRequestError) Error() string { return e.err.Error() }
@@ -93,6 +100,10 @@ func (e *sdkRequestError) Unwrap() error { return e.err }
 
 // SDKRequest returns the method and URL of the request that produced the error.
 func (e *sdkRequestError) SDKRequest() (method, url string) { return e.method, e.url }
+
+// SDKResponseStatus returns the HTTP status of the response the request got,
+// or 0 when no response arrived.
+func (e *sdkRequestError) SDKResponseStatus() int { return e.status }
 
 // withSendProbe returns ctx carrying a fresh send probe. A nil ctx (which
 // prepareRequest tolerates) becomes context.Background().
@@ -120,7 +131,7 @@ func markUnsent(p *sendProbe, err error) error {
 	if errors.As(err, &a) {
 		return err
 	}
-	return &sdkRequestError{err: err, method: p.method, url: p.url}
+	return &sdkRequestError{err: err, method: p.method, url: p.url, status: p.status}
 }
 
 """
