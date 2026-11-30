@@ -483,3 +483,26 @@ func TestNestedJobCommandLayersShareReservation(t *testing.T) {
 		t.Fatalf("second command err = %v, want refusal", err)
 	}
 }
+
+// An unknown outcome seen only by an inner layer (504 then 400) must reach
+// the trace through the outer layer, so no second terminal command is sent.
+func TestNestedJobCommandLayersShareResult(t *testing.T) {
+	trace := &CommandTrace{}
+	ctx := WithCommandTrace(context.Background(), trace)
+	inner := strictTransport(&stubRT{statuses: []int{504, 400}})
+	outer := strictTransport(inner)
+	resp, err := outer.RoundTrip(jobCmd(t, "completion", `{}`, ctx))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 400 {
+		t.Fatalf("status = %d, want 400", resp.StatusCode)
+	}
+	if _, ok := trace.PossiblyApplied(jobKeyOf(resp.Request)); !ok {
+		t.Fatal("inner 504 lost: command not recorded as possibly applied")
+	}
+	if _, err := outer.RoundTrip(jobCmd(t, "completion", `{}`, ctx)); !errors.Is(err, ErrTerminalCommandRefused) {
+		t.Fatalf("second command err = %v, want refusal", err)
+	}
+}

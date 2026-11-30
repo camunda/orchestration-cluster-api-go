@@ -136,7 +136,13 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	stopAt, withinLease := policy.leaseDeadline()
 	result := policy.Result
 	if result == nil {
-		result = &JobCommandResult{}
+		// A nested layer shares the owning layer's result, so an unknown
+		// outcome seen only by the inner layer still reaches the trace.
+		if owned, ok := ctx.Value(traceOwnedKey{}).(*JobCommandResult); ok && owned != nil {
+			result = owned
+		} else {
+			result = &JobCommandResult{}
+		}
 	}
 	// At most one terminal command per activation: refuse, before anything is
 	// sent, a command on a job that already has one in flight, one that may
@@ -154,7 +160,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		}
 		orig := req
 		defer func() { traceJobCommand(orig, result, resp, err) }()
-		req = req.WithContext(context.WithValue(ctx, traceOwnedKey{}, struct{}{}))
+		req = req.WithContext(context.WithValue(ctx, traceOwnedKey{}, result))
 		ctx = req.Context()
 	}
 
@@ -383,7 +389,8 @@ func (t *CommandTrace) Seal(jobKey string) bool {
 type traceKey struct{}
 
 // traceOwnedKey marks a request whose job command an outer layer has
-// already reserved in its trace.
+// already reserved in its trace. Its value is the owning layer's
+// *JobCommandResult, which nested layers record into.
 type traceOwnedKey struct{}
 
 // WithCommandTrace attaches t to ctx; job commands sent with ctx are recorded in it.
