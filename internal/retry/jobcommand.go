@@ -218,7 +218,18 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		traced := traceFrom(ctx) != nil
 		traceJobCommand(req, result, resp, err, capture)
 		observeJobCommand(observers, req, result, resp, err, capture, traced)
-		observeJobCommand(takeLate(), req, result, resp, err, capture, traced || len(observers) > 0)
+		warned := traced || len(observers) > 0
+		late := func() {
+			observeJobCommand(takeLate(), req, result, resp, err, capture, warned)
+		}
+		if resp == nil || resp.Body == nil || resp.Body == http.NoBody {
+			late()
+			return
+		}
+		// The command stays in flight until its body is consumed: an
+		// activation that starts while the caller still reads it must see
+		// it too.
+		resp.Body = &lateBody{ReadCloser: resp.Body, done: late}
 	}()
 
 	// canRetryUnknown reports whether an unknown outcome may be retried now,
@@ -770,18 +781,39 @@ func observeJobCommand(observers []*CommandTrace, req *http.Request, result *Job
 
 // bodyCapture keeps a copy of an error response's body as its reader reads
 // it, so the error the generated client builds from that body (which carries
-// no request URL) can be matched to the command.
+// no request URL) can be matched to the command. The copy is final once the
+// reader stops: at EOF, at a read error, or at Close. A layer that reads only
+// a prefix (the backpressure layer caps what it buffers) or hits a truncated
+// body hands its own reader exactly the bytes it read, so the copy still
+// equals the body the caller's error carries.
+//
+// end additionally records where the final read ended in the reader's buffer:
+// io.ReadAll returns that buffer uncopied for small bodies, so it identifies
+// the very response a body slice was read from, telling apart responses with
+// equal bodies when it is available.
 type bodyCapture struct {
 	mu       sync.Mutex
 	data     []byte
 	complete bool
 	overflow bool
+	end      *byte
 }
 
 func (c *bodyCapture) bytes() ([]byte, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.data, c.complete && !c.overflow
+}
+
+// readInto reports whether body is the very buffer this response's body was
+// read into.
+func (c *bodyCapture) readInto(body []byte) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.end == nil || len(body) >= cap(body) {
+		return false
+	}
+	return &body[:len(body)+1][len(body)] == c.end
 }
 
 type capturingBody struct {
@@ -792,26 +824,39 @@ type capturingBody struct {
 func (b *capturingBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
 	b.c.mu.Lock()
-	if len(b.c.data)+n > maxBodySniff {
-		b.c.overflow = true
-	} else {
-		b.c.data = append(b.c.data, p[:n]...)
-	}
-	if err == io.EOF {
-		b.c.complete = true
+	if !b.c.complete {
+		if len(b.c.data)+n > maxBodySniff {
+			b.c.overflow = true
+		} else {
+			b.c.data = append(b.c.data, p[:n]...)
+		}
+		if err != nil {
+			b.c.complete = true
+			if err == io.EOF && n < len(p) {
+				b.c.end = &p[n]
+			}
+		}
 	}
 	b.c.mu.Unlock()
 	return n, err
 }
 
+func (b *capturingBody) Close() error {
+	b.c.mu.Lock()
+	b.c.complete = true
+	b.c.mu.Unlock()
+	return b.ReadCloser.Close()
+}
+
 // captureErrorBody wraps an error response's body so what its reader reads is
-// kept; it returns nil for a success response or no response.
+// kept; it returns nil for a success response or no
+// response.
 func captureErrorBody(resp *http.Response) *bodyCapture {
 	if resp == nil || resp.StatusCode < 300 {
 		return nil
 	}
 	c := &bodyCapture{}
-	if resp.Body == nil || resp.Body == http.NoBody {
+	if resp.Body == nil {
 		c.complete = true
 		return c
 	}
@@ -819,29 +864,69 @@ func captureErrorBody(resp *http.Response) *bodyCapture {
 	return c
 }
 
+// lateBody runs done once its body is read to EOF, fails, or is closed: a
+// command stays in flight until its response body is consumed.
+type lateBody struct {
+	io.ReadCloser
+	once sync.Once
+	done func()
+}
+
+func (b *lateBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil {
+		b.once.Do(b.done)
+	}
+	return n, err
+}
+
+func (b *lateBody) Close() error {
+	err := b.ReadCloser.Close()
+	b.once.Do(b.done)
+	return err
+}
+
 // AttachRawError matches err, an error a caller built from a failed command's
-// response without a request URL (the generated client's error), to the most
-// recent failed command for jobKey that ended in an error response whose body,
-// as read in full, equals body and that no SDK error was built from yet. On a
-// match err is recorded as that command's error (so FailedWith and ClaimLog see
-// it) and it reports true.
+// response without a request URL (the generated client's error), to the
+// failed command for jobKey whose error response body, as read, equals body
+// and that no SDK error was built from yet. It fails closed on ambiguity: when
+// another unmatched failed command in the trace (for any job) has the same
+// body, only a command whose response was read into body itself (see
+// readInto) matches. On a match err is recorded as that command's error (so
+// FailedWith and ClaimLog see it) and it reports true.
 func (t *CommandTrace) AttachRawError(jobKey string, body []byte, err error) bool {
 	if t == nil || err == nil {
 		return false
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	var match *TracedCommand
+	candidates := 0
 	for i := len(t.commands) - 1; i >= 0; i-- {
 		c := &t.commands[i]
-		if c.JobKey != jobKey || !c.Failed || c.resp == nil || c.body == nil || c.mapped != nil {
+		if !c.Failed || c.resp == nil || c.body == nil || c.mapped != nil {
 			continue
 		}
 		data, ok := c.body.bytes()
 		if !ok || !bytes.Equal(data, body) {
 			continue
 		}
-		c.mapped = err
-		return true
+		if c.body.readInto(body) {
+			// The very response body err was built from.
+			if c.JobKey != jobKey {
+				return false
+			}
+			c.mapped = err
+			return true
+		}
+		candidates++
+		if c.JobKey == jobKey && match == nil {
+			match = c
+		}
 	}
-	return false
+	if match == nil || candidates != 1 {
+		return false
+	}
+	match.mapped = err
+	return true
 }
