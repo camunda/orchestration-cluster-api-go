@@ -153,3 +153,16 @@ func TestDrainAndRestorePreservesReadError(t *testing.T) {
 		t.Fatalf("replayed %q, %v; want the bytes then the read error", data, err)
 	}
 }
+
+// An oversized 500/503 body is not truncated by the backpressure observer:
+// the bytes past the inspected prefix stay readable, so an incomplete body is
+// never mistaken for a complete one downstream.
+func TestDrainAndRestoreKeepsOversizedBody(t *testing.T) {
+	big := strings.Repeat("x", (1<<20)+4096)
+	resp := &http.Response{Body: io.NopCloser(strings.NewReader(big))}
+	_ = drainAndRestore(resp)
+	data, err := io.ReadAll(resp.Body)
+	if err != nil || len(data) != len(big) {
+		t.Fatalf("read %d bytes, %v; want %d", len(data), err, len(big))
+	}
+}

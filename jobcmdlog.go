@@ -74,7 +74,7 @@ func classifyRESTJobCommandErr(err error) jobCommandOutcome {
 	// TLS handshake) or a failed OAuth token fetch means
 	// the command was not sent; any other transport error (timeout, reset,
 	// truncated response) may have happened after it was applied.
-	if retry.IsPreSendError(err) {
+	if retry.Classify(retry.Evidence{Err: err}) == retry.OutcomeNotApplied {
 		return jobCommandFailed
 	}
 	return jobCommandUnknown
@@ -294,15 +294,17 @@ func (c *CamundaClient) jobCommandBackoff(attempt int) time.Duration {
 
 // classifyRESTJobCommandStatus classifies a job command answered with an
 // error HTTP status.
+// It maps the single job-command classifier (retry.Classify) onto the log
+// levels: a definite 404 rejection means the job is gone.
 func classifyRESTJobCommandStatus(status int) jobCommandOutcome {
-	switch {
-	case status == 404:
-		return jobCommandNotFound
-	case status == 429 || status == 503:
-		// Not applied (retries exhausted).
-		return jobCommandFailed
-	case status >= 500:
+	switch retry.Classify(retry.Evidence{Status: status}) {
+	case retry.OutcomeUnknown:
 		return jobCommandUnknown
+	case retry.OutcomeRejected:
+		if status == http.StatusNotFound {
+			return jobCommandNotFound
+		}
 	}
+	// Not applied (retries exhausted) or rejected.
 	return jobCommandFailed
 }

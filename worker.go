@@ -461,13 +461,22 @@ func (w *JobWorker) activate(ctx context.Context, maxJobs int) ([]camundaapi.Act
 // can carry job-variable content (see camunda/sdk-infra#89).
 func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Job,
 	jc JobCommandRetryConfig) (vars map[string]any, err error) {
-	trace := &retry.CommandTrace{}
+	// The trace is scoped to this client: a same-numbered job on another
+	// cluster, sent with a shared context, neither blocks nor suppresses
+	// this job's commands.
+	trace := &retry.CommandTrace{Scope: c.traceScope}
 	// The job's own ledger: activated-job helpers record into it whatever
 	// context the handler passes them.
 	job.ledger = trace
 	// The worker's resolved configuration travels by value: a handler's
 	// commands never read state the worker (or anyone else) can change.
 	ctx = context.WithValue(ctx, workerJobCommandRetryKey{}, jc)
+	// A command for this job sent through the generated client (not a
+	// *ActivatedJob helper) follows the same retry rule and lease deadline as
+	// the worker's own commands. Each command keeps its own result.
+	policy := c.jobCommandPolicy(job, jc)
+	policy.Result, policy.JobKey, policy.Scope = nil, job.key, c.traceScope
+	ctx = retry.WithJobCommandPolicy(ctx, policy)
 	// The panic is recovered inside callHandler, so the one-terminal-command
 	// guard below also runs when a handler completes its job and then panics:
 	// the worker must then not send failJob as a second terminal command.
@@ -476,7 +485,13 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 	// a command the handler still has in flight (for example from a goroutine
 	// it left running) is refused from here on, and one already in flight
 	// means the worker must not send its own.
-	ackAllowed := trace.Seal(job.key)
+	// Only this activation is sealed and consulted: a command for another
+	// lease token of the job is another activation's (an unfenced command
+	// cannot be told apart, so it still counts).
+	ackAllowed := trace.SealActivation(job.key, job.leaseToken)
+	// Every possibly-applied command nobody logged gets its warning, once,
+	// whichever activation it targeted and whatever the handler returned.
+	defer c.warnUnloggedUnknown(trace, job)
 	if err = c.markTracedJobCommandErr(err, job, trace); err != nil {
 		if _, ok := ownJobCommandErr(err, job); ok {
 			// The returned command error may not be the one with an unknown
@@ -491,7 +506,7 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 	// applied (success, settled retry, or an unknown outcome). Whatever the
 	// handler returns, the worker must send no second terminal command (no
 	// completion, and no failJob/throwError follow-up).
-	if tc, ok := trace.PossiblyApplied(job.key); ok {
+	if tc, ok := trace.PossiblyAppliedActivation(job.key, job.leaseToken); ok {
 		// A failed command with an unknown outcome that no helper logged (for
 		// example the generated CompleteJob, whose error the handler swallowed)
 		// gets its aggregated warning here, once.
@@ -500,7 +515,7 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 		if cause == nil {
 			cause = errHandlerAcknowledged
 		}
-		return nil, &jobCommandError{command: jobCommandName(tc.Kind), jobKey: job.key, err: cause,
+		return nil, &jobCommandError{command: jobCommandName(tc.Kind), jobKey: job.key, leaseToken: job.leaseToken, err: cause,
 			attempts: tc.Result.Attempts, unknown: tc.Result.Unknown, logged: true, possiblyApplied: true}
 	}
 	if !ackAllowed {
@@ -510,7 +525,7 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 		if cause == nil {
 			cause = errHandlerAcknowledged
 		}
-		return nil, &jobCommandError{command: "job command", jobKey: job.key, err: cause,
+		return nil, &jobCommandError{command: "job command", jobKey: job.key, leaseToken: job.leaseToken, err: cause,
 			logged: true, possiblyApplied: true, unknown: true}
 	}
 	return vars, err
@@ -746,8 +761,14 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 	if _, ok := ownJobCommandErr(err, job); ok {
 		return err
 	}
-	tc, ok := trace.FailedWith(job.key, err)
+	tc, ok := trace.FailedWithActivation(job.key, job.leaseToken, err)
 	if !ok {
+		if _, other := trace.FailedWith(job.key, err); other {
+			// A command the trace recorded for another activation of the
+			// job: an ordinary handler error for this one. The URL fallback
+			// must not reattribute it.
+			return err
+		}
 		marked := c.markUntracedJobCommandErr(err, job)
 		// An error the trace could not attribute exactly (a raw
 		// generated-client error carries no response to attach) still belongs
@@ -768,7 +789,7 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 	}
 	// The worker logs this error itself (logOwnJobCommandErr); claim it so no
 	// other path logs the same command's outcome again.
-	return &jobCommandError{command: jobCommandName(tc.Kind), jobKey: job.key, err: err,
+	return &jobCommandError{command: jobCommandName(tc.Kind), jobKey: job.key, leaseToken: job.leaseToken, err: err,
 		attempts: tc.Result.Attempts, unknown: tc.Result.Unknown, logged: !trace.ClaimLog(job.key, err)}
 }
 
@@ -825,7 +846,7 @@ func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 		// landed. A refusal from another activation of the same job key (a
 		// stale context or *Job from an earlier activation) never suppresses
 		// this activation's acknowledgement; it is an ordinary handler error.
-		if !retry.RefusedBy(err, job.ledger, job.key) {
+		if !retry.RefusedByActivation(err, job.ledger, job.key, job.leaseToken) {
 			return err
 		}
 		// Nothing was sent: an earlier terminal command for this activation
@@ -833,7 +854,7 @@ func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 		return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, activation: job.ledger,
 			leaseToken: job.leaseToken, err: err, logged: true, possiblyApplied: true}
 	}
-	return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, err: err,
+	return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, leaseToken: job.leaseToken, err: err,
 		attempts: 1, unknown: classifyRESTJobCommandErr(err) == jobCommandUnknown}
 }
 
@@ -1030,11 +1051,20 @@ func sleepCtx(ctx context.Context, clock Clock, d time.Duration) error {
 type workerJobCommandRetryKey struct{}
 
 // warnUnloggedUnknown emits the aggregated unknown-outcome warning for a
-// failed handler command that nobody has logged yet. The claim is atomic, so a
+// failed handler command that nobody has logged yet, one per such command. The claim is atomic, so a
 // helper logging the same command concurrently never duplicates it.
 func (c *CamundaClient) warnUnloggedUnknown(trace *retry.CommandTrace, job *Job) {
-	if tc, ok := trace.ClaimUnloggedUnknown(job.key); ok {
-		c.logJobCommandFailure(jobCommandName(tc.Kind), job.key, jobCommandUnknown, tc.Result.Attempts,
+	// Drain every claim: independent commands (e.g. one per lease token) each
+	// get their own warning, once.
+	for {
+		// Every command in the handler's trace, whichever client sent it:
+		// a command another SDK client sent with the handler's context is
+		// reported here, once, instead of never.
+		tc, ok := trace.ClaimAnyUnloggedUnknown()
+		if !ok {
+			return
+		}
+		c.logJobCommandFailure(jobCommandName(tc.Kind), tc.JobKey, jobCommandUnknown, tc.Result.Attempts,
 			errors.New("the handler discarded the command error"))
 	}
 }

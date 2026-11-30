@@ -29,9 +29,12 @@ type CamundaClient struct {
 	cfg    *Config
 	raw    *camundaapi.APIClient
 	logger *diag.Logger
-	bp     *backpressure.Manager
-	clock  Clock
-	random Random
+	// traceScope identifies this client in job-command traces, so command
+	// reservations are per cluster, job key and lease token.
+	traceScope uint64
+	bp         *backpressure.Manager
+	clock      Clock
+	random     Random
 
 	// pool is the SDK-owned base transport, sized from job-worker capacity;
 	// nil when the user supplied WithTransport / WithHTTPClient.
@@ -98,7 +101,7 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 	}
 	bp := backpressure.New(backpressureProfile(cfg.BackpressureProfile), clk)
 	// The client is built after the transport chain, which logs through it.
-	cc := &CamundaClient{logger: diag.New(logLevel(cfg.LogLevel), nil, clk)}
+	cc := &CamundaClient{logger: diag.New(logLevel(cfg.LogLevel), nil, clk), traceScope: retry.NewScope()}
 
 	rt := transport.New(transport.Options{
 		Base:          base,
@@ -118,10 +121,10 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		// Only the job-command trace wraps it, so a command sent through it
 		// is still attributed to the command (it adds no retries or auth).
 		hc := *cfg.HTTPClient
-		hc.Transport = &retry.TraceTransport{Base: hc.Transport, IsJobCommand: isJobCommand}
+		hc.Transport = &retry.TraceTransport{Base: hc.Transport, IsJobCommand: isJobCommand, Scope: cc.traceScope}
 		oc.HTTPClient = &hc
 	} else {
-		oc.HTTPClient = &http.Client{Transport: &retry.TraceTransport{Base: rt, IsJobCommand: isJobCommand}}
+		oc.HTTPClient = &http.Client{Transport: &retry.TraceTransport{Base: rt, IsJobCommand: isJobCommand, Scope: cc.traceScope}}
 	}
 	oc.Servers = camundaapi.ServerConfigurations{{URL: v2BaseURL(cfg.RestAddress, cfg.ExactRestAddress)}}
 	if err := rebaseOperationServers(oc, cfg); err != nil {

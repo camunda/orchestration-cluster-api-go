@@ -58,7 +58,7 @@ func TestReservationHeldUntilBodyFinished(t *testing.T) {
 				t.Fatal("Seal allowed worker ack while first body unfinished")
 			}
 			tc.finish(resp.Body, g)
-			if trace.inFlight[jobKeyOf(resp.Request)] != 0 {
+			if len(trace.inFlight) != 0 {
 				t.Fatal("reservation not released after body finished")
 			}
 		})
