@@ -43,6 +43,9 @@ them here:
 | `external-spec/upstream/` | Transient sparse clone. **Never commit** (gitignored). |
 | `examples/` | Runnable examples; `readme.go` hosts region-tagged snippets injected into `README.md`. |
 
+> [!NOTE]
+> **CodeQL and the `Debug` dumps (hook 11).** `go/clear-text-logging` has no model or barrier-kind hook, so a CodeQL model pack cannot silence it. It only accepts a call as a sanitizer when the callee's name contains `redact` (and a few similar words) and the call **returns a single value**. A two-value call is bypassed through its `extract:0` node. That is why `redactedDumpRequestOut` / `redactedDumpResponse` build the dumped copy through the single-value `redactedDebugDumpRequest` / `redactedDebugDumpResponse`. Keep `redact` in those names and keep them single-value. If you don't, the alert comes back under a new number every time `client/client.go` is regenerated (alerts #1, #4, #5).
+
 ## The Camunda Domain Type System (important)
 
 The spec marks identifier schemas as semantic keys (`JobKey`, `ProcessInstanceKey`, …).
