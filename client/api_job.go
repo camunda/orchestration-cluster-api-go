@@ -57,6 +57,13 @@ func (a *JobAPIService) ActivateJobs(ctx context.Context) ApiActivateJobsRequest
 //
 //	@return JobActivationResult
 func (a *JobAPIService) ActivateJobsExecute(r ApiActivateJobsRequest) (*JobActivationResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.activateJobsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *JobAPIService) activateJobsExecuteUnmarked(r ApiActivateJobsRequest) (*JobActivationResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -212,6 +219,13 @@ func (a *JobAPIService) CompleteJob(ctx context.Context, jobKey JobKey) ApiCompl
 
 // Execute executes the request
 func (a *JobAPIService) CompleteJobExecute(r ApiCompleteJobRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.completeJobExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *JobAPIService) completeJobExecuteUnmarked(r ApiCompleteJobRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -366,6 +380,13 @@ func (a *JobAPIService) FailJob(ctx context.Context, jobKey JobKey) ApiFailJobRe
 
 // Execute executes the request
 func (a *JobAPIService) FailJobExecute(r ApiFailJobRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.failJobExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *JobAPIService) failJobExecuteUnmarked(r ApiFailJobRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -534,6 +555,13 @@ func (a *JobAPIService) GetGlobalJobStatistics(ctx context.Context) ApiGetGlobal
 //
 //	@return GlobalJobStatisticsQueryResult
 func (a *JobAPIService) GetGlobalJobStatisticsExecute(r ApiGetGlobalJobStatisticsRequest) (*GlobalJobStatisticsQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getGlobalJobStatisticsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *JobAPIService) getGlobalJobStatisticsExecuteUnmarked(r ApiGetGlobalJobStatisticsRequest) (*GlobalJobStatisticsQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -694,6 +722,13 @@ func (a *JobAPIService) GetJobErrorStatistics(ctx context.Context) ApiGetJobErro
 //
 //	@return JobErrorStatisticsQueryResult
 func (a *JobAPIService) GetJobErrorStatisticsExecute(r ApiGetJobErrorStatisticsRequest) (*JobErrorStatisticsQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getJobErrorStatisticsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *JobAPIService) getJobErrorStatisticsExecuteUnmarked(r ApiGetJobErrorStatisticsRequest) (*JobErrorStatisticsQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -850,6 +885,13 @@ func (a *JobAPIService) GetJobTimeSeriesStatistics(ctx context.Context) ApiGetJo
 //
 //	@return JobTimeSeriesStatisticsQueryResult
 func (a *JobAPIService) GetJobTimeSeriesStatisticsExecute(r ApiGetJobTimeSeriesStatisticsRequest) (*JobTimeSeriesStatisticsQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getJobTimeSeriesStatisticsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *JobAPIService) getJobTimeSeriesStatisticsExecuteUnmarked(r ApiGetJobTimeSeriesStatisticsRequest) (*JobTimeSeriesStatisticsQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1004,6 +1046,13 @@ func (a *JobAPIService) GetJobTypeStatistics(ctx context.Context) ApiGetJobTypeS
 //
 //	@return JobTypeStatisticsQueryResult
 func (a *JobAPIService) GetJobTypeStatisticsExecute(r ApiGetJobTypeStatisticsRequest) (*JobTypeStatisticsQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getJobTypeStatisticsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *JobAPIService) getJobTypeStatisticsExecuteUnmarked(r ApiGetJobTypeStatisticsRequest) (*JobTypeStatisticsQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1158,6 +1207,13 @@ func (a *JobAPIService) GetJobWorkerStatistics(ctx context.Context) ApiGetJobWor
 //
 //	@return JobWorkerStatisticsQueryResult
 func (a *JobAPIService) GetJobWorkerStatisticsExecute(r ApiGetJobWorkerStatisticsRequest) (*JobWorkerStatisticsQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getJobWorkerStatisticsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *JobAPIService) getJobWorkerStatisticsExecuteUnmarked(r ApiGetJobWorkerStatisticsRequest) (*JobWorkerStatisticsQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1312,6 +1368,13 @@ func (a *JobAPIService) SearchJobs(ctx context.Context) ApiSearchJobsRequest {
 //
 //	@return JobSearchQueryResult
 func (a *JobAPIService) SearchJobsExecute(r ApiSearchJobsRequest) (*JobSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchJobsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *JobAPIService) searchJobsExecuteUnmarked(r ApiSearchJobsRequest) (*JobSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1464,6 +1527,13 @@ func (a *JobAPIService) ThrowJobError(ctx context.Context, jobKey JobKey) ApiThr
 
 // Execute executes the request
 func (a *JobAPIService) ThrowJobErrorExecute(r ApiThrowJobErrorRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.throwJobErrorExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *JobAPIService) throwJobErrorExecuteUnmarked(r ApiThrowJobErrorRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -1621,6 +1691,13 @@ func (a *JobAPIService) UpdateJob(ctx context.Context, jobKey JobKey) ApiUpdateJ
 
 // Execute executes the request
 func (a *JobAPIService) UpdateJobExecute(r ApiUpdateJobRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.updateJobExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *JobAPIService) updateJobExecuteUnmarked(r ApiUpdateJobRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPatch
 		localVarPostBody   interface{}
@@ -1777,6 +1854,13 @@ func (a *JobAPIService) UpdateJobsBatchOperation(ctx context.Context) ApiUpdateJ
 //
 //	@return BatchOperationCreatedResult
 func (a *JobAPIService) UpdateJobsBatchOperationExecute(r ApiUpdateJobsBatchOperationRequest) (*BatchOperationCreatedResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.updateJobsBatchOperationExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *JobAPIService) updateJobsBatchOperationExecuteUnmarked(r ApiUpdateJobsBatchOperationRequest) (*BatchOperationCreatedResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}

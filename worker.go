@@ -458,6 +458,9 @@ func (w *JobWorker) activate(ctx context.Context, maxJobs int) ([]camundaapi.Act
 func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Job,
 	jc JobCommandRetryConfig) (vars map[string]any, err error) {
 	trace := &retry.CommandTrace{}
+	// The job's own ledger: activated-job helpers record into it whatever
+	// context the handler passes them.
+	job.ledger = trace
 	// The worker's resolved configuration travels by value: a handler's
 	// commands never read state the worker (or anyone else) can change.
 	ctx = context.WithValue(ctx, workerJobCommandRetryKey{}, jc)
@@ -521,12 +524,14 @@ func (c *CamundaClient) callHandler(ctx context.Context, h JobHandler, job *Job)
 		// newline in a panic value — which may be job-variable content — would
 		// otherwise let a handler forge log records. %q escapes newlines and
 		// other control characters while keeping the detail readable.
-		c.logger.Error("job handler panicked; failing the job",
+		c.logger.Error("job handler panicked; failing the job unless it already sent a terminal command",
 			"job", fmt.Sprintf("%q", job.Key()),
 			"type", fmt.Sprintf("%q", job.Type()),
 			"panic", fmt.Sprintf("%q", fmt.Sprintf("%v", r)),
 			"stack", fmt.Sprintf("%q", debug.Stack()))
-		// Discard anything the handler returned before panicking.
+		// Discard anything the handler returned before panicking. A handler
+		// that sent a terminal command for its job before panicking gets no
+		// automatic failJob either: invokeHandler consults the ledger next.
 		vars, err = nil, ErrHandlerPanic
 	}()
 	return h(ctx, job)
@@ -591,7 +596,7 @@ func (c *CamundaClient) restAck(ctx context.Context, job *Job, vars map[string]a
 // the generated CompleteJob) is logged here, once, with its aggregated outcome.
 func (c *CamundaClient) logOwnJobCommandErr(job *Job, jce *jobCommandError) {
 	if jce.possiblyApplied {
-		c.logger.Debug(jce.command+" sent by the handler may have been applied; not acknowledging the job again",
+		c.logger.Debug("skipping the automatic job command: the handler already sent "+jce.command+" for this job",
 			"job", job.key, "handlerError", jce.err)
 		return
 	}
@@ -650,24 +655,57 @@ func (c *CamundaClient) runActivatedJobCommand(ctx context.Context, command stri
 		jc = c.resolveJobCommandRetry(nil)
 	}
 	policy := c.jobCommandPolicy(job, jc)
-	err := send(retry.WithJobCommandPolicy(ctx, policy))
-	if err == nil {
-		return nil
+	// Record the command in the job's own ledger whatever context the handler
+	// passed (context.Background() included), so the worker can tell this
+	// helper's attempt from an unrelated handler error.
+	ledger := job.ledger
+	if ledger != nil && retry.FromContext(ctx) != ledger {
+		ctx = retry.WithCommandTrace(ctx, ledger)
 	}
+	ctx, recorded := retry.WithRecordProbe(ctx)
+	err := send(retry.WithJobCommandPolicy(ctx, policy))
 	if errors.Is(err, retry.ErrTerminalCommandRefused) {
 		// Nothing was sent: an earlier terminal command for this activation
 		// may already have landed.
 		c.logger.Debug(command+" not sent: a terminal command for this job was already sent", "job", job.key)
 		return &jobCommandError{command: command, jobKey: job.key, err: err, logged: true, possiblyApplied: true}
 	}
-	// Claim the log for this exact command before logging, so the worker
-	// never logs the same outcome concurrently.
-	if retry.ClaimLog(ctx, job.key, err) {
-		c.logJobCommandFailure(command, job.key,
-			aggregateOutcome(classifyRESTJobCommandErr(err), policy.Result.Unknown), policy.Result.Attempts, err)
+	outcome := jobCommandFailed
+	if err != nil {
+		outcome = aggregateOutcome(classifyRESTJobCommandErr(err), policy.Result.Unknown)
+	}
+	if !recorded.Load() {
+		// The transport chain did not record it (a client built with
+		// WithHTTPClient bypasses the SDK chain): record the attempt here,
+		// already logged, and log its failure below.
+		ledger.RecordHelper(job.key, jobCommandSegment(command), *policy.Result,
+			err != nil && outcome == jobCommandUnknown, err)
+		if err != nil {
+			c.logJobCommandFailure(command, job.key, outcome, policy.Result.Attempts, err)
+		}
+	} else if err != nil && retry.ClaimLog(ctx, job.key, err) {
+		// Claim the log for this exact command before logging, so the worker
+		// never logs the same outcome concurrently.
+		c.logJobCommandFailure(command, job.key, outcome, policy.Result.Attempts, err)
+	}
+	if err == nil {
+		return nil
 	}
 	return &jobCommandError{command: command, jobKey: job.key, err: err,
 		attempts: policy.Result.Attempts, unknown: policy.Result.Unknown, logged: true}
+}
+
+// jobCommandSegment is the inverse of jobCommandName.
+func jobCommandSegment(command string) string {
+	switch command {
+	case "completeJob":
+		return "completion"
+	case "failJob":
+		return "failure"
+	case "throwError":
+		return "error"
+	}
+	return command
 }
 
 // markTracedJobCommandErr marks a handler error as the handler's own command

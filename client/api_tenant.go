@@ -55,6 +55,13 @@ func (a *TenantAPIService) AssignClientToTenant(ctx context.Context, tenantId st
 
 // Execute executes the request
 func (a *TenantAPIService) AssignClientToTenantExecute(r ApiAssignClientToTenantRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.assignClientToTenantExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *TenantAPIService) assignClientToTenantExecuteUnmarked(r ApiAssignClientToTenantRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPut
 		localVarPostBody   interface{}
@@ -218,6 +225,13 @@ func (a *TenantAPIService) AssignGroupToTenant(ctx context.Context, tenantId str
 
 // Execute executes the request
 func (a *TenantAPIService) AssignGroupToTenantExecute(r ApiAssignGroupToTenantRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.assignGroupToTenantExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *TenantAPIService) assignGroupToTenantExecuteUnmarked(r ApiAssignGroupToTenantRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPut
 		localVarPostBody   interface{}
@@ -380,6 +394,13 @@ func (a *TenantAPIService) AssignMappingRuleToTenant(ctx context.Context, tenant
 
 // Execute executes the request
 func (a *TenantAPIService) AssignMappingRuleToTenantExecute(r ApiAssignMappingRuleToTenantRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.assignMappingRuleToTenantExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *TenantAPIService) assignMappingRuleToTenantExecuteUnmarked(r ApiAssignMappingRuleToTenantRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPut
 		localVarPostBody   interface{}
@@ -543,6 +564,13 @@ func (a *TenantAPIService) AssignRoleToTenant(ctx context.Context, tenantId stri
 
 // Execute executes the request
 func (a *TenantAPIService) AssignRoleToTenantExecute(r ApiAssignRoleToTenantRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.assignRoleToTenantExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *TenantAPIService) assignRoleToTenantExecuteUnmarked(r ApiAssignRoleToTenantRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPut
 		localVarPostBody   interface{}
@@ -705,6 +733,13 @@ func (a *TenantAPIService) AssignUserToTenant(ctx context.Context, tenantId stri
 
 // Execute executes the request
 func (a *TenantAPIService) AssignUserToTenantExecute(r ApiAssignUserToTenantRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.assignUserToTenantExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *TenantAPIService) assignUserToTenantExecuteUnmarked(r ApiAssignUserToTenantRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPut
 		localVarPostBody   interface{}
@@ -869,6 +904,13 @@ func (a *TenantAPIService) CreateTenant(ctx context.Context) ApiCreateTenantRequ
 //
 //	@return TenantCreateResult
 func (a *TenantAPIService) CreateTenantExecute(r ApiCreateTenantRequest) (*TenantCreateResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.createTenantExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *TenantAPIService) createTenantExecuteUnmarked(r ApiCreateTenantRequest) (*TenantCreateResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1040,6 +1082,13 @@ func (a *TenantAPIService) DeleteTenant(ctx context.Context, tenantId string) Ap
 
 // Execute executes the request
 func (a *TenantAPIService) DeleteTenantExecute(r ApiDeleteTenantRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.deleteTenantExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *TenantAPIService) deleteTenantExecuteUnmarked(r ApiDeleteTenantRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -1194,6 +1243,13 @@ func (a *TenantAPIService) GetTenant(ctx context.Context, tenantId string) ApiGe
 //
 //	@return TenantResult
 func (a *TenantAPIService) GetTenantExecute(r ApiGetTenantRequest) (*TenantResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getTenantExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *TenantAPIService) getTenantExecuteUnmarked(r ApiGetTenantRequest) (*TenantResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -1364,6 +1420,13 @@ func (a *TenantAPIService) SearchClientsForTenant(ctx context.Context, tenantId 
 //
 //	@return TenantClientSearchResult
 func (a *TenantAPIService) SearchClientsForTenantExecute(r ApiSearchClientsForTenantRequest) (*TenantClientSearchResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchClientsForTenantExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *TenantAPIService) searchClientsForTenantExecuteUnmarked(r ApiSearchClientsForTenantRequest) (*TenantClientSearchResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1482,6 +1545,13 @@ func (a *TenantAPIService) SearchGroupIdsForTenant(ctx context.Context, tenantId
 //
 //	@return TenantGroupSearchResult
 func (a *TenantAPIService) SearchGroupIdsForTenantExecute(r ApiSearchGroupIdsForTenantRequest) (*TenantGroupSearchResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchGroupIdsForTenantExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *TenantAPIService) searchGroupIdsForTenantExecuteUnmarked(r ApiSearchGroupIdsForTenantRequest) (*TenantGroupSearchResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1600,6 +1670,13 @@ func (a *TenantAPIService) SearchMappingRulesForTenant(ctx context.Context, tena
 //
 //	@return TenantMappingRuleSearchResult
 func (a *TenantAPIService) SearchMappingRulesForTenantExecute(r ApiSearchMappingRulesForTenantRequest) (*TenantMappingRuleSearchResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchMappingRulesForTenantExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *TenantAPIService) searchMappingRulesForTenantExecuteUnmarked(r ApiSearchMappingRulesForTenantRequest) (*TenantMappingRuleSearchResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1718,6 +1795,13 @@ func (a *TenantAPIService) SearchRolesForTenant(ctx context.Context, tenantId st
 //
 //	@return TenantRoleSearchResult
 func (a *TenantAPIService) SearchRolesForTenantExecute(r ApiSearchRolesForTenantRequest) (*TenantRoleSearchResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchRolesForTenantExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *TenantAPIService) searchRolesForTenantExecuteUnmarked(r ApiSearchRolesForTenantRequest) (*TenantRoleSearchResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1833,6 +1917,13 @@ func (a *TenantAPIService) SearchTenants(ctx context.Context) ApiSearchTenantsRe
 //
 //	@return TenantSearchQueryResult
 func (a *TenantAPIService) SearchTenantsExecute(r ApiSearchTenantsRequest) (*TenantSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchTenantsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *TenantAPIService) searchTenantsExecuteUnmarked(r ApiSearchTenantsRequest) (*TenantSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1998,6 +2089,13 @@ func (a *TenantAPIService) SearchUsersForTenant(ctx context.Context, tenantId st
 //
 //	@return TenantUserSearchResult
 func (a *TenantAPIService) SearchUsersForTenantExecute(r ApiSearchUsersForTenantRequest) (*TenantUserSearchResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchUsersForTenantExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *TenantAPIService) searchUsersForTenantExecuteUnmarked(r ApiSearchUsersForTenantRequest) (*TenantUserSearchResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -2112,6 +2210,13 @@ func (a *TenantAPIService) UnassignClientFromTenant(ctx context.Context, tenantI
 
 // Execute executes the request
 func (a *TenantAPIService) UnassignClientFromTenantExecute(r ApiUnassignClientFromTenantRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.unassignClientFromTenantExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *TenantAPIService) unassignClientFromTenantExecuteUnmarked(r ApiUnassignClientFromTenantRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -2275,6 +2380,13 @@ func (a *TenantAPIService) UnassignGroupFromTenant(ctx context.Context, tenantId
 
 // Execute executes the request
 func (a *TenantAPIService) UnassignGroupFromTenantExecute(r ApiUnassignGroupFromTenantRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.unassignGroupFromTenantExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *TenantAPIService) unassignGroupFromTenantExecuteUnmarked(r ApiUnassignGroupFromTenantRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -2437,6 +2549,13 @@ func (a *TenantAPIService) UnassignMappingRuleFromTenant(ctx context.Context, te
 
 // Execute executes the request
 func (a *TenantAPIService) UnassignMappingRuleFromTenantExecute(r ApiUnassignMappingRuleFromTenantRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.unassignMappingRuleFromTenantExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *TenantAPIService) unassignMappingRuleFromTenantExecuteUnmarked(r ApiUnassignMappingRuleFromTenantRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -2601,6 +2720,13 @@ func (a *TenantAPIService) UnassignRoleFromTenant(ctx context.Context, tenantId 
 
 // Execute executes the request
 func (a *TenantAPIService) UnassignRoleFromTenantExecute(r ApiUnassignRoleFromTenantRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.unassignRoleFromTenantExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *TenantAPIService) unassignRoleFromTenantExecuteUnmarked(r ApiUnassignRoleFromTenantRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -2764,6 +2890,13 @@ func (a *TenantAPIService) UnassignUserFromTenant(ctx context.Context, tenantId 
 
 // Execute executes the request
 func (a *TenantAPIService) UnassignUserFromTenantExecute(r ApiUnassignUserFromTenantRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.unassignUserFromTenantExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *TenantAPIService) unassignUserFromTenantExecuteUnmarked(r ApiUnassignUserFromTenantRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -2931,6 +3064,13 @@ func (a *TenantAPIService) UpdateTenant(ctx context.Context, tenantId string) Ap
 //
 //	@return TenantUpdateResult
 func (a *TenantAPIService) UpdateTenantExecute(r ApiUpdateTenantRequest) (*TenantUpdateResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.updateTenantExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *TenantAPIService) updateTenantExecuteUnmarked(r ApiUpdateTenantRequest) (*TenantUpdateResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPut
 		localVarPostBody    interface{}

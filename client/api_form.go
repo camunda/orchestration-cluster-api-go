@@ -53,6 +53,13 @@ func (a *FormAPIService) GetFormByKey(ctx context.Context, formKey FormKey) ApiG
 //
 //	@return FormResult
 func (a *FormAPIService) GetFormByKeyExecute(r ApiGetFormByKeyRequest) (*FormResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getFormByKeyExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *FormAPIService) getFormByKeyExecuteUnmarked(r ApiGetFormByKeyRequest) (*FormResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}

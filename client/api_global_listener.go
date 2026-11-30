@@ -56,6 +56,13 @@ func (a *GlobalListenerAPIService) CreateGlobalTaskListener(ctx context.Context)
 //
 //	@return GlobalTaskListenerResult
 func (a *GlobalListenerAPIService) CreateGlobalTaskListenerExecute(r ApiCreateGlobalTaskListenerRequest) (*GlobalTaskListenerResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.createGlobalTaskListenerExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *GlobalListenerAPIService) createGlobalTaskListenerExecuteUnmarked(r ApiCreateGlobalTaskListenerRequest) (*GlobalTaskListenerResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -227,6 +234,13 @@ func (a *GlobalListenerAPIService) DeleteGlobalTaskListener(ctx context.Context,
 
 // Execute executes the request
 func (a *GlobalListenerAPIService) DeleteGlobalTaskListenerExecute(r ApiDeleteGlobalTaskListenerRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.deleteGlobalTaskListenerExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *GlobalListenerAPIService) deleteGlobalTaskListenerExecuteUnmarked(r ApiDeleteGlobalTaskListenerRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -392,6 +406,13 @@ func (a *GlobalListenerAPIService) GetGlobalTaskListener(ctx context.Context, id
 //
 //	@return GlobalTaskListenerResult
 func (a *GlobalListenerAPIService) GetGlobalTaskListenerExecute(r ApiGetGlobalTaskListenerRequest) (*GlobalTaskListenerResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getGlobalTaskListenerExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *GlobalListenerAPIService) getGlobalTaskListenerExecuteUnmarked(r ApiGetGlobalTaskListenerRequest) (*GlobalTaskListenerResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -548,6 +569,13 @@ func (a *GlobalListenerAPIService) SearchGlobalTaskListeners(ctx context.Context
 //
 //	@return GlobalTaskListenerSearchQueryResult
 func (a *GlobalListenerAPIService) SearchGlobalTaskListenersExecute(r ApiSearchGlobalTaskListenersRequest) (*GlobalTaskListenerSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchGlobalTaskListenersExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *GlobalListenerAPIService) searchGlobalTaskListenersExecuteUnmarked(r ApiSearchGlobalTaskListenersRequest) (*GlobalTaskListenerSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -702,6 +730,13 @@ func (a *GlobalListenerAPIService) UpdateGlobalTaskListener(ctx context.Context,
 //
 //	@return GlobalTaskListenerResult
 func (a *GlobalListenerAPIService) UpdateGlobalTaskListenerExecute(r ApiUpdateGlobalTaskListenerRequest) (*GlobalTaskListenerResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.updateGlobalTaskListenerExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *GlobalListenerAPIService) updateGlobalTaskListenerExecuteUnmarked(r ApiUpdateGlobalTaskListenerRequest) (*GlobalTaskListenerResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPut
 		localVarPostBody    interface{}

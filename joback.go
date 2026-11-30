@@ -3,12 +3,12 @@ package camunda
 import (
 	"bytes"
 	"context"
-	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
 	"io"
 	"net/http"
 	"net/url"
 
 	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
 )
 
 // This file is the REST job-worker acknowledgement hot path (complete, fail,
@@ -55,15 +55,16 @@ var emptyObject = []byte("{}")
 // drained and closed so the connection is reused.
 func (c *CamundaClient) postJobAck(ctx context.Context, op, jobKey, suffix string, body []byte) error {
 	cfg := c.raw.GetConfig()
+	// Errors before HTTPClient.Do mean the command was never sent.
 	base, err := cfg.ServerURLWithContext(ctx, op)
 	if err != nil {
-		return err
+		return retry.MarkPreSend(err)
 	}
 	u := base + "/jobs/" + url.PathEscape(jobKey) + "/" + suffix
 	if cfg.Host != "" || cfg.Scheme != "" {
 		pu, err := url.Parse(u)
 		if err != nil {
-			return err
+			return retry.MarkPreSend(err)
 		}
 		if cfg.Host != "" {
 			pu.Host = cfg.Host
@@ -75,7 +76,7 @@ func (c *CamundaClient) postJobAck(ctx context.Context, op, jobKey, suffix strin
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return retry.MarkPreSend(err)
 	}
 	h := req.Header
 	h["Content-Type"] = []string{"application/json"}

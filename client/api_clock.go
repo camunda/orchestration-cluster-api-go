@@ -65,6 +65,13 @@ func (a *ClockAPIService) AddClock(ctx context.Context) ApiAddClockRequest {
 //
 //	@return ClockResult
 func (a *ClockAPIService) AddClockExecute(r ApiAddClockRequest) (*ClockResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.addClockExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ClockAPIService) addClockExecuteUnmarked(r ApiAddClockRequest) (*ClockResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -231,6 +238,13 @@ func (a *ClockAPIService) GetClock(ctx context.Context) ApiGetClockRequest {
 //
 //	@return ClockResult
 func (a *ClockAPIService) GetClockExecute(r ApiGetClockRequest) (*ClockResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getClockExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ClockAPIService) getClockExecuteUnmarked(r ApiGetClockRequest) (*ClockResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -385,6 +399,13 @@ func (a *ClockAPIService) PinClock(ctx context.Context) ApiPinClockRequest {
 
 // Execute executes the request
 func (a *ClockAPIService) PinClockExecute(r ApiPinClockRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.pinClockExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *ClockAPIService) pinClockExecuteUnmarked(r ApiPinClockRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPut
 		localVarPostBody   interface{}
@@ -517,6 +538,13 @@ func (a *ClockAPIService) ResetClock(ctx context.Context) ApiResetClockRequest {
 
 // Execute executes the request
 func (a *ClockAPIService) ResetClockExecute(r ApiResetClockRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.resetClockExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *ClockAPIService) resetClockExecuteUnmarked(r ApiResetClockRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}

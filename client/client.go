@@ -435,6 +435,54 @@ func redactedDumpResponse(resp *http.Response) ([]byte, error) {
 	return append(dump, debugDumpBodySize(resp.ContentLength, resp.ContentLength >= 0)...), nil
 }
 
+// preSendError marks an error raised before the request was sent. Its PreSend
+// method is what internal/retry.IsPreSendError looks for.
+type preSendError struct{ err error }
+
+func (e *preSendError) Error() string { return e.err.Error() }
+func (e *preSendError) Unwrap() error { return e.err }
+func (e *preSendError) PreSend() bool { return true }
+
+// markPreSend wraps err to record that the request was never sent. nil stays
+// nil, and an error already marked is returned as is.
+func markPreSend(err error) error {
+	if err == nil {
+		return nil
+	}
+	var p interface{ PreSend() bool }
+	if errors.As(err, &p) && p.PreSend() {
+		return err
+	}
+	return &preSendError{err: err}
+}
+
+type sendProbeKey struct{}
+
+// sendProbe records whether callAPI handed the request to HTTPClient.Do.
+type sendProbe struct{ sent bool }
+
+// withSendProbe returns ctx carrying a fresh send probe. A nil ctx (which
+// prepareRequest tolerates) becomes context.Background().
+func withSendProbe(ctx context.Context) (context.Context, *sendProbe) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	p := &sendProbe{}
+	return context.WithValue(ctx, sendProbeKey{}, p), p
+}
+
+// markUnsent is the single choke point for pre-send errors: every Execute
+// method passes its error through it. An error returned before callAPI reached
+// HTTPClient.Do (server resolution, validation, prepareRequest, the Debug
+// request dump, ...) proves the request was never sent, so it is marked
+// pre-send.
+func markUnsent(p *sendProbe, err error) error {
+	if err == nil || p.sent {
+		return err
+	}
+	return markPreSend(err)
+}
+
 // callAPI do the request.
 func (c *APIClient) callAPI(request *http.Request) (*http.Response, error) {
 	if c.cfg.Debug {
@@ -445,6 +493,10 @@ func (c *APIClient) callAPI(request *http.Request) (*http.Response, error) {
 		log.Printf("\n%s\n", string(dump))
 	}
 
+	// Everything before this point is pre-send; see markUnsent.
+	if p, _ := request.Context().Value(sendProbeKey{}).(*sendProbe); p != nil {
+		p.sent = true
+	}
 	resp, err := c.cfg.HTTPClient.Do(request)
 	if err != nil {
 		return resp, err

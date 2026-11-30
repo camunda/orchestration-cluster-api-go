@@ -538,8 +538,12 @@ FALCON command stream, the gRPC stream, and the gRPC worker's REST sidecar poll)
 - The job is failed exactly as it would be for a returned error, so its retries
   decrement and the engine schedules a retry instead of leaving the job to sit
   until its activation timeout expires.
-- The recovered panic is observable through the SDK log and through the failed
-  job (and its incident) on the cluster. It is **not** returned to your code:
+- Exception: if the handler already sent a terminal command for its job that may
+  have been applied (see "Job command retries" below), no automatic `failJob` is
+  sent, so none of these cluster-side effects occur; the panic is still written
+  to the SDK error log.
+- The recovered panic is observable through the SDK log and (unless the exception
+  above applies) through the failed job and its incident on the cluster. It is **not** returned to your code:
   the worker consumes the resulting `camunda.ErrHandlerPanic` internally and
   `Run` does not return per-job handler errors, so `errors.Is` cannot be used
   to detect it from application code.
@@ -663,7 +667,8 @@ Failures fall into two classes:
 - **not-applied**: `429`, `503`, or a connection failure before the request was
   sent (connect refused, DNS, TLS handshake). Always retried.
 - **unknown**: `502`, `504`, a read timeout, or a connection reset after the
-  request was sent. The command may have been applied.
+  request was sent. The command may have been applied. Any other `5xx`
+  except `503` (e.g. `500`) also counts as unknown, but is not retried.
 
 | Command | Lease token present | No lease token |
 | --- | --- | --- |
@@ -690,9 +695,30 @@ Their outcome:
 
 An error from a job command (including its retries) is never turned into a
 `failJob` for that job. `failJob` is sent only for errors returned by the handler.
-When the handler itself sent a terminal command for its job that may have been
-applied (it succeeded, or its outcome is unknown), the worker sends no second
-terminal command, whatever the handler returns.
+When the handler itself sent a terminal command for its job (`complete`, `fail`
+or `throwError`) that may have been applied (it succeeded, or its outcome is
+unknown), the worker sends no second terminal command, whatever the handler
+returns: no automatic complete when it returns normally, and no automatic
+`failJob` / `throwError` when it returns an error or panics. The worker consults
+the per-activation command ledger before every automatic command and logs the
+skip at debug level.
+
+The `*ActivatedJob` helpers (`CompleteActivatedJob`, `FailActivatedJob`,
+`ThrowActivatedJobError`) always record their command in the job's ledger,
+whatever context they are called with (`context.Background()` included) and
+whatever HTTP client the SDK uses. Only a recorded terminal command suppresses
+the automatic one: an unrelated handler error (or panic) with no recorded
+command that may have been applied still triggers the automatic `failJob`. The
+generated `CompleteJob` / `FailJob` / `ThrowJobError` are recorded only when sent
+with the handler's context (or one derived from it) through the SDK's transport
+chain; a fresh context or a client built with `WithHTTPClient` bypasses the
+ledger, so prefer the helpers. To customise HTTP, use `WithTransport`, which
+keeps the SDK chain.
+
+> **Behaviour change (11.0.0-alpha):** earlier versions sent the automatic
+> `failJob` when a handler panicked after sending its own terminal command. The
+> rule is the same across all Camunda SDKs
+> (https://github.com/camunda/orchestration-cluster-api-go/issues/262).
 
 An activation gets **at most one terminal command**. A handler command sent with
 the handler's context is refused with `camunda.ErrTerminalCommandRefused`, and
