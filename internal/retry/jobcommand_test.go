@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -382,5 +383,68 @@ func TestJobCommandTransportDeadlineRetried(t *testing.T) {
 	_, _ = strictTransport(rt).RoundTrip(jobCmd(t, "completion", `{}`, ctx))
 	if rt.n.Load() != 1 {
 		t.Fatalf("attempts after cancel = %d, want 1", rt.n.Load())
+	}
+}
+
+// A 404/fenced-409 on a retry settles the command only when its body reads in
+// full: a truncated or oversized settlement body is an unknown outcome, never
+// a synthetic success.
+func TestJobCommandRetrySettlementBodyMustReadInFull(t *testing.T) {
+	for name, body := range map[string]io.ReadCloser{
+		"truncated": io.NopCloser(io.MultiReader(strings.NewReader(`{"t"`), errReader{io.ErrUnexpectedEOF})),
+		"oversized": io.NopCloser(strings.NewReader(strings.Repeat("x", MaxJobCommandBody+1))),
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := 0
+			tr := strictTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				calls++
+				if calls == 1 {
+					return &http.Response{StatusCode: http.StatusGatewayTimeout, Body: http.NoBody, Request: r}, nil
+				}
+				return &http.Response{StatusCode: http.StatusNotFound, Body: body, Request: r}, nil
+			}))
+			settled := false
+			tr.OnSettled = func(*http.Request, int, int) { settled = true }
+			res := &JobCommandResult{}
+			ctx := WithJobCommandPolicy(context.Background(), JobCommandPolicy{Result: res})
+			resp, err := tr.RoundTrip(jobCmd(t, "completion", `{}`, ctx))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode == http.StatusNoContent || settled || res.Settled != 0 {
+				t.Fatalf("settled on an incomplete body: status %d, settled %v/%d", resp.StatusCode, settled, res.Settled)
+			}
+			if !res.Unknown {
+				t.Fatal("outcome not marked unknown")
+			}
+			var bre *BodyReadError
+			if _, rerr := io.ReadAll(resp.Body); !errors.As(rerr, &bre) {
+				t.Fatalf("read error = %v, want *BodyReadError", rerr)
+			}
+		})
+	}
+}
+
+// Commands that become unlogged unknown outcomes after OnLateUnknown (a late
+// body-read failure, or a command recorded later) are reported exactly once;
+// one already logged is not.
+func TestCommandTraceLateUnknownReportedOnce(t *testing.T) {
+	tr := &CommandTrace{}
+	pending := tr.record(TracedCommand{JobKey: "1"})
+	logged := tr.record(TracedCommand{JobKey: "1"})
+	tr.MarkLoggedID(logged)
+	var got []uint64
+	tr.OnLateUnknown(func(c TracedCommand) { got = append(got, c.ID()) })
+	tr.markReadFailed(pending, errors.New("boom"))
+	tr.markReadFailed(pending, errors.New("boom again"))
+	tr.markReadFailed(logged, errors.New("boom"))
+	late := tr.record(TracedCommand{JobKey: "1", Failed: true, Result: JobCommandResult{Unknown: true}})
+	tr.record(TracedCommand{JobKey: "1", Failed: true}) // definite failure: not unknown
+	if len(got) != 2 || got[0] != pending || got[1] != late {
+		t.Fatalf("late reports = %v, want [%d %d]", got, pending, late)
+	}
+	if c := tr.ClaimUnloggedUnknown("1", ""); len(c) != 0 {
+		t.Fatalf("reported commands claimed again: %v", c)
 	}
 }

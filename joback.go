@@ -3,7 +3,6 @@ package camunda
 import (
 	"bytes"
 	"context"
-	"io"
 	"net/http"
 	"net/url"
 
@@ -111,9 +110,10 @@ func (c *CamundaClient) postJobAck(ctx context.Context, op, jobKey, suffix strin
 		return &APIError{Status: resp.StatusCode, Body: string(b)}
 	}
 	if resp.ContentLength != 0 {
-		// A drain error (truncated body, deadline expiry) is an unknown outcome.
-		if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-			rerr := &retry.BodyReadError{Status: resp.StatusCode, Err: err}
+		// A drain error (truncated body, deadline expiry) or a body over the
+		// limit is an unknown outcome. The limit applies here too: a client
+		// built with WithHTTPClient bypasses the retry transport's limiter.
+		if rerr := retry.DrainBody(resp.Body, resp.StatusCode, maxErrorBody); rerr != nil {
 			retry.AttachResponseError(resp, rerr)
 			return rerr
 		}

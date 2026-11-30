@@ -48,6 +48,10 @@ var outcomeCases = []outcomeCase{
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = io.WriteString(w, strings.Repeat("x", maxErrorBody+1))
 	}},
+	{name: "unknown-size-limit-2xx", want: retry.OutcomeUnknown, serve: func(w http.ResponseWriter) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, strings.Repeat("x", maxErrorBody+1))
+	}},
 	{name: "rejected-400", want: retry.OutcomeRejected, status: 400, serve: writeStatus(http.StatusBadRequest)},
 	{name: "rejected-404", want: retry.OutcomeRejected, status: 404, serve: writeStatus(http.StatusNotFound)},
 	{name: "rejected-409", want: retry.OutcomeRejected, status: 409, serve: writeStatus(http.StatusConflict)},
@@ -207,5 +211,38 @@ func TestEarlyReturnWarnsDiscardedUnknownCommand(t *testing.T) {
 	out := buf.String()
 	if got := countLines(out, "outcome unknown"); got != 1 {
 		t.Fatalf("unknown-outcome warnings = %d, want 1\n%s", got, out)
+	}
+}
+
+// A handler that returns the error of a helper it called for another
+// activation of the same job key is not acknowledged by that command: its own
+// activation still gets its automatic failJob.
+func TestHelperErrorForOtherActivationDoesNotSkipAck(t *testing.T) {
+	var fails atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		if strings.HasSuffix(r.URL.Path, "/failure") {
+			fails.Add(1)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest) // definite rejection of B's completion
+	}))
+	t.Cleanup(srv.Close)
+	c, _ := newAckClient(t, srv.URL)
+	jc := c.resolveJobCommandRetry(nil)
+	other := &Job{key: "7", retries: 3, leaseToken: "tok-b"}
+	other.ledger = &retry.CommandTrace{}
+	a := &Job{key: "7", retries: 3, leaseToken: "tok-a"}
+	h := func(ctx context.Context, _ *Job) (map[string]any, error) {
+		return nil, c.CompleteActivatedJob(ctx, other, nil)
+	}
+	vars, herr := c.invokeHandler(context.Background(), h, a, &jc)
+	if _, ok := ownJobCommandErr(herr, a); ok {
+		t.Fatalf("another activation's helper error was taken as this activation's: %v", herr)
+	}
+	c.restAck(context.Background(), a, vars, herr, jc)
+	if fails.Load() != 1 {
+		t.Fatalf("failJob sent %d times, want 1", fails.Load())
 	}
 }

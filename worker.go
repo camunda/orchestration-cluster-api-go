@@ -481,7 +481,8 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 		if jce, ok := ownJobCommandErr(err, job); ok {
 			// The returned command is logged by the ack path; every other
 			// unknown command on this activation that nobody logged still
-			// gets its warning here.
+			// gets its warning here, or when it becomes unknown later.
+			c.warnLateUnknown(job, trace, jce.recordID)
 			for _, tc := range trace.ClaimUnloggedUnknown(job.key, job.leaseToken) {
 				if jce.recordID != 0 && tc.ID() == jce.recordID {
 					continue
@@ -506,7 +507,9 @@ func (c *CamundaClient) checkHandlerLedger(job *Job, trace *retry.CommandTrace, 
 	err error) (map[string]any, error) {
 	// Each unknown-outcome command on this job and activation that nobody
 	// logged (for example the generated CompleteJob, whose error the handler
-	// swallowed) gets its aggregated warning here, exactly once.
+	// swallowed) gets its aggregated warning here, exactly once; one that
+	// becomes unknown after this point gets it when it does.
+	c.warnLateUnknown(job, trace, 0)
 	for _, tc := range trace.ClaimUnloggedUnknown(job.key, job.leaseToken) {
 		c.logJobCommandFailure(jobCommandName(tc.Kind), job.key, jobCommandUnknown, tc.Result.Attempts,
 			errors.New("the handler discarded the command error"))
@@ -517,7 +520,7 @@ func (c *CamundaClient) checkHandlerLedger(job *Job, trace *retry.CommandTrace, 
 		if cause == nil {
 			cause = errHandlerAcknowledged
 		}
-		return nil, &jobCommandError{command: jobCommandName(tc.Kind), jobKey: job.key, err: cause,
+		return nil, &jobCommandError{command: jobCommandName(tc.Kind), jobKey: job.key, activation: job, err: cause,
 			attempts: tc.Result.Attempts, unknown: tc.Result.Unknown, logged: true, possiblyApplied: true}
 	}
 	// A command for this job and activation still in flight (e.g. sent from a
@@ -531,10 +534,24 @@ func (c *CamundaClient) checkHandlerLedger(job *Job, trace *retry.CommandTrace, 
 		if cause == nil {
 			cause = errHandlerAcknowledged
 		}
-		return nil, &jobCommandError{command: "jobCommand", jobKey: job.key, err: cause,
+		return nil, &jobCommandError{command: "jobCommand", jobKey: job.key, activation: job, err: cause,
 			logged: true, possiblyApplied: true}
 	}
 	return vars, err
+}
+
+// warnLateUnknown makes every command on job's activation that becomes an
+// unlogged unknown outcome after the handler returned (its response body fails
+// to read later, or a goroutine the handler left running sends it) get its
+// aggregated warning, exactly once. skipID is a record the ack path logs.
+func (c *CamundaClient) warnLateUnknown(job *Job, trace *retry.CommandTrace, skipID uint64) {
+	trace.OnLateUnknown(func(tc retry.TracedCommand) {
+		if (skipID != 0 && tc.ID() == skipID) || tc.JobKey != job.key {
+			return
+		}
+		c.logJobCommandFailure(jobCommandName(tc.Kind), job.key, jobCommandUnknown, tc.Result.Attempts,
+			errors.New("the command's outcome became unknown after the handler returned"))
+	})
 }
 
 // errHandlerAcknowledged stands in for a nil handler error when the handler
@@ -640,6 +657,9 @@ type jobCommandError struct {
 	// possiblyApplied is set when the handler's command may have been applied
 	// (it succeeded, or its outcome is unknown).
 	possiblyApplied bool
+	// activation is the activated job the command was sent for. A command
+	// on another activation of the same job key is a different command.
+	activation *Job
 }
 
 func (e *jobCommandError) Error() string { return e.err.Error() }
@@ -687,7 +707,7 @@ func (c *CamundaClient) runActivatedJobCommand(ctx context.Context, command stri
 	if t := retry.FromContext(ctx); !probe.Recorded() || t.MarkLoggedID(probe.ID()) {
 		c.logJobCommandFailure(command, job.key, outcome, policy.Result.Attempts, err)
 	}
-	return &jobCommandError{command: command, jobKey: job.key, err: err,
+	return &jobCommandError{command: command, jobKey: job.key, activation: job, err: err,
 		attempts: policy.Result.Attempts, unknown: policy.Result.Unknown, logged: true}
 }
 
@@ -720,7 +740,7 @@ func markTracedJobCommandErr(err error, job *Job, trace *retry.CommandTrace) err
 	if !ok {
 		return err
 	}
-	return &jobCommandError{command: jobCommandName(tc.Kind), jobKey: job.key, err: err,
+	return &jobCommandError{command: jobCommandName(tc.Kind), jobKey: job.key, activation: job, err: err,
 		attempts: tc.Result.Attempts, unknown: tc.Result.Unknown, recordID: tc.ID()}
 }
 
@@ -728,7 +748,7 @@ func markTracedJobCommandErr(err error, job *Job, trace *retry.CommandTrace) err
 // for job itself; such an error must not trigger another command on that job.
 func ownJobCommandErr(err error, job *Job) (*jobCommandError, bool) {
 	var jce *jobCommandError
-	if errors.As(err, &jce) && jce.jobKey == job.key {
+	if errors.As(err, &jce) && jce.jobKey == job.key && jce.activation == job {
 		return jce, true
 	}
 	return nil, false

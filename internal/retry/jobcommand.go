@@ -242,8 +242,17 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		}
 
 		if attempt > 0 && (resp.StatusCode == http.StatusNotFound || (fenced && resp.StatusCode == http.StatusConflict)) {
-			_, _ = io.Copy(io.Discard, resp.Body)
+			// Settlement is only proven by a complete response: a body that
+			// fails to read, or exceeds the limit, leaves the outcome unknown.
+			// Hand the response on with the read error replayed, so the shared
+			// classifier reports it instead of a synthetic success.
+			data, rerr := ReadBody(resp.Body, resp.StatusCode, MaxJobCommandBody)
 			_ = resp.Body.Close()
+			if rerr != nil {
+				result.Unknown = true
+				resp.Body = io.NopCloser(io.MultiReader(bytes.NewReader(data), errReader{rerr}))
+				return resp, nil
+			}
 			result.Settled = resp.StatusCode
 			if t.OnSettled != nil {
 				t.OnSettled(req, resp.StatusCode, attempt+1)
@@ -362,6 +371,35 @@ type CommandTrace struct {
 	commands []TracedCommand
 	nextID   uint64
 	inflight map[reservation]int
+	// late, once set (see OnLateUnknown), is told of every command that
+	// becomes an unlogged unknown outcome afterwards.
+	late func(TracedCommand)
+}
+
+// OnLateUnknown makes t call f, exactly once per command, for every failed
+// command with an unknown outcome that nobody logged yet and that becomes so
+// after this call (a response body that fails to read after the handler
+// returned, or a command from a goroutine the handler left running). The
+// command is marked logged before f is called. Set it before claiming the
+// existing unlogged commands (ClaimUnloggedUnknown), so no command falls
+// between the claim and the hook.
+func (t *CommandTrace) OnLateUnknown(f func(TracedCommand)) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	t.late = f
+	t.mu.Unlock()
+}
+
+// claimLateLocked marks c logged and returns the late hook when c is an
+// unlogged unknown outcome the hook must report. t.mu must be held.
+func (t *CommandTrace) claimLateLocked(c *TracedCommand) func(TracedCommand) {
+	if t.late == nil || !c.Failed || !c.Result.Unknown || c.Result.Settled != 0 || c.Logged {
+		return nil
+	}
+	c.Logged = true
+	return t.late
 }
 
 type traceKey struct{}
@@ -443,8 +481,9 @@ func (t *CommandTrace) markReadFailed(id uint64, err error) {
 	if t == nil || id == 0 {
 		return
 	}
+	var notify func(TracedCommand)
+	var late TracedCommand
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	for i := range t.commands {
 		if c := &t.commands[i]; c.id == id {
 			c.Failed = true
@@ -452,7 +491,14 @@ func (t *CommandTrace) markReadFailed(id uint64, err error) {
 			if c.err == nil {
 				c.err = err
 			}
+			if f := t.claimLateLocked(c); f != nil {
+				notify, late = f, *c
+			}
 		}
+	}
+	t.mu.Unlock()
+	if notify != nil {
+		notify(late)
 	}
 }
 
@@ -623,10 +669,14 @@ func (t *CommandTrace) RecordHelperFor(jobKey, token, kind string, result JobCom
 
 func (t *CommandTrace) record(c TracedCommand) uint64 {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	t.nextID++
 	c.id = t.nextID
+	notify := t.claimLateLocked(&c)
 	t.commands = append(t.commands, c)
+	t.mu.Unlock()
+	if notify != nil {
+		notify(c)
+	}
 	return c.id
 }
 

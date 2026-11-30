@@ -139,6 +139,21 @@ func ReadBody(r io.Reader, status int, limit int64) ([]byte, error) {
 	return data, nil
 }
 
+// DrainBody reads and discards at most limit bytes of r, with ReadBody's
+// failure rules: a read failure, or a body longer than limit, returns a
+// *BodyReadError for status, so a cut-off or oversized body is never taken
+// for a complete one.
+func DrainBody(r io.Reader, status int, limit int64) error {
+	n, err := io.Copy(io.Discard, io.LimitReader(r, limit+1))
+	if err != nil {
+		return &BodyReadError{Status: status, Err: err}
+	}
+	if n > limit {
+		return &BodyReadError{Status: status, Err: ErrBodyTooLarge}
+	}
+	return nil
+}
+
 // MaxJobCommandBody bounds how much of a job command's response body the SDK
 // reads. A longer body fails with ErrBodyTooLarge (an unknown outcome).
 const MaxJobCommandBody = 1 << 20
