@@ -670,6 +670,21 @@ Failures fall into two classes:
   request was sent. The command may have been applied. Any other `5xx`
   except `503` (e.g. `500`) also counts as unknown, but is not retried.
 
+One classifier decides every job command's outcome, whichever path sent it (the
+worker's acknowledgement, the `*ActivatedJob` helpers, the generated client or
+the gRPC stream): **applied** (`2xx`), **not-applied** (above), **unknown**
+(above), or a **definite rejection** (any other `4xx`, with its status). A
+response body that cannot be read in full, including one over the SDK's 1 MiB
+limit for job-command responses, is **unknown** whatever its status: it is
+returned as a `*ResponseBodyError` (wrapping `ErrResponseBodyTooLarge` for the
+size limit), never as a not-applied or rejected outcome. Each unknown outcome is
+warned exactly once per command.
+
+The worker tracks a handler's job commands per job key and activation (lease
+token). A command still in flight for the job's own activation holds back the
+worker's automatic acknowledgement; commands on other jobs, or on another
+activation of the same job, never do.
+
 | Command | Lease token present | No lease token |
 | --- | --- | --- |
 | `completeJob` | Retry not-applied and unknown | Retry not-applied and unknown |

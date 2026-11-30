@@ -10,6 +10,7 @@ import (
 	"fmt"
 
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/backpressure"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
 )
 
 // Sentinel errors. Use errors.Is to test for them.
@@ -60,6 +61,16 @@ var (
 	// would not be getting it, which is worth failing over rather than logging.
 	ErrLeaseNotHonored = errors.New("camunda: activation requested a job lease but the server returned no lease token")
 )
+
+// ResponseBodyError reports a response whose body could not be read in full
+// (connection reset, deadline, or the SDK's size limit). Its Status is the
+// response status. For a job command it means the outcome is unknown: the
+// command may have been applied, so the worker sends no follow-up command.
+type ResponseBodyError = retry.BodyReadError
+
+// ErrResponseBodyTooLarge is wrapped by a *ResponseBodyError whose body
+// exceeded the SDK's read limit.
+var ErrResponseBodyTooLarge = retry.ErrBodyTooLarge
 
 // APIError is returned when the server responds with a non-success HTTP status.
 // It carries the status code and the (often RFC 7807 problem-detail) response body.

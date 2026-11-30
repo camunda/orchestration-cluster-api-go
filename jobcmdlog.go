@@ -2,7 +2,6 @@ package camunda
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -35,51 +34,77 @@ const (
 	jobCommandUnknown
 )
 
-// classifyRESTJobCommandErr classifies the error of a REST job command.
-func classifyRESTJobCommandErr(err error) jobCommandOutcome {
+// classifyJobCommandErr is the one outcome classifier for a failed job
+// command, whatever path sent it (generated client, light ack path, helper,
+// worker ack, gRPC stream). It maps the error to the HTTP status it carries and
+// defers the decision to retry.Classify, so every path reads a given response
+// the same way.
+func classifyJobCommandErr(err error) retry.Classification {
+	var bre *retry.BodyReadError
+	if errors.As(err, &bre) {
+		return retry.Classify(bre.Status, err)
+	}
 	var apiErr *APIError
 	if errors.As(err, &apiErr) {
-		switch {
-		case apiErr.Status == 404:
-			return jobCommandNotFound
-		case apiErr.Status == 429 || apiErr.Status == 503:
-			// Not applied (retries exhausted).
-			return jobCommandFailed
-		case apiErr.Status >= 500:
-			return jobCommandUnknown
-		}
-		return jobCommandFailed
+		return retry.Classify(apiErr.Status, nil)
 	}
-	// A request body that could not be serialized was never sent.
-	var unsupType *json.UnsupportedTypeError
-	var unsupVal *json.UnsupportedValueError
-	var marshalErr *json.MarshalerError
-	if errors.As(err, &unsupType) || errors.As(err, &unsupVal) || errors.As(err, &marshalErr) {
-		return jobCommandFailed
+	if st, ok := status.FromError(err); ok && err != nil {
+		return retry.Classify(grpcStatus(st.Code()), nil)
 	}
-	// A connection that was never established (connect refused, DNS, failed
-	// TLS handshake) or a failed OAuth token fetch means
-	// the command was not sent; any other transport error (timeout, reset,
-	// truncated response) may have happened after it was applied.
-	if retry.IsPreSendError(err) {
-		return jobCommandFailed
-	}
-	return jobCommandUnknown
+	return retry.Classify(0, err)
 }
 
-// classifyGRPCJobCommandErr classifies the error of a gRPC job command.
-func classifyGRPCJobCommandErr(err error) jobCommandOutcome {
-	st, ok := status.FromError(err)
-	if !ok {
-		return jobCommandUnknown
-	}
-	switch st.Code() {
+// grpcStatus maps a gRPC job-command status code to the HTTP status the REST
+// API answers the same condition with, so retry.Classify decides both.
+// Unavailable, DeadlineExceeded, Unknown, Internal and Canceled may follow an
+// applied command over a stream, so they map to an unknown 5xx (not 503).
+func grpcStatus(code codes.Code) int {
+	switch code {
+	case codes.OK:
+		return http.StatusNoContent
 	case codes.NotFound:
-		return jobCommandNotFound
-	case codes.DeadlineExceeded, codes.Unavailable, codes.Unknown, codes.Internal, codes.Canceled:
+		return http.StatusNotFound
+	case codes.ResourceExhausted:
+		return http.StatusTooManyRequests
+	case codes.FailedPrecondition, codes.AlreadyExists, codes.Aborted:
+		return http.StatusConflict
+	case codes.PermissionDenied:
+		return http.StatusForbidden
+	case codes.Unauthenticated:
+		return http.StatusUnauthorized
+	case codes.DeadlineExceeded:
+		return http.StatusGatewayTimeout
+	case codes.Unavailable:
+		return http.StatusBadGateway
+	case codes.Unknown, codes.Internal, codes.Canceled, codes.DataLoss:
+		return http.StatusInternalServerError
+	}
+	return http.StatusBadRequest
+}
+
+// outcomeOf turns a classification into the log level class.
+func outcomeOf(cl retry.Classification) jobCommandOutcome {
+	switch {
+	case cl.Outcome == retry.OutcomeUnknown:
 		return jobCommandUnknown
+	case cl.Outcome == retry.OutcomeRejected && cl.Status == http.StatusNotFound:
+		return jobCommandNotFound
 	}
 	return jobCommandFailed
+}
+
+// classifyRESTJobCommandErr classifies the error of a REST job command.
+func classifyRESTJobCommandErr(err error) jobCommandOutcome {
+	return outcomeOf(classifyJobCommandErr(err))
+}
+
+// classifyGRPCJobCommandErr classifies the error of a gRPC job command; an
+// error without a gRPC status is unknown.
+func classifyGRPCJobCommandErr(err error) jobCommandOutcome {
+	if _, ok := status.FromError(err); !ok {
+		return jobCommandUnknown
+	}
+	return outcomeOf(classifyJobCommandErr(err))
 }
 
 // logJobCommandFailure logs a failed job command. command is the API name
@@ -175,8 +200,7 @@ func (c *CamundaClient) jobCommandPolicy(job *Job, jc JobCommandRetryConfig) ret
 // grpcNotApplied reports whether a gRPC job-command error means the command was
 // not applied (backpressure).
 func grpcNotApplied(err error) bool {
-	st, ok := status.FromError(err)
-	return ok && st.Code() == codes.ResourceExhausted
+	return classifyJobCommandErr(err).Outcome == retry.OutcomeNotApplied
 }
 
 // runGRPCJobCommand sends a gRPC job command under the job-command retry rule

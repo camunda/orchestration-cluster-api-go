@@ -86,29 +86,29 @@ func jobCommandKind(req *http.Request) string {
 // maxBodySniff bounds how much of a job-command body is read to find its token.
 const maxBodySniff = 8 << 20
 
-// hasLeaseToken reports whether the request body carries a non-empty
-// jobLeaseToken. The body is read from a fresh GetBody copy, so the request
-// itself is left untouched; a body that cannot be re-read counts as unfenced.
-func hasLeaseToken(req *http.Request) bool {
+// leaseToken returns the request body's non-empty jobLeaseToken, or "". The
+// body is read from a fresh GetBody copy, so the request itself is left
+// untouched; a body that cannot be re-read counts as unfenced.
+func leaseToken(req *http.Request) string {
 	if req.GetBody == nil {
-		return false
+		return ""
 	}
 	body, err := req.GetBody()
 	if err != nil || body == nil {
-		return false
+		return ""
 	}
 	defer func() { _ = body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(body, maxBodySniff))
 	if err != nil || !bytes.Contains(data, []byte(`"jobLeaseToken"`)) {
-		return false
+		return ""
 	}
 	var b struct {
 		JobLeaseToken *string `json:"jobLeaseToken"`
 	}
 	if json.Unmarshal(data, &b) != nil || b.JobLeaseToken == nil {
-		return false
+		return ""
 	}
-	return *b.JobLeaseToken != ""
+	return *b.JobLeaseToken
 }
 
 // settledResponse replaces a 404/409 received on a retry: the command was
@@ -132,7 +132,8 @@ func settledResponse(req *http.Request) *http.Response {
 func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.Response, err error) {
 	ctx := req.Context()
 	policy := policyFrom(ctx)
-	fenced := hasLeaseToken(req)
+	token := leaseToken(req)
+	fenced := token != ""
 	kind := jobCommandKind(req)
 	retryUnknown := fenced || kind == "completion"
 	stopAt, withinLease := policy.leaseDeadline()
@@ -140,7 +141,16 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	if result == nil {
 		result = &JobCommandResult{}
 	}
-	defer func() { traceJobCommand(req, result, resp, err) }()
+	// Reserve the command for its job and activation while it is in flight,
+	// so the worker does not send its own terminal command alongside it.
+	release := reserveJobCommand(req, token)
+	defer func() {
+		if resp != nil {
+			resp.Body = LimitJobCommandBody(resp.Body, resp.StatusCode)
+		}
+		traceJobCommand(req, token, result, resp, err)
+		release()
+	}()
 
 	// canRetryUnknown reports whether an unknown outcome may be retried now,
 	// after waiting delay.
@@ -202,7 +212,8 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		last := attempt == max-1
 		if err != nil {
 			lastErr, lastResp = err, nil
-			if !IsPreSendError(err) {
+			notApplied := Classify(0, err).Outcome == OutcomeNotApplied
+			if !notApplied {
 				result.Unknown = true
 			}
 			// Stop when the request itself is done; a transport-local
@@ -210,7 +221,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			if ctx.Err() != nil || errors.Is(err, context.Canceled) || last {
 				return nil, err
 			}
-			if !IsPreSendError(err) && !canRetryUnknown(t.peekBackoff(attempt)) {
+			if !notApplied && !canRetryUnknown(t.peekBackoff(attempt)) {
 				return nil, err
 			}
 			continue
@@ -226,10 +237,10 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			return settledResponse(req), nil
 		}
 
-		// Any 5xx other than a not-applied status (503) may have been applied
-		// (matches the worker's command-error classifier). Only 502/504 are
-		// retried below; a 500 is terminal but still possibly applied.
-		if resp.StatusCode >= 500 && !IsNotAppliedStatus(resp.StatusCode) {
+		// Classify is the single outcome rule (see outcome.go): any 5xx but
+		// 503 may have been applied. Only 502/504 are retried below; a 500 is
+		// terminal but still possibly applied.
+		if Classify(resp.StatusCode, nil).Outcome == OutcomeUnknown {
 			result.Unknown = true
 		}
 		var retryable bool
@@ -244,8 +255,16 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		}
 		// Buffer the body so the retained response is still readable if the
 		// loop ends without another send (cutoff reached, body not re-readable).
-		data, _ := io.ReadAll(io.LimitReader(resp.Body, maxBodySniff))
+		// A body that cannot be read in full (or exceeds the limit) leaves the
+		// response's meaning unknown: keep the read error on the replayed body,
+		// so the caller's read reports it, and stop retrying.
+		data, rerr := ReadBody(resp.Body, resp.StatusCode, maxBodySniff)
 		_ = resp.Body.Close()
+		if rerr != nil {
+			result.Unknown = true
+			resp.Body = io.NopCloser(io.MultiReader(bytes.NewReader(data), errReader{rerr}))
+			return resp, nil
+		}
 		resp.Body = io.NopCloser(bytes.NewReader(data))
 		lastResp, lastErr = resp, nil
 	}
@@ -273,16 +292,20 @@ func (t *Transport) peekBackoff(attempt int) time.Duration {
 type TracedCommand struct {
 	// JobKey is the job the command targeted (from the request path).
 	JobKey string
+	// LeaseToken is the activation's lease token the command carried, if any.
+	LeaseToken string
 	// Kind is the command's path segment ("completion", "failure" or "error").
 	Kind string
 	// Result is what happened across the command's attempts.
 	Result JobCommandResult
 	// Failed is set when the command ended in an error or a non-2xx response.
 	Failed bool
-	// Logged is set when the caller already logged the command's failure
-	// (see MarkLogged), so the worker does not log it again.
+	// Logged is set when the command's failure was logged (see MarkLogged and
+	// ClaimUnloggedUnknown), so nobody logs it again.
 	Logged bool
 
+	// id identifies the command within its trace.
+	id uint64
 	// err is the transport error the command ended in, if any.
 	err error
 	// resp is the response the command ended in, if any.
@@ -296,12 +319,32 @@ func (c *TracedCommand) produced(err error) bool {
 	return (c.err != nil && errors.Is(err, c.err)) || (c.mapped != nil && errors.Is(err, c.mapped))
 }
 
+// of reports whether the command targeted jobKey under the activation holding
+// token. A command or activation without a token matches any activation of the
+// key; two different tokens are different activations.
+func (c *TracedCommand) of(jobKey, token string) bool {
+	return c.JobKey == jobKey && (c.LeaseToken == "" || token == "" || c.LeaseToken == token)
+}
+
+// possiblyApplied reports whether the command may have been applied.
+func (c *TracedCommand) possiblyApplied() bool {
+	return !c.Failed || c.Result.Unknown || c.Result.Settled != 0 || (c.resp != nil && c.resp.StatusCode < 300)
+}
+
+// reservation scopes an in-flight command to one job key and activation.
+type reservation struct{ jobKey, token string }
+
 // CommandTrace records every job command sent with a context, so a worker can
 // recognise an error a handler got from a command on its own job even when the
-// command was sent through a call that does not mark its errors.
+// command was sent through a call that does not mark its errors. It also holds
+// the in-flight reservations of those commands, scoped per job key and
+// activation (lease token), so a command on one job never holds back another
+// job's acknowledgement.
 type CommandTrace struct {
 	mu       sync.Mutex
 	commands []TracedCommand
+	nextID   uint64
+	inflight map[reservation]int
 }
 
 type traceKey struct{}
@@ -311,17 +354,64 @@ func WithCommandTrace(ctx context.Context, t *CommandTrace) context.Context {
 	return context.WithValue(ctx, traceKey{}, t)
 }
 
+// Reserve marks a command for jobKey under the activation holding token as in
+// flight until the returned release is called. Release is idempotent.
+func (t *CommandTrace) Reserve(jobKey, token string) (release func()) {
+	if t == nil {
+		return func() {}
+	}
+	r := reservation{jobKey, token}
+	t.mu.Lock()
+	if t.inflight == nil {
+		t.inflight = map[reservation]int{}
+	}
+	t.inflight[r]++
+	t.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			t.mu.Lock()
+			if t.inflight[r]--; t.inflight[r] <= 0 {
+				delete(t.inflight, r)
+			}
+			t.mu.Unlock()
+		})
+	}
+}
+
+// InFlight reports whether a command for jobKey under the activation holding
+// token is still in flight. Reservations of other job keys, or of other
+// activations of the same key, do not count.
+func (t *CommandTrace) InFlight(jobKey, token string) bool {
+	if t == nil {
+		return false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for r, n := range t.inflight {
+		if n > 0 && r.jobKey == jobKey && (r.token == "" || token == "" || r.token == token) {
+			return true
+		}
+	}
+	return false
+}
+
 // FailedWith returns the most recent failed command for jobKey whose error err
 // is or wraps. A handler error unrelated to the command (the handler caught the
 // command's error and returned another one) matches nothing.
 func (t *CommandTrace) FailedWith(jobKey string, err error) (TracedCommand, bool) {
+	return t.FailedWithFor(jobKey, "", err)
+}
+
+// FailedWithFor is FailedWith scoped to the activation holding token.
+func (t *CommandTrace) FailedWithFor(jobKey, token string, err error) (TracedCommand, bool) {
 	if t == nil || err == nil {
 		return TracedCommand{}, false
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for i := len(t.commands) - 1; i >= 0; i-- {
-		if c := &t.commands[i]; c.JobKey == jobKey && c.Failed && c.produced(err) {
+		if c := &t.commands[i]; c.of(jobKey, token) && c.Failed && c.produced(err) {
 			return *c, true
 		}
 	}
@@ -333,25 +423,67 @@ func (t *CommandTrace) FailedWith(jobKey string, err error) (TracedCommand, bool
 // 2xx the SDK could not read, or any attempt had an unknown outcome. After such
 // a command the job must get no second terminal command.
 func (t *CommandTrace) PossiblyApplied(jobKey string) (TracedCommand, bool) {
+	return t.PossiblyAppliedFor(jobKey, "")
+}
+
+// PossiblyAppliedFor is PossiblyApplied scoped to the activation holding token.
+func (t *CommandTrace) PossiblyAppliedFor(jobKey, token string) (TracedCommand, bool) {
 	if t == nil {
 		return TracedCommand{}, false
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for i := len(t.commands) - 1; i >= 0; i-- {
-		c := &t.commands[i]
-		if c.JobKey != jobKey {
-			continue
-		}
-		if !c.Failed || c.Result.Unknown || c.Result.Settled != 0 || (c.resp != nil && c.resp.StatusCode < 300) {
+		if c := &t.commands[i]; c.of(jobKey, token) && c.possiblyApplied() {
 			return *c, true
 		}
 	}
 	return TracedCommand{}, false
 }
 
+// ClaimUnloggedUnknown marks every failed command for jobKey under the
+// activation holding token whose outcome is unknown and that nobody logged yet
+// as logged, and returns them. Each such command is returned by exactly one
+// claim (or was marked by MarkLoggedID), so it gets exactly one warning.
+func (t *CommandTrace) ClaimUnloggedUnknown(jobKey, token string) []TracedCommand {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var out []TracedCommand
+	for i := range t.commands {
+		c := &t.commands[i]
+		if c.of(jobKey, token) && c.Failed && c.Result.Unknown && c.Result.Settled == 0 && !c.Logged {
+			c.Logged = true
+			out = append(out, *c)
+		}
+	}
+	return out
+}
+
+// MarkLoggedID records that the command with id (see WithRecordProbe) had its
+// outcome logged by the caller. It reports whether the caller is the first to
+// claim it; only the first may log it.
+func (t *CommandTrace) MarkLoggedID(id uint64) bool {
+	if t == nil || id == 0 {
+		return true
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := range t.commands {
+		if c := &t.commands[i]; c.id == id {
+			first := !c.Logged
+			c.Logged = true
+			return first
+		}
+	}
+	return true
+}
+
 // MarkLogged records that the most recent failed command for jobKey sent with
-// ctx had its failure logged by the caller.
+// ctx had its failure logged by the caller. Prefer MarkLoggedID, which cannot
+// pick a concurrent command's record.
 func MarkLogged(ctx context.Context, jobKey string) {
 	t, _ := ctx.Value(traceKey{}).(*CommandTrace)
 	if t == nil {
@@ -368,7 +500,9 @@ func MarkLogged(ctx context.Context, jobKey string) {
 }
 
 // AttachResponseError records mapped as the error built from resp, so a traced
-// command that ended in resp is recognised by that error.
+// command that ended in resp is recognised by that error. An error that
+// Classify reads as unknown (a body that failed to read or hit the size limit)
+// marks the command's outcome unknown.
 func AttachResponseError(resp *http.Response, mapped error) {
 	if resp == nil || resp.Request == nil || mapped == nil {
 		return
@@ -377,12 +511,16 @@ func AttachResponseError(resp *http.Response, mapped error) {
 	if t == nil {
 		return
 	}
+	unknown := Classify(resp.StatusCode, mapped).Outcome == OutcomeUnknown
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for i := range t.commands {
 		if t.commands[i].resp == resp {
 			t.commands[i].mapped = mapped
 			t.commands[i].Failed = true
+			if unknown {
+				t.commands[i].Result.Unknown = true
+			}
 		}
 	}
 }
@@ -407,47 +545,77 @@ func (t *CommandTrace) Len() int {
 // transport chain did not record (for example a client built with a custom
 // HTTP client), so the helper's attempt is still in the ledger. err is the
 // error the helper returned (nil on success); unknown marks an outcome that
-// may have been applied.
+// may have been applied. The helper logs its own failure, so the record is
+// marked logged.
 func (t *CommandTrace) RecordHelper(jobKey, kind string, result JobCommandResult, unknown bool, err error) {
+	t.RecordHelperFor(jobKey, "", kind, result, unknown, err)
+}
+
+// RecordHelperFor is RecordHelper for the activation holding token.
+func (t *CommandTrace) RecordHelperFor(jobKey, token, kind string, result JobCommandResult, unknown bool, err error) {
 	if t == nil {
 		return
 	}
 	result.Unknown = result.Unknown || unknown
-	t.record(TracedCommand{JobKey: jobKey, Kind: kind, Result: result, Failed: err != nil, Logged: err != nil, err: err})
+	t.record(TracedCommand{JobKey: jobKey, LeaseToken: token, Kind: kind, Result: result,
+		Failed: err != nil, Logged: err != nil, err: err})
 }
 
-func (t *CommandTrace) record(c TracedCommand) {
+func (t *CommandTrace) record(c TracedCommand) uint64 {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.nextID++
+	c.id = t.nextID
 	t.commands = append(t.commands, c)
+	return c.id
 }
 
 type recordProbeKey struct{}
 
+// RecordProbe tells one helper invocation whether, and as which command, the
+// transport chain recorded its job command, independently of concurrent ones.
+type RecordProbe struct{ id atomic.Uint64 }
+
+// Recorded reports whether the command was recorded.
+func (p *RecordProbe) Recorded() bool { return p.id.Load() != 0 }
+
+// ID returns the recorded command's id (0 when not recorded).
+func (p *RecordProbe) ID() uint64 { return p.id.Load() }
+
 // WithRecordProbe returns a context whose job command, when the transport
-// chain traces it, sets the returned flag. It tells one helper invocation
-// whether its own command was recorded, independently of concurrent ones.
-func WithRecordProbe(ctx context.Context) (context.Context, *atomic.Bool) {
-	f := new(atomic.Bool)
-	return context.WithValue(ctx, recordProbeKey{}, f), f
+// chain traces it, is reported by the returned probe.
+func WithRecordProbe(ctx context.Context) (context.Context, *RecordProbe) {
+	p := new(RecordProbe)
+	return context.WithValue(ctx, recordProbeKey{}, p), p
+}
+
+// jobKeyOf returns the job key in a job command's path.
+func jobKeyOf(req *http.Request) string {
+	return path.Base(path.Dir(strings.TrimSuffix(req.URL.Path, "/")))
+}
+
+// reserveJobCommand reserves the command sent with req in the context's trace.
+func reserveJobCommand(req *http.Request, token string) func() {
+	t, _ := req.Context().Value(traceKey{}).(*CommandTrace)
+	return t.Reserve(jobKeyOf(req), token)
 }
 
 // traceJobCommand records the command sent with req in the context's trace.
-func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Response, err error) {
+func traceJobCommand(req *http.Request, token string, result *JobCommandResult, resp *http.Response, err error) {
 	t, _ := req.Context().Value(traceKey{}).(*CommandTrace)
 	if t == nil {
 		return
 	}
-	if f, _ := req.Context().Value(recordProbeKey{}).(*atomic.Bool); f != nil {
-		f.Store(true)
-	}
-	p := strings.TrimSuffix(req.URL.Path, "/")
-	t.record(TracedCommand{
-		JobKey: path.Base(path.Dir(p)),
-		Kind:   path.Base(p),
-		Result: *result,
-		Failed: err != nil || resp == nil || resp.StatusCode >= 300,
-		err:    err,
-		resp:   resp,
+	id := t.record(TracedCommand{
+		JobKey:     jobKeyOf(req),
+		LeaseToken: token,
+		Kind:       jobCommandKind(req),
+		Result:     *result,
+		Failed:     err != nil || resp == nil || resp.StatusCode >= 300,
+		err:        err,
+		resp:       resp,
 	})
+	if p, _ := req.Context().Value(recordProbeKey{}).(*RecordProbe); p != nil {
+		p.id.CompareAndSwap(0, id)
+	}
 }

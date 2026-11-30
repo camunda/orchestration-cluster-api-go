@@ -46,6 +46,9 @@ type jobErrorBody struct {
 	JobLeaseToken string         `json:"jobLeaseToken,omitempty"`
 }
 
+// maxErrorBody bounds how much of a job command's error body is read.
+const maxErrorBody = retry.MaxJobCommandBody
+
 // emptyObject is the body of a completion with no variables, result, or lease.
 var emptyObject = []byte("{}")
 
@@ -97,14 +100,22 @@ func (c *CamundaClient) postJobAck(ctx context.Context, op, jobKey, suffix strin
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
-		b, _ := io.ReadAll(resp.Body)
+		// A problem body that fails to read, or exceeds the limit, leaves the
+		// outcome unknown (see retry.Classify); it is never a definite
+		// rejection or a not-applied status.
+		b, rerr := retry.ReadBody(resp.Body, resp.StatusCode, maxErrorBody)
+		if rerr != nil {
+			retry.AttachResponseError(resp, rerr)
+			return rerr
+		}
 		return &APIError{Status: resp.StatusCode, Body: string(b)}
 	}
 	if resp.ContentLength != 0 {
-		// Propagate drain errors (truncated body, deadline expiry) exactly as
-		// the generated path's io.ReadAll would.
+		// A drain error (truncated body, deadline expiry) is an unknown outcome.
 		if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-			return err
+			rerr := &retry.BodyReadError{Status: resp.StatusCode, Err: err}
+			retry.AttachResponseError(resp, rerr)
+			return rerr
 		}
 	}
 	return nil

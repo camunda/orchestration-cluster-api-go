@@ -154,10 +154,20 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 	if resp != nil {
 		status = resp.StatusCode
 	}
+	var apiErr *camundaapi.GenericOpenAPIError
+	if status > 0 && !errors.As(err, &apiErr) {
+		// The generated client failed reading the body (truncated, reset,
+		// deadline): whatever the status, the outcome is unknown.
+		var bre *retry.BodyReadError
+		if !errors.As(err, &bre) {
+			err = &retry.BodyReadError{Status: status, Err: err}
+		}
+		retry.AttachResponseError(resp, err)
+		return err
+	}
 	if status >= 400 {
 		body := ""
-		var apiErr *camundaapi.GenericOpenAPIError
-		if errors.As(err, &apiErr) {
+		if apiErr != nil {
 			body = string(apiErr.Body())
 		}
 		mapped := &APIError{Status: status, Body: body}

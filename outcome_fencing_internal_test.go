@@ -1,0 +1,183 @@
+package camunda
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
+)
+
+// outcomeCase is one outcome class of a job command and the server behaviour
+// that produces it.
+type outcomeCase struct {
+	name   string
+	want   retry.Outcome
+	status int // for a definite rejection
+	serve  func(w http.ResponseWriter)
+}
+
+func writeStatus(code int) func(http.ResponseWriter) {
+	return func(w http.ResponseWriter) { w.WriteHeader(code) }
+}
+
+var outcomeCases = []outcomeCase{
+	{name: "applied", want: retry.OutcomeApplied, serve: writeStatus(http.StatusNoContent)},
+	{name: "not-applied-503", want: retry.OutcomeNotApplied, serve: writeStatus(http.StatusServiceUnavailable)},
+	{name: "not-applied-429", want: retry.OutcomeNotApplied, serve: writeStatus(http.StatusTooManyRequests)},
+	{name: "unknown-504", want: retry.OutcomeUnknown, serve: writeStatus(http.StatusGatewayTimeout)},
+	{name: "unknown-500", want: retry.OutcomeUnknown, serve: writeStatus(http.StatusInternalServerError)},
+	{name: "unknown-truncated-2xx", want: retry.OutcomeUnknown, serve: func(w http.ResponseWriter) {
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, `{"a"`)
+	}},
+	{name: "unknown-truncated-400", want: retry.OutcomeUnknown, serve: func(w http.ResponseWriter) {
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"title"`)
+	}},
+	{name: "unknown-size-limit-400", want: retry.OutcomeUnknown, serve: func(w http.ResponseWriter) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, strings.Repeat("x", maxErrorBody+1))
+	}},
+	{name: "rejected-400", want: retry.OutcomeRejected, status: 400, serve: writeStatus(http.StatusBadRequest)},
+	{name: "rejected-404", want: retry.OutcomeRejected, status: 404, serve: writeStatus(http.StatusNotFound)},
+	{name: "rejected-409", want: retry.OutcomeRejected, status: 409, serve: writeStatus(http.StatusConflict)},
+}
+
+// Every outcome class, times two overlapping activations of the same job key
+// (different lease tokens, both handlers in flight at once), through the light
+// ack path and the generated client: the single classifier reads each the
+// same way, neither activation's ledger sees the other's command, the worker
+// sends no automatic command after the handler's own one, and each unknown
+// outcome is warned exactly once per command. Run with -race.
+func TestJobCommandOutcomeClassesOverlappingActivations(t *testing.T) {
+	const activations = 2
+	for _, tc := range outcomeCases {
+		for _, generated := range []bool{false, true} {
+			name := tc.name + "/light"
+			if generated {
+				name = tc.name + "/generated"
+			}
+			t.Run(name, func(t *testing.T) {
+				var completions, others atomic.Int32
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					_, _ = io.Copy(io.Discard, r.Body)
+					if strings.HasSuffix(r.URL.Path, "/completion") {
+						completions.Add(1)
+						tc.serve(w)
+						return
+					}
+					others.Add(1)
+					w.WriteHeader(http.StatusNoContent)
+				}))
+				t.Cleanup(srv.Close)
+				c, buf := newAckClient(t, srv.URL)
+				c.raw.GetConfig().Debug = generated
+				jc := c.resolveJobCommandRetry(nil)
+
+				var sent sync.WaitGroup
+				sent.Add(activations)
+				errs := make([]error, activations)
+				var done sync.WaitGroup
+				for i := range activations {
+					done.Add(1)
+					go func() {
+						defer done.Done()
+						job := &Job{key: "7", retries: 3, leaseToken: fmt.Sprintf("tok-%d", i)}
+						h := func(ctx context.Context, job *Job) (map[string]any, error) {
+							err := c.CompleteActivatedJob(ctx, job, nil)
+							errs[i] = err
+							sent.Done()
+							sent.Wait() // both activations are inside their handler
+							return nil, err
+						}
+						vars, herr := c.invokeHandler(context.Background(), h, job, &jc)
+						c.restAck(context.Background(), job, vars, herr, jc)
+					}()
+				}
+				done.Wait()
+
+				for i, err := range errs {
+					if tc.want == retry.OutcomeApplied {
+						if err != nil {
+							t.Fatalf("activation %d: err = %v, want nil", i, err)
+						}
+						continue
+					}
+					cl := classifyJobCommandErr(err)
+					if cl.Outcome != tc.want || (tc.want == retry.OutcomeRejected && cl.Status != tc.status) {
+						t.Fatalf("activation %d: classified %v (status %d), want %v (%d); err = %v",
+							i, cl.Outcome, cl.Status, tc.want, tc.status, err)
+					}
+				}
+				if n := others.Load(); n != 0 {
+					t.Fatalf("automatic failJob/throwError sent %d times after the handler's own command", n)
+				}
+				if completions.Load() < activations {
+					t.Fatalf("completions = %d, want at least one per activation", completions.Load())
+				}
+				out := buf.String()
+				wantWarn := 0
+				if tc.want == retry.OutcomeUnknown {
+					wantWarn = activations
+				}
+				if got := countLines(out, "outcome unknown"); got != wantWarn {
+					t.Fatalf("unknown-outcome warnings = %d, want %d\n%s", got, wantWarn, out)
+				}
+			})
+		}
+	}
+}
+
+// A command the handler sent for another job (or another activation of its
+// own job) that is still in flight does not hold back this activation's
+// acknowledgement; its own in-flight command does.
+func TestReservationsAreScopedPerJobAndActivation(t *testing.T) {
+	c, _ := newAckClient(t, "http://127.0.0.1:1")
+	job := &Job{key: "7", leaseToken: "a"}
+	trace := &retry.CommandTrace{}
+
+	other := trace.Reserve("8", "x")
+	otherActivation := trace.Reserve("7", "b")
+	vars, err := c.checkHandlerLedger(job, trace, map[string]any{"k": 1}, nil)
+	if err != nil || vars["k"] != 1 {
+		t.Fatalf("blocked by another job's reservation: vars = %v, err = %v", vars, err)
+	}
+	other()
+	otherActivation()
+
+	own := trace.Reserve("7", "a")
+	defer own()
+	if _, err := c.checkHandlerLedger(job, trace, nil, nil); err == nil {
+		t.Fatal("ack not held back by the activation's own in-flight command")
+	} else if jce, ok := ownJobCommandErr(err, job); !ok || !jce.possiblyApplied {
+		t.Fatalf("err = %v, want a possibly-applied own command error", err)
+	}
+}
+
+// The gRPC classifier agrees with the REST one for the same condition.
+func TestGRPCAndRESTClassifyAlike(t *testing.T) {
+	for status, rest := range map[int]error{
+		404: &APIError{Status: 404}, 429: &APIError{Status: 429}, 504: &APIError{Status: 504},
+		409: &APIError{Status: 409}, 400: &APIError{Status: 400},
+	} {
+		if got := classifyJobCommandErr(rest); got != retry.Classify(status, nil) {
+			t.Fatalf("status %d: %v", status, got)
+		}
+	}
+	if got := classifyJobCommandErr(&ResponseBodyError{Status: 400, Err: ErrResponseBodyTooLarge}); got.Outcome != retry.OutcomeUnknown {
+		t.Fatalf("size limit classified %v, want UNKNOWN", got.Outcome)
+	}
+	if !errors.Is(&ResponseBodyError{Status: 400, Err: ErrResponseBodyTooLarge}, ErrResponseBodyTooLarge) {
+		t.Fatal("ResponseBodyError does not unwrap")
+	}
+}

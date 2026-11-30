@@ -494,20 +494,34 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 // *jobCommandError makes the ack path skip it and log the skip at debug level.
 func (c *CamundaClient) checkHandlerLedger(job *Job, trace *retry.CommandTrace, vars map[string]any,
 	err error) (map[string]any, error) {
-	if tc, ok := trace.PossiblyApplied(job.key); ok {
-		// A failed command with an unknown outcome that no helper logged (for
-		// example the generated CompleteJob, whose error the handler swallowed)
-		// gets its aggregated warning here, once.
-		if tc.Failed && tc.Result.Unknown && tc.Result.Settled == 0 && !tc.Logged {
-			c.logJobCommandFailure(jobCommandName(tc.Kind), job.key, jobCommandUnknown, tc.Result.Attempts,
-				errors.New("the handler discarded the command error"))
-		}
+	// Each unknown-outcome command on this job and activation that nobody
+	// logged (for example the generated CompleteJob, whose error the handler
+	// swallowed) gets its aggregated warning here, exactly once.
+	for _, tc := range trace.ClaimUnloggedUnknown(job.key, job.leaseToken) {
+		c.logJobCommandFailure(jobCommandName(tc.Kind), job.key, jobCommandUnknown, tc.Result.Attempts,
+			errors.New("the handler discarded the command error"))
+	}
+	if tc, ok := trace.PossiblyAppliedFor(job.key, job.leaseToken); ok {
 		cause := err
 		if cause == nil {
 			cause = errHandlerAcknowledged
 		}
 		return nil, &jobCommandError{command: jobCommandName(tc.Kind), jobKey: job.key, err: cause,
 			attempts: tc.Result.Attempts, unknown: tc.Result.Unknown, logged: true, possiblyApplied: true}
+	}
+	// A command for this job and activation still in flight (e.g. sent from a
+	// goroutine the handler left running) may yet be applied: send nothing.
+	// Commands on other jobs, or on other activations of this job, do not
+	// hold this acknowledgement back.
+	if trace.InFlight(job.key, job.leaseToken) {
+		c.logger.Warn("the handler returned while its job command was still in flight; not acknowledging the job",
+			"job", job.key)
+		cause := err
+		if cause == nil {
+			cause = errHandlerAcknowledged
+		}
+		return nil, &jobCommandError{command: "jobCommand", jobKey: job.key, err: cause,
+			logged: true, possiblyApplied: true}
 	}
 	return vars, err
 }
@@ -633,23 +647,33 @@ func (c *CamundaClient) runActivatedJobCommand(ctx context.Context, command stri
 	if ledger != nil && retry.FromContext(ctx) != ledger {
 		ctx = retry.WithCommandTrace(ctx, ledger)
 	}
-	ctx, recorded := retry.WithRecordProbe(ctx)
+	ctx, probe := retry.WithRecordProbe(ctx)
+	// Reserve the job's activation for the whole call, including the body
+	// read the transport chain does not see.
+	// It is released only after the outcome is logged, so the worker never
+	// claims the same record for a second warning.
+	release := ledger.Reserve(job.key, job.leaseToken)
+	defer release()
 	err := send(retry.WithJobCommandPolicy(ctx, policy))
 	outcome := jobCommandFailed
 	if err != nil {
 		outcome = aggregateOutcome(classifyRESTJobCommandErr(err), policy.Result.Unknown)
 	}
-	if !recorded.Load() {
+	if !probe.Recorded() {
 		// The transport chain did not record it (a client built with
 		// WithHTTPClient bypasses the SDK chain): record the attempt here.
-		ledger.RecordHelper(job.key, jobCommandSegment(command), *policy.Result,
+		ledger.RecordHelperFor(job.key, job.leaseToken, jobCommandSegment(command), *policy.Result,
 			err != nil && outcome == jobCommandUnknown, err)
 	}
 	if err == nil {
 		return nil
 	}
-	c.logJobCommandFailure(command, job.key, outcome, policy.Result.Attempts, err)
-	retry.MarkLogged(ctx, job.key)
+	// Log this command's outcome once: claim its own record (by id, so a
+	// concurrent command's record is never taken), unless the worker already
+	// claimed it.
+	if t := retry.FromContext(ctx); !probe.Recorded() || t.MarkLoggedID(probe.ID()) {
+		c.logJobCommandFailure(command, job.key, outcome, policy.Result.Attempts, err)
+	}
 	return &jobCommandError{command: command, jobKey: job.key, err: err,
 		attempts: policy.Result.Attempts, unknown: policy.Result.Unknown, logged: true}
 }
@@ -679,7 +703,7 @@ func markTracedJobCommandErr(err error, job *Job, trace *retry.CommandTrace) err
 	if _, ok := ownJobCommandErr(err, job); ok {
 		return err
 	}
-	tc, ok := trace.FailedWith(job.key, err)
+	tc, ok := trace.FailedWithFor(job.key, job.leaseToken, err)
 	if !ok {
 		return err
 	}
