@@ -666,7 +666,19 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 	}
 	tc, ok := trace.FailedWith(job.key, err)
 	if !ok {
-		marked := c.markUntracedJobCommandErr(err, job)
+		// A command error of another activation of the same job key (a
+		// helper's result saved from an earlier activation) is never this
+		// activation's own: attribute only what lies outside such errors, so
+		// its nested *APIError cannot be re-attributed to this activation,
+		// while an error of this activation's own command joined with it is.
+		pruned, changed := withoutForeignActivations(err, job)
+		if pruned == nil {
+			return err
+		}
+		marked := c.markUntracedJobCommandErr(pruned, job)
+		if jce, own := marked.(*jobCommandError); own && changed {
+			jce.err = err
+		}
 		// An error the trace could not attribute exactly (a raw
 		// generated-client error carries no response to attach) still belongs
 		// to the traced command of its kind: share that command's log claim
@@ -788,6 +800,41 @@ func hostPort(u *url.URL) string {
 		}
 	}
 	return net.JoinHostPort(u.Hostname(), port)
+}
+
+// withoutForeignActivations returns err without the subtrees that are command
+// errors of another activation of job's key (nil when nothing is left), and
+// whether it removed any.
+func withoutForeignActivations(err error, job *Job) (error, bool) {
+	if err == nil {
+		return nil, false
+	}
+	if jce, ok := err.(*jobCommandError); ok && jce.jobKey == job.key && !jce.sameActivation(job) {
+		return nil, true
+	}
+	switch e := err.(type) {
+	case interface{ Unwrap() []error }:
+		var kept []error
+		changed := false
+		for _, inner := range e.Unwrap() {
+			p, c := withoutForeignActivations(inner, job)
+			changed = changed || c
+			if p != nil {
+				kept = append(kept, p)
+			}
+		}
+		if !changed {
+			return err, false
+		}
+		return errors.Join(kept...), true
+	case interface{ Unwrap() error }:
+		if p, c := withoutForeignActivations(e.Unwrap(), job); c {
+			// The wrapper's own attribution (an SDK request, an *APIError)
+			// does not survive pruning; only what is left of its chain does.
+			return p, true
+		}
+	}
+	return err, false
 }
 
 // ownJobCommandErr reports whether err came from a job command the handler sent
