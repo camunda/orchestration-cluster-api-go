@@ -37,6 +37,11 @@ const (
 
 // classifyRESTJobCommandErr classifies the error of a REST job command.
 func classifyRESTJobCommandErr(err error) jobCommandOutcome {
+	// An unreadable response body: what the server answered is unknown.
+	var rbe *ResponseBodyError
+	if errors.As(err, &rbe) {
+		return jobCommandUnknown
+	}
 	var apiErr *APIError
 	if errors.As(err, &apiErr) {
 		switch {
@@ -200,6 +205,7 @@ func (c *CamundaClient) jobCommandPolicy(job *Job, jc JobCommandRetryConfig) ret
 		Deadline:            job.deadline,
 		Margin:              jc.LeaseMargin,
 		Now:                 c.clock.Now,
+		Superseded:          func() bool { return c.jobSuperseded(job) },
 		Result:              &retry.JobCommandResult{},
 		Fenced:              job.leaseToken != "",
 	}
@@ -243,7 +249,7 @@ func (c *CamundaClient) runGRPCJobCommand(ctx context.Context, job *Job, command
 			}
 			// Recheck right before sending: backoff may wake late, and a
 			// not-applied attempt after an unknown one must not bypass the cutoff.
-			if sawUnknown && !retryUnknown && (!withinLease || !c.clock.Now().Before(stopAt)) {
+			if sawUnknown && !retryUnknown && (!withinLease || !c.clock.Now().Before(stopAt) || c.jobSuperseded(job)) {
 				break
 			}
 		}
@@ -277,7 +283,7 @@ func (c *CamundaClient) runGRPCJobCommand(ctx context.Context, job *Job, command
 		if retryUnknown {
 			continue
 		}
-		if withinLease && c.clock.Now().Add(c.jobCommandMaxBackoff(attempt-1)).Before(stopAt) {
+		if withinLease && !c.jobSuperseded(job) && c.clock.Now().Add(c.jobCommandMaxBackoff(attempt-1)).Before(stopAt) {
 			continue
 		}
 		break

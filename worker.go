@@ -235,9 +235,11 @@ func (w *JobWorker) runFalcon(ctx context.Context, caps *falcon.Caps) error {
 			continue
 		}
 		job := newRESTJob(ajr, w.client.clock)
+		untrack := w.client.trackActivation(job)
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer untrack()
 			w.handleFalcon(ctx, sw, job)
 		}()
 	}
@@ -299,11 +301,13 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 
 		for i := range jobs {
 			job := newRESTJob(jobs[i], w.client.clock)
+			untrack := w.client.trackActivation(job)
 			inFlight.Add(1)
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
 				defer inFlight.Add(-1)
+				defer untrack()
 				w.handle(ctx, job)
 			}()
 		}

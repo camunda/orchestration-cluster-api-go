@@ -42,6 +42,10 @@ type CamundaClient struct {
 	cmdRetry    RetryConfig
 	jobCmdRetry JobCommandRetryConfig
 
+	// activations maps a job key to the newest *Job activated for it by one of
+	// this client's workers (see trackActivation).
+	activations sync.Map
+
 	// FALCON (nanobpmn command-stream) state, lazily resolved and shared for the
 	// client's lifetime. falconMu guards a probe that caches a definitive result
 	// (nano detected, or confirmed stock) but retries after a transient failure;
@@ -111,9 +115,13 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 	if cfg.HTTPClient != nil {
 		// A user-supplied HTTP client is used as-is: the SDK's retry,
 		// backpressure, auth, and TLS layers are bypassed (see WithHTTPClient).
-		oc.HTTPClient = cfg.HTTPClient
+		// Only the job-command trace wraps it, so a command sent through it
+		// is still attributed to the command (it adds no retries or auth).
+		hc := *cfg.HTTPClient
+		hc.Transport = &retry.TraceTransport{Base: hc.Transport, IsJobCommand: isJobCommand}
+		oc.HTTPClient = &hc
 	} else {
-		oc.HTTPClient = &http.Client{Transport: rt}
+		oc.HTTPClient = &http.Client{Transport: &retry.TraceTransport{Base: rt, IsJobCommand: isJobCommand}}
 	}
 	oc.Servers = camundaapi.ServerConfigurations{{URL: v2BaseURL(cfg.RestAddress, cfg.ExactRestAddress)}}
 	if err := rebaseOperationServers(oc, cfg); err != nil {
@@ -159,6 +167,13 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 		var apiErr *camundaapi.GenericOpenAPIError
 		if errors.As(err, &apiErr) {
 			body = string(apiErr.Body())
+		} else {
+			// The generated client returns the raw error when it cannot read
+			// the response body (truncated or reset). Keep it: the caller
+			// cannot tell what the server answered.
+			rbe := &ResponseBodyError{Status: status, Err: err}
+			retry.AttachResponseReadError(resp, rbe)
+			return rbe
 		}
 		mapped := &APIError{Status: status, Body: body}
 		retry.AttachResponseError(resp, mapped)
@@ -166,8 +181,18 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 	}
 	// A 2xx/3xx with an error (e.g. a truncated body): the command may have
 	// been applied, so record the error and mark the traced command failed.
-	retry.AttachResponseError(resp, err)
-	return err
+	// A body-read failure is wrapped in *ResponseBodyError, as for 4xx/5xx.
+	if resp == nil {
+		return err
+	}
+	var apiErr *camundaapi.GenericOpenAPIError
+	if errors.As(err, &apiErr) {
+		retry.AttachResponseReadError(resp, err)
+		return err
+	}
+	rbe := &ResponseBodyError{Status: status, Err: err}
+	retry.AttachResponseReadError(resp, rbe)
+	return rbe
 }
 
 func buildAuthTransport(cfg *Config, clk auth.Clock) (*auth.Transport, error) {
