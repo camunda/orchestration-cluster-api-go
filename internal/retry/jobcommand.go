@@ -207,7 +207,8 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 
 	// An empty body is forwarded as an SDK-owned wrapper too, so a nested
 	// handoff is bound to this exact attempt even without a payload.
-	emptyBody := isEmptyBody(req.Body)
+	// A nested layer sees an outer layer's empty body wrapped in *fwdBody.
+	emptyBody := isEmptyPayload(req.Body)
 	var lastResp *http.Response
 	var lastErr error
 	for attempt := 0; attempt < max; attempt++ {
@@ -476,6 +477,18 @@ func (o *ownedCommand) claim(body io.ReadCloser) bool {
 }
 
 func isEmptyBody(b io.ReadCloser) bool { return b == nil || b == http.NoBody }
+
+// isEmptyPayload reports whether b carries no payload, looking through the
+// SDK's own *fwdBody wrappers (an outer layer's forwarded empty body).
+func isEmptyPayload(b io.ReadCloser) bool {
+	for {
+		fb, ok := b.(*fwdBody)
+		if !ok {
+			return isEmptyBody(b)
+		}
+		b = fb.rc
+	}
+}
 
 // sameBody reports whether b is the armed body fwd. fwd is always an
 // SDK-owned *fwdBody, so the comparison never panics, whatever b's type, and

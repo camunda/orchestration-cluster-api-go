@@ -757,3 +757,36 @@ func TestClonedInFlightRequestIsReserved(t *testing.T) {
 		}
 	}
 }
+
+// An empty body arrives at a nested layer wrapped in the outer layer's
+// *fwdBody; the inner layer must still treat it as empty and keep its own
+// retries, as it does when used alone.
+func TestNestedJobCommandLayersRetryEmptyBody(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body io.ReadCloser
+	}{
+		{"nil", nil},
+		{"NoBody", http.NoBody},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			trace := &CommandTrace{}
+			ctx := WithCommandTrace(context.Background(), trace)
+			base := &stubRT{statuses: []int{503, 204}}
+			inner := strictTransport(base)
+			inner.Cfg.MaxAttempts = 2
+			outer := strictTransport(strictTransport(inner))
+			outer.Cfg.MaxAttempts = 1
+			req := jobCmd(t, "completion", ``, ctx)
+			req.Body, req.GetBody = tc.body, nil
+			resp, err := outer.RoundTrip(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != 204 || base.calls != 2 {
+				t.Fatalf("status %d after %d sends, want 204 after 2", resp.StatusCode, base.calls)
+			}
+		})
+	}
+}
