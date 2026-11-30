@@ -1132,10 +1132,40 @@ type tracedBody struct {
 
 	mu   sync.Mutex
 	done bool
+	// read counts the bytes of an error response read so far; see Read.
+	read int64
 }
 
 func (b *tracedBody) Read(p []byte) (int, error) {
+	// An error response (status >= 400) is only ever read for reporting, so
+	// its body is capped at maxBodySniff: past that the read fails with
+	// ErrResponseTooLarge (an unknown outcome) instead of letting the
+	// consumer's io.ReadAll buffer an unbounded body.
+	limited := b.resp != nil && b.resp.StatusCode >= 400
+	if limited {
+		if b.read >= maxBodySniff {
+			// Probe one byte: a body of exactly the limit still ends cleanly.
+			var one [1]byte
+			n, err := b.ReadCloser.Read(one[:])
+			if n == 0 && err == io.EOF { //nolint:errorlint // clean-end sentinel
+				b.settle(nil, false)
+				return 0, io.EOF
+			}
+			if n == 0 && err != nil {
+				b.settle(err, true)
+				return 0, err
+			}
+			b.settle(ErrResponseTooLarge, true)
+			return 0, ErrResponseTooLarge
+		}
+		if rem := maxBodySniff - b.read; int64(len(p)) > rem {
+			p = p[:rem]
+		}
+	}
 	n, err := b.ReadCloser.Read(p)
+	if limited {
+		b.read += int64(n)
+	}
 	switch err { //nolint:errorlint // bare io.EOF is the clean-end sentinel
 	case nil:
 	case io.EOF: // bare io.EOF is the clean-end sentinel
