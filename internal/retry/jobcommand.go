@@ -119,7 +119,8 @@ func jobCommandKind(req *http.Request) string {
 	return path.Base(strings.TrimSuffix(req.URL.Path, "/"))
 }
 
-// maxBodySniff bounds how much of a job-command body is read to find its token.
+// maxBodySniff caps how much of a job-command response body is read when
+// sniffing it for the outcome; request bodies are read in full.
 const maxBodySniff = 8 << 20
 
 // hasLeaseToken reports whether the request body carries a non-empty
