@@ -556,7 +556,7 @@ func markTracedJobCommandErr(err error, job *Job, trace *retry.CommandTrace) err
 		return err
 	}
 	return &jobCommandError{command: jobCommandName(tc.Kind), jobKey: job.key, err: err,
-		attempts: tc.Result.Attempts, unknown: tc.Result.Unknown}
+		attempts: tc.Result.Attempts, unknown: tc.Result.Unknown, logged: tc.Logged}
 }
 
 // ownJobCommandErr reports whether err came from a job command the handler sent

@@ -396,6 +396,11 @@ func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Res
 	if t == nil {
 		return
 	}
+	// A custom transport may omit Response.Request; set it so
+	// AttachResponseError can still match the mapped error to this command.
+	if resp != nil && resp.Request == nil {
+		resp.Request = req
+	}
 	p := strings.TrimSuffix(req.URL.Path, "/")
 	t.record(TracedCommand{
 		JobKey: path.Base(path.Dir(p)),
