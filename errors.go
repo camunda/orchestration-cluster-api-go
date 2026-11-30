@@ -77,6 +77,8 @@ type APIError struct {
 	// requestURL is the URL of the request that got this response, when known.
 	// It lets the worker recognise an untraced job command's error.
 	requestURL string
+	// requestMethod is the HTTP method of that request, when known.
+	requestMethod string
 }
 
 func (e *APIError) Error() string {

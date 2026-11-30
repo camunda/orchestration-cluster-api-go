@@ -702,15 +702,20 @@ func markTracedJobCommandErr(err error, job *Job, trace *retry.CommandTrace) err
 // It is marked as an own job-command error (logged once, with a warning for an
 // unknown outcome) and the worker sends nothing.
 func markUntracedJobCommandErr(err error, job *Job) error {
-	var rawURL string
+	// Only a POST can be a terminal job command; a failed GET (or other
+	// method) to a matching URL is an ordinary handler failure.
+	var rawURL, method string
 	var uerr *url.Error
 	var apiErr *APIError
 	switch {
 	case errors.As(err, &uerr):
-		rawURL = uerr.URL
+		rawURL, method = uerr.URL, uerr.Op
 	case errors.As(err, &apiErr) && apiErr.requestURL != "":
-		rawURL = apiErr.requestURL
+		rawURL, method = apiErr.requestURL, apiErr.requestMethod
 	default:
+		return err
+	}
+	if !strings.EqualFold(method, http.MethodPost) {
 		return err
 	}
 	u, perr := url.Parse(rawURL)

@@ -166,6 +166,7 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 		mapped := &APIError{Status: status, Body: body}
 		if resp.Request != nil && resp.Request.URL != nil {
 			mapped.requestURL = resp.Request.URL.String()
+			mapped.requestMethod = resp.Request.Method
 		}
 		retry.AttachResponseError(resp, mapped)
 		return mapped

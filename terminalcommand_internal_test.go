@@ -240,26 +240,35 @@ func TestUntracedOwnJobCommandErrorNeverLeadsToFailJob(t *testing.T) {
 		apiStatus       int // when set, the handler returns an *APIError instead
 		wantWarn        bool
 		wantFail        bool
+		method          string // request method; empty means POST
 	}{
-		{"complete timeout", "completion", "9", context.DeadlineExceeded, 0, true, false},
-		{"fail reset", "failure", "9", errors.New("connection reset by peer"), 0, true, false},
-		{"throw timeout", "error", "9", context.DeadlineExceeded, 0, true, false},
-		{"other job's command", "completion", "10", context.DeadlineExceeded, 0, false, true},
-		{"not a job command", "variables", "9", context.DeadlineExceeded, 0, false, true},
-		{"complete 500", "completion", "9", nil, 500, true, false},
-		{"fail 502", "failure", "9", nil, 502, true, false},
-		{"throw 500", "error", "9", nil, 500, true, false},
-		{"complete 400", "completion", "9", nil, 400, false, false},
-		{"other job's complete 500", "completion", "10", nil, 500, false, true},
+		{"complete timeout", "completion", "9", context.DeadlineExceeded, 0, true, false, ""},
+		{"fail reset", "failure", "9", errors.New("connection reset by peer"), 0, true, false, ""},
+		{"throw timeout", "error", "9", context.DeadlineExceeded, 0, true, false, ""},
+		{"other job's command", "completion", "10", context.DeadlineExceeded, 0, false, true, ""},
+		{"not a job command", "variables", "9", context.DeadlineExceeded, 0, false, true, ""},
+		{"complete 500", "completion", "9", nil, 500, true, false, ""},
+		{"fail 502", "failure", "9", nil, 502, true, false, ""},
+		{"throw 500", "error", "9", nil, 500, true, false, ""},
+		{"complete 400", "completion", "9", nil, 400, false, false, ""},
+		{"other job's complete 500", "completion", "10", nil, 500, false, true, ""},
+		{"GET complete timeout", "completion", "9", context.DeadlineExceeded, 0, false, true, http.MethodGet},
+		{"GET complete 500", "completion", "9", nil, 500, false, true, http.MethodGet},
+		{"PUT fail reset", "failure", "9", errors.New("reset"), 0, false, true, http.MethodPut},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newAckServer(t, http.StatusNoContent)
 			c, buf := newAckClient(t, srv.URL)
 			job := &Job{key: "9", retries: 3}
 			reqURL := srv.URL + "/v2/jobs/" + tc.key + "/" + tc.kind
-			herr := fmt.Errorf("handler: %w", &url.Error{Op: "Post", URL: reqURL, Err: tc.cause})
+			method := tc.method
+			if method == "" {
+				method = http.MethodPost
+			}
+			op := method[:1] + strings.ToLower(method[1:])
+			herr := fmt.Errorf("handler: %w", &url.Error{Op: op, URL: reqURL, Err: tc.cause})
 			if tc.apiStatus != 0 {
-				herr = fmt.Errorf("handler: %w", &APIError{Status: tc.apiStatus, requestURL: reqURL})
+				herr = fmt.Errorf("handler: %w", &APIError{Status: tc.apiStatus, requestURL: reqURL, requestMethod: method})
 			}
 			vars, err := c.invokeHandler(context.Background(), func(context.Context, *Job) (map[string]any, error) {
 				return nil, herr
@@ -282,7 +291,7 @@ func TestWrapErrorRecordsRequestURL(t *testing.T) {
 	c := &CamundaClient{}
 	err := c.wrapError(&http.Response{StatusCode: 500, Request: req}, errors.New("x"))
 	var apiErr *APIError
-	if !errors.As(err, &apiErr) || apiErr.requestURL != "http://h/v2/jobs/9/completion" {
+	if !errors.As(err, &apiErr) || apiErr.requestURL != "http://h/v2/jobs/9/completion" || apiErr.requestMethod != http.MethodPost {
 		t.Fatalf("got %#v", err)
 	}
 }

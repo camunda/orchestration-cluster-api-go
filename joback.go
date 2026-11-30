@@ -97,7 +97,7 @@ func (c *CamundaClient) postJobAck(ctx context.Context, op, jobKey, suffix strin
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
 		b, _ := io.ReadAll(resp.Body)
-		mapped := &APIError{Status: resp.StatusCode, Body: string(b), requestURL: req.URL.String()}
+		mapped := &APIError{Status: resp.StatusCode, Body: string(b), requestURL: req.URL.String(), requestMethod: req.Method}
 		// Let the trace recognise this exact command by its error.
 		retry.AttachResponseError(resp, mapped)
 		return mapped
