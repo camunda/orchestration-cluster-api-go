@@ -697,6 +697,16 @@ Their outcome:
 - Retries exhausted after an unknown outcome: one warning, "job <key>: <command>
   outcome unknown after N attempts; the job will time out and be re-activated".
   No `failJob` is sent — the engine is unreachable, so it would fail the same way.
+- A job-command response body larger than 1 MiB, or one that cannot be read
+  (truncated), is an unknown outcome (`*ResponseBodyError`; the size limit wraps
+  `ErrResponseBodyTooLarge`), never "not applied".
+
+Each failed command is logged once, by whichever path sees it first (the
+worker's ack, an `*ActivatedJob` helper, or the worker's check of a command the
+handler sent itself). The body limit, the outcome classification and the
+single log apply alike to a client built with `WithHTTPClient`: its transport is
+wrapped, not bypassed. Only the SDK's retries, backpressure, auth and TLS are
+skipped there, so such a command is sent once.
 
 An error from a job command (including its retries) is never turned into a
 `failJob` for that job. `failJob` is sent only for errors returned by the handler.
@@ -715,10 +725,9 @@ whatever HTTP client the SDK uses. Only a recorded terminal command suppresses
 the automatic one: an unrelated handler error (or panic) with no recorded
 command that may have been applied still triggers the automatic `failJob`. The
 generated `CompleteJob` / `FailJob` / `ThrowJobError` are recorded only when sent
-with the handler's context (or one derived from it) through the SDK's transport
-chain; a fresh context or a client built with `WithHTTPClient` bypasses the
-ledger, so prefer the helpers. To customise HTTP, use `WithTransport`, which
-keeps the SDK chain.
+with the handler's context (or one derived from it); a fresh context bypasses
+the ledger, so prefer the helpers. To customise HTTP while keeping the SDK's
+retries, use `WithTransport`.
 
 > **Behaviour change (11.0.0-alpha):** earlier versions sent the automatic
 > `failJob` when a handler panicked after sending its own terminal command. The

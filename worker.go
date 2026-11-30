@@ -503,7 +503,7 @@ func (c *CamundaClient) checkHandlerLedger(job *Job, trace *retry.CommandTrace, 
 		// example the generated CompleteJob, whose error the handler swallowed)
 		// gets its aggregated warning here, once.
 		if tc.Failed && tc.Result.Unknown && tc.Result.Settled == 0 && !tc.Logged {
-			c.logJobCommandFailure(jobCommandName(tc.Kind), job.key, jobCommandUnknown, tc.Result.Attempts,
+			c.reportJobCommandFailure(trace, jobCommandName(tc.Kind), job.key, jobCommandUnknown, tc.Result.Attempts,
 				errors.New("the handler discarded the command error"))
 		}
 		cause := err
@@ -562,7 +562,7 @@ func (c *CamundaClient) restAck(ctx context.Context, job *Job, vars map[string]a
 		command, err = "completeJob", c.restCompleteJob(ctx, job, vars, result)
 	}
 	if err != nil {
-		c.logJobCommandFailure(command, job.Key(),
+		c.reportJobCommandFailure(retry.FromContext(ctx), command, job.Key(),
 			aggregateOutcome(classifyRESTJobCommandErr(err), policy.Result.Unknown), policy.Result.Attempts, err)
 	}
 }
@@ -584,7 +584,7 @@ func (c *CamundaClient) logOwnJobCommandErr(job *Job, jce *jobCommandError) {
 			"job", job.key, "error", jce.err)
 		return
 	}
-	c.logJobCommandFailure(jce.command, job.key,
+	c.reportJobCommandFailure(job.ledger, jce.command, job.key,
 		aggregateOutcome(classifyRESTJobCommandErr(jce.err), jce.unknown), jce.attempts, jce.err)
 }
 
@@ -652,8 +652,7 @@ func (c *CamundaClient) runActivatedJobCommand(ctx context.Context, command stri
 	if err == nil {
 		return nil
 	}
-	c.logJobCommandFailure(command, job.key, outcome, policy.Result.Attempts, err)
-	retry.MarkLogged(ctx, job.key)
+	c.reportJobCommandFailure(retry.FromContext(ctx), command, job.key, outcome, policy.Result.Attempts, err)
 	return &jobCommandError{command: command, jobKey: job.key, err: err,
 		attempts: policy.Result.Attempts, unknown: policy.Result.Unknown, logged: true}
 }

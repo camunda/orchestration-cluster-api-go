@@ -304,7 +304,7 @@ type TracedCommand struct {
 	// Failed is set when the command ended in an error or a non-2xx response.
 	Failed bool
 	// Logged is set when the caller already logged the command's failure
-	// (see MarkLogged), so the worker does not log it again.
+	// (see ClaimLogged), so the worker does not log it again.
 	Logged bool
 
 	// err is the transport error the command ended in, if any.
@@ -378,21 +378,26 @@ func (t *CommandTrace) PossiblyApplied(jobKey string) (TracedCommand, bool) {
 	return TracedCommand{}, false
 }
 
-// MarkLogged records that the most recent failed command for jobKey sent with
-// ctx had its failure logged by the caller.
-func MarkLogged(ctx context.Context, jobKey string) {
-	t, _ := ctx.Value(traceKey{}).(*CommandTrace)
+// ClaimLogged claims the failure log of the most recent failed command for
+// jobKey: it reports true (and marks the command logged) for the first caller
+// only, so a command's failure is logged exactly once whichever path sees it.
+// With no failed command recorded it reports true: nothing else can log it.
+func (t *CommandTrace) ClaimLogged(jobKey string) bool {
 	if t == nil {
-		return
+		return true
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for i := len(t.commands) - 1; i >= 0; i-- {
 		if c := &t.commands[i]; c.JobKey == jobKey && c.Failed {
+			if c.Logged {
+				return false
+			}
 			c.Logged = true
-			return
+			return true
 		}
 	}
+	return true
 }
 
 // AttachResponseError records mapped as the error built from resp, so a traced
@@ -441,7 +446,7 @@ func (t *CommandTrace) RecordHelper(jobKey, kind string, result JobCommandResult
 		return
 	}
 	result.Unknown = result.Unknown || unknown
-	t.record(TracedCommand{JobKey: jobKey, Kind: kind, Result: result, Failed: err != nil, Logged: err != nil, err: err})
+	t.record(TracedCommand{JobKey: jobKey, Kind: kind, Result: result, Failed: err != nil, err: err})
 }
 
 // AttachResponseReadError records err, an error reading the body of resp, as
@@ -530,30 +535,103 @@ func (t *TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if base == nil {
 		base = http.DefaultTransport
 	}
-	tr, _ := req.Context().Value(traceKey{}).(*CommandTrace)
-	if tr == nil || t.IsJobCommand == nil || !t.IsJobCommand(req) {
+	if t.IsJobCommand == nil || !t.IsJobCommand(req) {
 		return base.RoundTrip(req)
 	}
-	inv := invocations.Add(1)
-	req = req.WithContext(context.WithValue(req.Context(), invocationKey{}, inv))
+	tr, _ := req.Context().Value(traceKey{}).(*CommandTrace)
+	policy := policyFrom(req.Context())
+	var inv uint64
+	if tr != nil {
+		inv = invocations.Add(1)
+		req = req.WithContext(context.WithValue(req.Context(), invocationKey{}, inv))
+	}
 	resp, err := base.RoundTrip(req)
-	if !tr.hasInvocation(inv) {
-		// No inner retry layer recorded it (e.g. WithHTTPClient): classify
-		// the single attempt the same way the retry layer would, without
-		// retrying, so an uncertain outcome is never treated as not applied.
-		result := &JobCommandResult{Attempts: 1}
-		if err != nil && !IsPreSendError(err) {
-			result.Unknown = true
+	// No inner retry layer handled it when the policy result has no attempts
+	// (a client built with WithHTTPClient): classify the single attempt the
+	// same way the retry layer would, without retrying, so an uncertain
+	// outcome is never treated as not applied.
+	result := policy.Result
+	if result == nil || result.Attempts == 0 {
+		single := classifySingleAttempt(resp, err)
+		if result != nil {
+			*result = single
 		}
-		if resp != nil && resp.StatusCode >= 500 && !IsNotAppliedStatus(resp.StatusCode) {
-			result.Unknown = true
-		}
+		result = &single
+	}
+	if tr != nil && !tr.hasInvocation(inv) {
 		traceJobCommand(req, result, resp, err)
 	}
 	if resp != nil && resp.Body != nil && resp.Body != http.NoBody {
-		resp.Body = &tracedBody{ReadCloser: resp.Body, trace: tr, resp: resp}
+		// The size limit applies to every job-command response, whichever
+		// transport sent it; exceeding it is a read failure (unknown outcome).
+		resp.Body = &limitedBody{ReadCloser: resp.Body, remaining: MaxJobCommandBody, result: policy.Result}
+		if tr != nil {
+			resp.Body = &tracedBody{ReadCloser: resp.Body, trace: tr, resp: resp}
+		}
 	}
 	return resp, err
+}
+
+// classifySingleAttempt classifies one job-command attempt the way the retry
+// layer does: a transport error after send or a 5xx other than a not-applied
+// status leaves the outcome unknown.
+func classifySingleAttempt(resp *http.Response, err error) JobCommandResult {
+	r := JobCommandResult{Attempts: 1}
+	if err != nil && !IsPreSendError(err) {
+		r.Unknown = true
+	}
+	if resp != nil && resp.StatusCode >= 500 && !IsNotAppliedStatus(resp.StatusCode) {
+		r.Unknown = true
+	}
+	return r
+}
+
+// MaxJobCommandBody bounds how much of a job-command response body is read.
+// A command response is a 204 or a small problem document; a larger body is
+// reported as ErrResponseBodyTooLarge, never silently cut short.
+const MaxJobCommandBody = 1 << 20
+
+// ErrResponseBodyTooLarge is returned when reading a job-command response body
+// beyond MaxJobCommandBody. The command's outcome is then unknown.
+var ErrResponseBodyTooLarge = errors.New("camunda: job command response body exceeds the size limit")
+
+// limitedBody fails a read past its limit with ErrResponseBodyTooLarge and
+// marks the command's result unknown on any read failure.
+type limitedBody struct {
+	io.ReadCloser
+	remaining int64
+	result    *JobCommandResult
+}
+
+func (b *limitedBody) Read(p []byte) (int, error) {
+	if b.remaining <= 0 {
+		// Probe for more data: a body of exactly the limit ends cleanly.
+		var one [1]byte
+		n, err := b.ReadCloser.Read(one[:])
+		if n > 0 {
+			return 0, b.fail(ErrResponseBodyTooLarge)
+		}
+		if err != nil && err != io.EOF { //nolint:errorlint // bare io.EOF is the clean-end sentinel
+			return 0, b.fail(err)
+		}
+		return 0, err
+	}
+	if int64(len(p)) > b.remaining {
+		p = p[:b.remaining]
+	}
+	n, err := b.ReadCloser.Read(p)
+	b.remaining -= int64(n)
+	if err != nil && err != io.EOF { //nolint:errorlint // bare io.EOF is the clean-end sentinel
+		return n, b.fail(err)
+	}
+	return n, err
+}
+
+func (b *limitedBody) fail(err error) error {
+	if b.result != nil {
+		b.result.Unknown = true
+	}
+	return err
 }
 
 // CloseIdleConnections forwards to Base so http.Client.CloseIdleConnections

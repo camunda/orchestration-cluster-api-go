@@ -10,6 +10,7 @@ import (
 	"fmt"
 
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/backpressure"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
 )
 
 // Sentinel errors. Use errors.Is to test for them.
@@ -100,6 +101,12 @@ func (e *ResponseBodyError) Error() string {
 func (e *ResponseBodyError) Unwrap() []error {
 	return []error{&APIError{Status: e.Status}, e.Err}
 }
+
+// ErrResponseBodyTooLarge is wrapped by the *ResponseBodyError returned when a
+// job command's response body exceeds the SDK's 1 MiB limit. The command's
+// outcome is unknown. The limit applies to clients built with WithHTTPClient
+// as well.
+var ErrResponseBodyTooLarge = retry.ErrResponseBodyTooLarge
 
 // StatusCode returns the HTTP status code carried by err if it is (or wraps) an
 // *APIError, and ok reports whether it was found.

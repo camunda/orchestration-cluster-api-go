@@ -87,7 +87,21 @@ func classifyGRPCJobCommandErr(err error) jobCommandOutcome {
 	return jobCommandFailed
 }
 
-// logJobCommandFailure logs a failed job command. command is the API name
+// reportJobCommandFailure is the single path through which every failed job
+// command (worker ack, *ActivatedJob helper, a handler's own generated call,
+// gRPC stream ack) is logged. trace is the command ledger the command was
+// recorded in, if any: the failure is logged only by the first path that
+// claims it there, so each command gets exactly one record.
+func (c *CamundaClient) reportJobCommandFailure(trace *retry.CommandTrace, command, jobKey string,
+	outcome jobCommandOutcome, attempts int, err error) {
+	if !trace.ClaimLogged(jobKey) {
+		return
+	}
+	c.logJobCommandFailure(command, jobKey, outcome, attempts, err)
+}
+
+// logJobCommandFailure logs a failed job command; call it only through
+// reportJobCommandFailure. command is the API name
 // ("completeJob", "failJob" or "throwError"); attempts is the number of requests
 // sent for it. A job-command error is only logged: it never leads to failJob.
 func (c *CamundaClient) logJobCommandFailure(command, jobKey string, outcome jobCommandOutcome, attempts int, err error) {
@@ -255,7 +269,7 @@ func (c *CamundaClient) runGRPCJobCommand(ctx context.Context, job *Job, command
 		}
 		break
 	}
-	c.logJobCommandFailure(command, job.key, aggregateOutcome(classifyGRPCJobCommandErr(err), sawUnknown), attempt, err)
+	c.reportJobCommandFailure(nil, command, job.key, aggregateOutcome(classifyGRPCJobCommandErr(err), sawUnknown), attempt, err)
 }
 
 // aggregateOutcome reports an unknown outcome when any attempt was unknown and
