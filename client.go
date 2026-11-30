@@ -119,7 +119,7 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		// Job commands still go through a single-attempt job-command layer, so
 		// the one-terminal-command-per-activation guard holds without
 		// enabling SDK retries on the supplied client.
-		oc.HTTPClient = withJobCommandTracking(cfg.HTTPClient, clk, rnd)
+		oc.HTTPClient = withJobCommandTracking(cfg.HTTPClient, clk, rnd, cc.handlerTracesFor)
 	} else {
 		oc.HTTPClient = &http.Client{Transport: rt}
 	}
@@ -503,12 +503,12 @@ func logLevel(l LogLevel) diag.Level {
 // withJobCommandTracking returns a copy of hc whose transport routes job
 // commands through the job-command layer with a single attempt (no retries),
 // so handler commands are reserved and traced. Other requests pass through.
-func withJobCommandTracking(hc *http.Client, clk retry.Clock, rnd retry.Random) *http.Client {
+func withJobCommandTracking(hc *http.Client, clk retry.Clock, rnd retry.Random, lookup func(jobKey string) []*retry.CommandTrace) *http.Client {
 	cp := *hc
 	base := hc.Transport
 	if base == nil {
 		base = http.DefaultTransport
 	}
-	cp.Transport = &retry.Transport{Base: &retry.PreSendTracer{Base: base}, Cfg: retry.Config{MaxAttempts: 1}, Clock: clk, Random: rnd, NonIdempotent: isJobCommand}
+	cp.Transport = &retry.Transport{Base: &retry.PreSendTracer{Base: base}, Cfg: retry.Config{MaxAttempts: 1}, Clock: clk, Random: rnd, NonIdempotent: isJobCommand, TraceLookup: lookup}
 	return &cp
 }

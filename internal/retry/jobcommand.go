@@ -175,8 +175,20 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			return nil, berr
 		}
 	}
-	for _, o := range observers {
-		o.observe(jobKeyOf(req))
+	// Reserve the command in every observer atomically with respect to Seal:
+	// if any of them has already handed the job to its worker (a handler that
+	// returned after TraceLookup snapshotted its trace), refuse the raw send,
+	// so it cannot race the worker's own acknowledgement.
+	for i, o := range observers {
+		if !o.observe(jobKeyOf(req)) {
+			for _, r := range observers[:i] {
+				r.unobserve(jobKeyOf(req))
+			}
+			if req.Body != nil {
+				_ = req.Body.Close()
+			}
+			return nil, ErrTerminalCommandRefused
+		}
 	}
 	defer func() {
 		traceJobCommand(req, result, resp, err)
@@ -673,13 +685,27 @@ func (b *tracedBody) Read(p []byte) (int, error) {
 // activation of the job were running, as in flight in t. Unlike begin it never
 // refuses: the command belongs to one of those activations, not necessarily
 // to t's, but until it ends t's worker must not send its own terminal command.
-func (t *CommandTrace) observe(jobKey string) {
+func (t *CommandTrace) observe(jobKey string) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.sealed[jobKey] {
+		return false
+	}
 	if t.inFlight == nil {
 		t.inFlight = map[string]int{}
 	}
 	t.inFlight[jobKey]++
+	return true
+}
+
+// unobserve releases a reservation taken by observe for a command that is not
+// sent.
+func (t *CommandTrace) unobserve(jobKey string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.inFlight[jobKey] > 0 {
+		t.inFlight[jobKey]--
+	}
 }
 
 // observeJobCommand records a command that could not be attributed to one

@@ -62,44 +62,53 @@ func TestOverlappingRawUntracedCommandIsNeverFollowedByAnotherTerminalCommand(t 
 		{"complete truncated body", 0, true, rawComplete, false},
 		{"complete truncated body swallowed", 0, true, rawComplete, true},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			srv := newOverlapServer(t, tc.status, tc.truncate)
-			c, logs := newAckClient(t, srv.URL, WithRetry(RetryConfig{MaxAttempts: 1}))
-			jc := c.resolveJobCommandRetry(nil)
-			jobA := &Job{key: "9", retries: 3}
-			jobB := &Job{key: "9", retries: 3}
-			started, release := make(chan struct{}), make(chan struct{})
-			type out struct {
-				vars map[string]any
-				err  error
+		for _, custom := range []bool{false, true} {
+			name := tc.name
+			opts := []Option{WithRetry(RetryConfig{MaxAttempts: 1})}
+			if custom {
+				// WithHTTPClient must keep the same guard.
+				name += " (WithHTTPClient)"
+				opts = append(opts, WithHTTPClient(&http.Client{}))
 			}
-			doneA := make(chan out, 1)
-			go func() {
-				vars, err := c.invokeHandler(context.Background(), func(context.Context, *Job) (map[string]any, error) {
-					close(started)
-					<-release
-					return nil, nil
-				}, jobA, jc)
-				doneA <- out{vars, err}
-			}()
-			<-started
-			vars, err := c.invokeHandler(context.Background(), func(context.Context, *Job) (map[string]any, error) {
-				cerr := tc.send(context.Background(), c)
-				if tc.handlerErr {
-					return nil, errors.New("handler failed after its command")
+			t.Run(name, func(t *testing.T) {
+				srv := newOverlapServer(t, tc.status, tc.truncate)
+				c, logs := newAckClient(t, srv.URL, opts...)
+				jc := c.resolveJobCommandRetry(nil)
+				jobA := &Job{key: "9", retries: 3}
+				jobB := &Job{key: "9", retries: 3}
+				started, release := make(chan struct{}), make(chan struct{})
+				type out struct {
+					vars map[string]any
+					err  error
 				}
-				return nil, cerr
-			}, jobB, jc)
-			c.restAck(context.Background(), jobB, vars, err, jc)
-			close(release)
-			a := <-doneA
-			c.restAck(context.Background(), jobA, a.vars, a.err, jc)
-			if got := srv.terminal.Load(); got != 1 {
-				t.Fatalf("terminal commands sent = %d, want 1 (the raw command only)", got)
-			}
-			if got := countLines(logs.String(), "outcome unknown"); got > 1 {
-				t.Fatalf("unknown outcome warned %d times, want at most once:\n%s", got, logs.String())
-			}
-		})
+				doneA := make(chan out, 1)
+				go func() {
+					vars, err := c.invokeHandler(context.Background(), func(context.Context, *Job) (map[string]any, error) {
+						close(started)
+						<-release
+						return nil, nil
+					}, jobA, jc)
+					doneA <- out{vars, err}
+				}()
+				<-started
+				vars, err := c.invokeHandler(context.Background(), func(context.Context, *Job) (map[string]any, error) {
+					cerr := tc.send(context.Background(), c)
+					if tc.handlerErr {
+						return nil, errors.New("handler failed after its command")
+					}
+					return nil, cerr
+				}, jobB, jc)
+				c.restAck(context.Background(), jobB, vars, err, jc)
+				close(release)
+				a := <-doneA
+				c.restAck(context.Background(), jobA, a.vars, a.err, jc)
+				if got := srv.terminal.Load(); got != 1 {
+					t.Fatalf("terminal commands sent = %d, want 1 (the raw command only)", got)
+				}
+				if got := countLines(logs.String(), "outcome unknown"); got > 1 {
+					t.Fatalf("unknown outcome warned %d times, want at most once:\n%s", got, logs.String())
+				}
+			})
+		}
 	}
 }
