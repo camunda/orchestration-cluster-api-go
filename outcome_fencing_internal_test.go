@@ -246,3 +246,31 @@ func TestHelperErrorForOtherActivationDoesNotSkipAck(t *testing.T) {
 		t.Fatalf("failJob sent %d times, want 1", fails.Load())
 	}
 }
+
+// A command for another job that becomes unknown after the handler returned
+// (sent on the handler's context, sharing its trace) is still warned about,
+// under its own job key: the late hook claims it, so dropping it would lose
+// its only warning.
+func TestLateUnknownForOtherJobIsWarned(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+	c, buf := newAckClient(t, srv.URL)
+	jc := c.resolveJobCommandRetry(nil)
+	job := &Job{key: "7", retries: 3}
+	var hctx context.Context
+	h := func(ctx context.Context, _ *Job) (map[string]any, error) {
+		hctx = ctx
+		return nil, nil
+	}
+	if _, err := c.invokeHandler(context.Background(), h, job, &jc); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.CompleteJob(hctx, JobKey("8"), JobCompletionRequest{})
+	out := buf.String()
+	if got := countLines(out, "job 8: completeJob outcome unknown"); got != 1 {
+		t.Fatalf("late unknown warnings for job 8 = %d, want 1\n%s", got, out)
+	}
+}

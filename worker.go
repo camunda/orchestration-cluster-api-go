@@ -543,13 +543,21 @@ func (c *CamundaClient) checkHandlerLedger(job *Job, trace *retry.CommandTrace, 
 // warnLateUnknown makes every command on job's activation that becomes an
 // unlogged unknown outcome after the handler returned (its response body fails
 // to read later, or a goroutine the handler left running sends it) get its
-// aggregated warning, exactly once. skipID is a record the ack path logs.
+// aggregated warning, exactly once, under the job it targeted (which may be
+// another job sharing the trace). skipID is a record the ack path logs.
 func (c *CamundaClient) warnLateUnknown(job *Job, trace *retry.CommandTrace, skipID uint64) {
 	trace.OnLateUnknown(func(tc retry.TracedCommand) {
-		if (skipID != 0 && tc.ID() == skipID) || tc.JobKey != job.key {
+		if skipID != 0 && tc.ID() == skipID {
 			return
 		}
-		c.logJobCommandFailure(jobCommandName(tc.Kind), job.key, jobCommandUnknown, tc.Result.Attempts,
+		// The hook has already marked tc logged, so it must be reported here
+		// even when it targets another job (a helper for a job with no ledger
+		// of its own shares this trace); otherwise its warning is lost.
+		jobKey := tc.JobKey
+		if jobKey == "" {
+			jobKey = job.key
+		}
+		c.logJobCommandFailure(jobCommandName(tc.Kind), jobKey, jobCommandUnknown, tc.Result.Attempts,
 			errors.New("the command's outcome became unknown after the handler returned"))
 	})
 }
