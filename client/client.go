@@ -389,27 +389,50 @@ func redactDebugDumpHeaders(h http.Header) http.Header {
 	return redacted
 }
 
-// redactedDumpRequestOut is httputil.DumpRequestOut(request, true) with the
-// credential headers redacted. The request that is sent is unchanged.
+// debugDumpBodySize describes a body the Debug dump leaves out: its size when that
+// is known, without reading it.
+func debugDumpBodySize(contentLength int64, known bool) string {
+	if !known {
+		return "[body omitted]"
+	}
+	return fmt.Sprintf("[body: %d bytes]", contentLength)
+}
+
+// redactedDumpRequestOut is httputil.DumpRequestOut of the request's headers, with
+// the credential headers redacted, followed by the body's size. The body is never
+// logged. The request that is sent is unchanged.
 func redactedDumpRequestOut(request *http.Request) ([]byte, error) {
 	dumpReq := request.Clone(request.Context())
 	dumpReq.Header = redactDebugDumpHeaders(request.Header)
-	dump, err := httputil.DumpRequestOut(dumpReq, true)
-	// The clone shares the body: the dump drains it and restores a re-readable
-	// copy on dumpReq only, so hand that copy back to the request being sent.
-	request.Body = dumpReq.Body
-	return dump, err
+	noBody := request.Body == nil || request.Body == http.NoBody
+	// The copy gets an empty stand-in for the body, so the dump never touches the
+	// real one. DumpRequestOut(..., false) swaps it for a dummy of ContentLength
+	// bytes, which keeps the Content-Length / Transfer-Encoding headers accurate.
+	dumpReq.GetBody = nil
+	if !noBody {
+		dumpReq.Body = io.NopCloser(strings.NewReader(""))
+	}
+	dump, err := httputil.DumpRequestOut(dumpReq, false)
+	if err != nil {
+		return nil, err
+	}
+	// For a client request a ContentLength of 0 with a body means "unknown".
+	size := debugDumpBodySize(request.ContentLength, noBody || request.ContentLength > 0)
+	return append(dump, size...), nil
 }
 
-// redactedDumpResponse is httputil.DumpResponse(resp, true) with the credential
-// headers redacted. The response handed back to the caller is unchanged.
+// redactedDumpResponse is httputil.DumpResponse of the response's headers, with the
+// credential headers redacted, followed by the body's size. The body is never
+// logged. The response handed back to the caller is unchanged.
 func redactedDumpResponse(resp *http.Response) ([]byte, error) {
 	dumpResp := *resp
 	dumpResp.Header = redactDebugDumpHeaders(resp.Header)
-	dump, err := httputil.DumpResponse(&dumpResp, true)
-	// As for the request: restore the re-readable body on the real response.
-	resp.Body = dumpResp.Body
-	return dump, err
+	dumpResp.Body = http.NoBody
+	dump, err := httputil.DumpResponse(&dumpResp, false)
+	if err != nil {
+		return nil, err
+	}
+	return append(dump, debugDumpBodySize(resp.ContentLength, resp.ContentLength >= 0)...), nil
 }
 
 // callAPI do the request.
