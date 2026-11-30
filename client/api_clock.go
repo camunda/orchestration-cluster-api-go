@@ -81,7 +81,7 @@ func (a *ClockAPIService) addClockExecuteUnmarked(r ApiAddClockRequest) (*ClockR
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ClockAPIService.AddClock")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/clock/add"
@@ -254,7 +254,7 @@ func (a *ClockAPIService) getClockExecuteUnmarked(r ApiGetClockRequest) (*ClockR
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ClockAPIService.GetClock")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/clock"
@@ -414,7 +414,7 @@ func (a *ClockAPIService) pinClockExecuteUnmarked(r ApiPinClockRequest) (*http.R
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ClockAPIService.PinClock")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/clock"
@@ -553,7 +553,7 @@ func (a *ClockAPIService) resetClockExecuteUnmarked(r ApiResetClockRequest) (*ht
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ClockAPIService.ResetClock")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/clock/reset"

@@ -69,7 +69,7 @@ func (a *AgentDefinitionAPIService) getAgentDefinitionExecuteUnmarked(r ApiGetAg
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AgentDefinitionAPIService.GetAgentDefinition")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/agent-definitions/{agentDefinitionKey}"
@@ -237,7 +237,7 @@ func (a *AgentDefinitionAPIService) searchAgentDefinitionsExecuteUnmarked(r ApiS
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AgentDefinitionAPIService.SearchAgentDefinitions")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/agent-definitions/search"

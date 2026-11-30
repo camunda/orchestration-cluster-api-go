@@ -72,7 +72,7 @@ func (a *GlobalListenerAPIService) createGlobalTaskListenerExecuteUnmarked(r Api
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GlobalListenerAPIService.CreateGlobalTaskListener")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/global-task-listeners"
@@ -249,7 +249,7 @@ func (a *GlobalListenerAPIService) deleteGlobalTaskListenerExecuteUnmarked(r Api
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GlobalListenerAPIService.DeleteGlobalTaskListener")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/global-task-listeners/{id}"
@@ -422,7 +422,7 @@ func (a *GlobalListenerAPIService) getGlobalTaskListenerExecuteUnmarked(r ApiGet
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GlobalListenerAPIService.GetGlobalTaskListener")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/global-task-listeners/{id}"
@@ -585,7 +585,7 @@ func (a *GlobalListenerAPIService) searchGlobalTaskListenersExecuteUnmarked(r Ap
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GlobalListenerAPIService.SearchGlobalTaskListeners")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/global-task-listeners/search"
@@ -746,7 +746,7 @@ func (a *GlobalListenerAPIService) updateGlobalTaskListenerExecuteUnmarked(r Api
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GlobalListenerAPIService.UpdateGlobalTaskListener")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/global-task-listeners/{id}"

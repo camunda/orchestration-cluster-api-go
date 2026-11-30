@@ -71,7 +71,7 @@ func (a *SetupAPIService) createAdminUserExecuteUnmarked(r ApiCreateAdminUserReq
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "SetupAPIService.CreateAdminUser")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/setup/user"

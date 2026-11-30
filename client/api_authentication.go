@@ -65,7 +65,7 @@ func (a *AuthenticationAPIService) getAuthenticationExecuteUnmarked(r ApiGetAuth
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AuthenticationAPIService.GetAuthentication")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/authentication/me"
@@ -210,7 +210,7 @@ func (a *AuthenticationAPIService) searchOwnAuthorizationsExecuteUnmarked(r ApiS
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AuthenticationAPIService.SearchOwnAuthorizations")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/authentication/me/authorizations/search"

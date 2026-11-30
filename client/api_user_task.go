@@ -72,7 +72,7 @@ func (a *UserTaskAPIService) assignUserTaskExecuteUnmarked(r ApiAssignUserTaskRe
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "UserTaskAPIService.AssignUserTask")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/user-tasks/{userTaskKey}/assignment"
@@ -247,7 +247,7 @@ func (a *UserTaskAPIService) completeUserTaskExecuteUnmarked(r ApiCompleteUserTa
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "UserTaskAPIService.CompleteUserTask")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/user-tasks/{userTaskKey}/completion"
@@ -416,7 +416,7 @@ func (a *UserTaskAPIService) getUserTaskExecuteUnmarked(r ApiGetUserTaskRequest)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "UserTaskAPIService.GetUserTask")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/user-tasks/{userTaskKey}"
@@ -582,7 +582,7 @@ func (a *UserTaskAPIService) getUserTaskFormExecuteUnmarked(r ApiGetUserTaskForm
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "UserTaskAPIService.GetUserTaskForm")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/user-tasks/{userTaskKey}/form"
@@ -773,7 +773,7 @@ func (a *UserTaskAPIService) lookupUserTaskExecuteUnmarked(r ApiLookupUserTaskRe
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "UserTaskAPIService.LookupUserTask")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/user-tasks/{userTaskKey}/lookup"
@@ -968,7 +968,7 @@ func (a *UserTaskAPIService) searchUserTaskAuditLogsExecuteUnmarked(r ApiSearchU
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "UserTaskAPIService.SearchUserTaskAuditLogs")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/user-tasks/{userTaskKey}/audit-logs/search"
@@ -1120,7 +1120,7 @@ func (a *UserTaskAPIService) searchUserTaskEffectiveVariablesExecuteUnmarked(r A
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "UserTaskAPIService.SearchUserTaskEffectiveVariables")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/user-tasks/{userTaskKey}/effective-variables/search"
@@ -1276,7 +1276,7 @@ func (a *UserTaskAPIService) searchUserTaskVariablesExecuteUnmarked(r ApiSearchU
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "UserTaskAPIService.SearchUserTaskVariables")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/user-tasks/{userTaskKey}/variables/search"
@@ -1416,7 +1416,7 @@ func (a *UserTaskAPIService) searchUserTasksExecuteUnmarked(r ApiSearchUserTasks
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "UserTaskAPIService.SearchUserTasks")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/user-tasks/search"
@@ -1568,7 +1568,7 @@ func (a *UserTaskAPIService) unassignUserTaskExecuteUnmarked(r ApiUnassignUserTa
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "UserTaskAPIService.UnassignUserTask")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/user-tasks/{userTaskKey}/assignee"
@@ -1738,7 +1738,7 @@ func (a *UserTaskAPIService) updateUserTaskExecuteUnmarked(r ApiUpdateUserTaskRe
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "UserTaskAPIService.UpdateUserTask")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/user-tasks/{userTaskKey}"

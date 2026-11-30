@@ -67,7 +67,7 @@ func (a *BatchOperationAPIService) cancelBatchOperationExecuteUnmarked(r ApiCanc
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BatchOperationAPIService.CancelBatchOperation")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/batch-operations/{batchOperationKey}/cancellation"
@@ -212,7 +212,7 @@ func (a *BatchOperationAPIService) getBatchOperationExecuteUnmarked(r ApiGetBatc
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BatchOperationAPIService.GetBatchOperation")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/batch-operations/{batchOperationKey}"
@@ -353,7 +353,7 @@ func (a *BatchOperationAPIService) resumeBatchOperationExecuteUnmarked(r ApiResu
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BatchOperationAPIService.ResumeBatchOperation")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/batch-operations/{batchOperationKey}/resumption"
@@ -512,7 +512,7 @@ func (a *BatchOperationAPIService) searchBatchOperationItemsExecuteUnmarked(r Ap
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BatchOperationAPIService.SearchBatchOperationItems")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/batch-operation-items/search"
@@ -648,7 +648,7 @@ func (a *BatchOperationAPIService) searchBatchOperationsExecuteUnmarked(r ApiSea
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BatchOperationAPIService.SearchBatchOperations")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/batch-operations/search"
@@ -779,7 +779,7 @@ func (a *BatchOperationAPIService) suspendBatchOperationExecuteUnmarked(r ApiSus
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BatchOperationAPIService.SuspendBatchOperation")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/batch-operations/{batchOperationKey}/suspension"

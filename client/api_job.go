@@ -73,7 +73,7 @@ func (a *JobAPIService) activateJobsExecuteUnmarked(r ApiActivateJobsRequest) (*
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "JobAPIService.ActivateJobs")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/jobs/activation"
@@ -234,7 +234,7 @@ func (a *JobAPIService) completeJobExecuteUnmarked(r ApiCompleteJobRequest) (*ht
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "JobAPIService.CompleteJob")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/jobs/{jobKey}/completion"
@@ -395,7 +395,7 @@ func (a *JobAPIService) failJobExecuteUnmarked(r ApiFailJobRequest) (*http.Respo
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "JobAPIService.FailJob")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/jobs/{jobKey}/failure"
@@ -571,7 +571,7 @@ func (a *JobAPIService) getGlobalJobStatisticsExecuteUnmarked(r ApiGetGlobalJobS
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "JobAPIService.GetGlobalJobStatistics")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/jobs/statistics/global"
@@ -738,7 +738,7 @@ func (a *JobAPIService) getJobErrorStatisticsExecuteUnmarked(r ApiGetJobErrorSta
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "JobAPIService.GetJobErrorStatistics")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/jobs/statistics/errors"
@@ -901,7 +901,7 @@ func (a *JobAPIService) getJobTimeSeriesStatisticsExecuteUnmarked(r ApiGetJobTim
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "JobAPIService.GetJobTimeSeriesStatistics")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/jobs/statistics/time-series"
@@ -1062,7 +1062,7 @@ func (a *JobAPIService) getJobTypeStatisticsExecuteUnmarked(r ApiGetJobTypeStati
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "JobAPIService.GetJobTypeStatistics")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/jobs/statistics/by-types"
@@ -1223,7 +1223,7 @@ func (a *JobAPIService) getJobWorkerStatisticsExecuteUnmarked(r ApiGetJobWorkerS
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "JobAPIService.GetJobWorkerStatistics")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/jobs/statistics/by-workers"
@@ -1384,7 +1384,7 @@ func (a *JobAPIService) searchJobsExecuteUnmarked(r ApiSearchJobsRequest) (*JobS
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "JobAPIService.SearchJobs")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/jobs/search"
@@ -1542,7 +1542,7 @@ func (a *JobAPIService) throwJobErrorExecuteUnmarked(r ApiThrowJobErrorRequest) 
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "JobAPIService.ThrowJobError")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/jobs/{jobKey}/error"
@@ -1706,7 +1706,7 @@ func (a *JobAPIService) updateJobExecuteUnmarked(r ApiUpdateJobRequest) (*http.R
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "JobAPIService.UpdateJob")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/jobs/{jobKey}"
@@ -1870,7 +1870,7 @@ func (a *JobAPIService) updateJobsBatchOperationExecuteUnmarked(r ApiUpdateJobsB
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "JobAPIService.UpdateJobsBatchOperation")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/jobs/batch-update"

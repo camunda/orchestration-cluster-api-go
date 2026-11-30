@@ -69,7 +69,7 @@ func (a *IncidentAPIService) getIncidentExecuteUnmarked(r ApiGetIncidentRequest)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "IncidentAPIService.GetIncident")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/incidents/{incidentKey}"
@@ -239,7 +239,7 @@ func (a *IncidentAPIService) getProcessInstanceStatisticsByDefinitionExecuteUnma
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "IncidentAPIService.GetProcessInstanceStatisticsByDefinition")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/incidents/statistics/process-instances-by-definition"
@@ -401,7 +401,7 @@ func (a *IncidentAPIService) getProcessInstanceStatisticsByErrorExecuteUnmarked(
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "IncidentAPIService.GetProcessInstanceStatisticsByError")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/incidents/statistics/process-instances-by-error"
@@ -560,7 +560,7 @@ func (a *IncidentAPIService) resolveIncidentExecuteUnmarked(r ApiResolveIncident
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "IncidentAPIService.ResolveIncident")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/incidents/{incidentKey}/resolution"
@@ -721,7 +721,7 @@ func (a *IncidentAPIService) searchIncidentsExecuteUnmarked(r ApiSearchIncidents
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "IncidentAPIService.SearchIncidents")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/incidents/search"

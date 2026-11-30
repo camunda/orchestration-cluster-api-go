@@ -67,7 +67,7 @@ func (a *ExportingAPIService) getClusterExportingStatusExecuteUnmarked(r ApiGetC
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ExportingAPIService.GetClusterExportingStatus")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/exporting"
@@ -223,7 +223,7 @@ func (a *ExportingAPIService) getExportingStatusExecuteUnmarked(r ApiGetExportin
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ExportingAPIService.GetExportingStatus")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/exporting"
@@ -379,7 +379,7 @@ func (a *ExportingAPIService) pauseClusterExportingExecuteUnmarked(r ApiPauseClu
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ExportingAPIService.PauseClusterExporting")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/exporting/pause"
@@ -537,7 +537,7 @@ func (a *ExportingAPIService) pauseExportingExecuteUnmarked(r ApiPauseExportingR
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ExportingAPIService.PauseExporting")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/exporting/pause"
@@ -684,7 +684,7 @@ func (a *ExportingAPIService) resumeClusterExportingExecuteUnmarked(r ApiResumeC
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ExportingAPIService.ResumeClusterExporting")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/exporting/resume"
@@ -822,7 +822,7 @@ func (a *ExportingAPIService) resumeExportingExecuteUnmarked(r ApiResumeExportin
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ExportingAPIService.ResumeExporting")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/exporting/resume"

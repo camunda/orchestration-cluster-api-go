@@ -64,7 +64,7 @@ them here:
 | `tools/apicompat/` | Stable-branch API compatibility checker (separate module, so its `golang.org/x/exp` dependency never reaches SDK consumers). |
 | `scripts/generate.sh` | Pipeline orchestrator: bundle → fetch-proto → normalize-spec → openapi-generator → buf → post-process → gofmt → build. |
 | `scripts/bundle-spec.sh`, `scripts/fetch-proto.sh` | Fetch the OpenAPI spec and `gateway.proto` (pinned to `$SPEC_REF`). |
-| `scripts/postprocess.py`, `scripts/hooks/` | Numbered post-processing hooks: Domain Type System, semantic field types, generator-quirk fixes, version-skew tolerance, clearable date fields (`x-clearable`, see `scripts/normalize-spec.py`), credential redaction in the `Debug` request/response dumps, pre-send marking of `prepareRequest`/`Debug`-dump errors, then the facade (delegates to `cmd/facadegen`). Primary edit surface for fixing generated output. |
+| `scripts/postprocess.py`, `scripts/hooks/` | Numbered post-processing hooks: Domain Type System, semantic field types, generator-quirk fixes, version-skew tolerance, clearable date fields (`x-clearable`, see `scripts/normalize-spec.py`), credential redaction and body omission in the `Debug` request/response dumps, pre-send marking of `prepareRequest`/`Debug`-dump errors, then the facade (delegates to `cmd/facadegen`). Primary edit surface for fixing generated output. |
 | `external-spec/bundled/` | Bundled spec (`rest-api.bundle.json`) + `spec-metadata.json`. Generator inputs. |
 | `scripts/normalize-spec.py` | Rewrites properties typed by an `x-clearable` schema (`ClearableDateTime`) to a nullable `date-time` marked `x-clearable`, so they generate as `time.Time`; hook 09 then adds `Clear<Field>`. Writes the generator input `external-spec/generator/rest-api.json` (gitignored). |
 | `external-spec/proto/` | Fetched `gateway.proto`. Generator input. |
@@ -208,6 +208,12 @@ pkg.go.dev indexes the tag. Never push a release tag by hand.
   whose major disagrees with the module path. A `BREAKING CHANGE:` footer would cause
   exactly that, so CI's `breaking-change-guard` rejects it unless the PR carries the
   `breaking-change-approved` label.
+- The `security-gate` job (camunda/sdk-infra's shared `sdk-security-gate.yml`) checks the
+  branch being released for open code scanning, Dependabot and secret scanning alerts,
+  and the release job needs it. It runs in `mode: report` during rollout, so findings
+  are only warnings. For a hotfix release once it enforces, set the
+  `SECURITY_GATE_OVERRIDE_REASON` and `SECURITY_GATE_OVERRIDE_EXPIRES` (`YYYY-MM-DD`, at
+  most 30 days ahead) repo variables, and delete them afterwards.
 
 ### API compatibility on stable branches
 

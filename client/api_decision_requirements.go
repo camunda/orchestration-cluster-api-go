@@ -69,7 +69,7 @@ func (a *DecisionRequirementsAPIService) getDecisionRequirementsExecuteUnmarked(
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DecisionRequirementsAPIService.GetDecisionRequirements")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/decision-requirements/{decisionRequirementsKey}"
@@ -234,7 +234,7 @@ func (a *DecisionRequirementsAPIService) getDecisionRequirementsXMLExecuteUnmark
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DecisionRequirementsAPIService.GetDecisionRequirementsXML")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/decision-requirements/{decisionRequirementsKey}/xml"
@@ -402,7 +402,7 @@ func (a *DecisionRequirementsAPIService) searchDecisionRequirementsExecuteUnmark
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DecisionRequirementsAPIService.SearchDecisionRequirements")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/decision-requirements/search"

@@ -73,7 +73,7 @@ func (a *ConditionalAPIService) evaluateConditionalsExecuteUnmarked(r ApiEvaluat
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ConditionalAPIService.EvaluateConditionals")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/conditionals/evaluation"

@@ -79,7 +79,7 @@ func (a *ProcessInstanceAPIService) assignProcessInstanceBusinessIdExecuteUnmark
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessInstanceAPIService.AssignProcessInstanceBusinessId")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/process-instances/{processInstanceKey}/business-id-assignment"
@@ -243,7 +243,7 @@ func (a *ProcessInstanceAPIService) cancelProcessInstanceExecuteUnmarked(r ApiCa
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessInstanceAPIService.CancelProcessInstance")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/process-instances/{processInstanceKey}/cancellation"
@@ -420,7 +420,7 @@ func (a *ProcessInstanceAPIService) cancelProcessInstancesBatchOperationExecuteU
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessInstanceAPIService.CancelProcessInstancesBatchOperation")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/process-instances/cancellation"
@@ -588,7 +588,7 @@ func (a *ProcessInstanceAPIService) createProcessInstanceExecuteUnmarked(r ApiCr
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessInstanceAPIService.CreateProcessInstance")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/process-instances"
@@ -760,7 +760,7 @@ func (a *ProcessInstanceAPIService) deleteProcessInstanceExecuteUnmarked(r ApiDe
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessInstanceAPIService.DeleteProcessInstance")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/process-instances/{processInstanceKey}/deletion"
@@ -934,7 +934,7 @@ func (a *ProcessInstanceAPIService) deleteProcessInstancesBatchOperationExecuteU
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessInstanceAPIService.DeleteProcessInstancesBatchOperation")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/process-instances/deletion"
@@ -1092,7 +1092,7 @@ func (a *ProcessInstanceAPIService) getProcessInstanceExecuteUnmarked(r ApiGetPr
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessInstanceAPIService.GetProcessInstance")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/process-instances/{processInstanceKey}"
@@ -1257,7 +1257,7 @@ func (a *ProcessInstanceAPIService) getProcessInstanceCallHierarchyExecuteUnmark
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessInstanceAPIService.GetProcessInstanceCallHierarchy")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/process-instances/{processInstanceKey}/call-hierarchy"
@@ -1422,7 +1422,7 @@ func (a *ProcessInstanceAPIService) getProcessInstanceSequenceFlowsExecuteUnmark
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessInstanceAPIService.GetProcessInstanceSequenceFlows")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/process-instances/{processInstanceKey}/sequence-flows"
@@ -1576,7 +1576,7 @@ func (a *ProcessInstanceAPIService) getProcessInstanceStatisticsExecuteUnmarked(
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessInstanceAPIService.GetProcessInstanceStatistics")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/process-instances/{processInstanceKey}/statistics/element-instances"
@@ -1730,7 +1730,7 @@ func (a *ProcessInstanceAPIService) getProcessInstanceWaitStateStatisticsExecute
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessInstanceAPIService.GetProcessInstanceWaitStateStatistics")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/process-instances/{processInstanceKey}/statistics/wait-states"
@@ -1893,7 +1893,7 @@ func (a *ProcessInstanceAPIService) migrateProcessInstanceExecuteUnmarked(r ApiM
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessInstanceAPIService.MigrateProcessInstance")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/process-instances/{processInstanceKey}/migration"
@@ -2059,7 +2059,7 @@ func (a *ProcessInstanceAPIService) migrateProcessInstancesBatchOperationExecute
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessInstanceAPIService.MigrateProcessInstancesBatchOperation")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/process-instances/migration"
@@ -2225,7 +2225,7 @@ func (a *ProcessInstanceAPIService) modifyProcessInstanceExecuteUnmarked(r ApiMo
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessInstanceAPIService.ModifyProcessInstance")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/process-instances/{processInstanceKey}/modification"
@@ -2382,7 +2382,7 @@ func (a *ProcessInstanceAPIService) modifyProcessInstancesBatchOperationExecuteU
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessInstanceAPIService.ModifyProcessInstancesBatchOperation")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/process-instances/modification"
@@ -2545,7 +2545,7 @@ func (a *ProcessInstanceAPIService) resolveIncidentsBatchOperationExecuteUnmarke
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessInstanceAPIService.ResolveIncidentsBatchOperation")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/process-instances/incident-resolution"
@@ -2703,7 +2703,7 @@ func (a *ProcessInstanceAPIService) resolveProcessInstanceIncidentsExecuteUnmark
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessInstanceAPIService.ResolveProcessInstanceIncidents")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/process-instances/{processInstanceKey}/incident-resolution"
@@ -2874,7 +2874,7 @@ func (a *ProcessInstanceAPIService) resumeProcessInstanceExecuteUnmarked(r ApiRe
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessInstanceAPIService.ResumeProcessInstance")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/process-instances/{processInstanceKey}/resumption"
@@ -3040,7 +3040,7 @@ func (a *ProcessInstanceAPIService) resumeProcessInstancesBatchOperationExecuteU
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessInstanceAPIService.ResumeProcessInstancesBatchOperation")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/process-instances/resumption"
@@ -3209,7 +3209,7 @@ func (a *ProcessInstanceAPIService) searchProcessInstanceIncidentsExecuteUnmarke
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessInstanceAPIService.SearchProcessInstanceIncidents")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/process-instances/{processInstanceKey}/incidents/search"
@@ -3379,7 +3379,7 @@ func (a *ProcessInstanceAPIService) searchProcessInstancesExecuteUnmarked(r ApiS
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessInstanceAPIService.SearchProcessInstances")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/process-instances/search"
@@ -3540,7 +3540,7 @@ func (a *ProcessInstanceAPIService) suspendProcessInstanceExecuteUnmarked(r ApiS
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessInstanceAPIService.SuspendProcessInstance")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/process-instances/{processInstanceKey}/suspension"
@@ -3706,7 +3706,7 @@ func (a *ProcessInstanceAPIService) suspendProcessInstancesBatchOperationExecute
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessInstanceAPIService.SuspendProcessInstancesBatchOperation")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/process-instances/suspension"
