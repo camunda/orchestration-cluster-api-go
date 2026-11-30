@@ -2,6 +2,7 @@ package retry
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -114,5 +115,42 @@ func TestRedirectAfterUnknownAttemptIsAdmitted(t *testing.T) {
 	req2, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/v2/jobs/5/failure", strings.NewReader(`{}`))
 	if _, err := redirectClient(5).Do(req2); err == nil {
 		t.Fatal("independent command admitted after an applied one")
+	}
+}
+
+// Resending a clone of the final request of a successful 307 chain is not a
+// fresh continuation: continuation admission is single-use, so the clone is
+// refused like any other second terminal command.
+func TestResentRedirectHopAfterSuccessIsRefused(t *testing.T) {
+	var targets atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v2/jobs/5/completion" {
+			w.Header().Set("Location", "/moved/v2/jobs/5/completion")
+			w.WriteHeader(http.StatusTemporaryRedirect)
+			return
+		}
+		targets.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	ctx := WithCommandTrace(context.Background(), &CommandTrace{Scope: 6})
+	hc := redirectClient(6)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/v2/jobs/5/completion", strings.NewReader(`{}`))
+	resp, err := hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finish(resp)
+	if resp.StatusCode != http.StatusNoContent || resp.Request.Response == nil {
+		t.Fatalf("status %d, want 204 after a redirect", resp.StatusCode)
+	}
+	clone := resp.Request.Clone(resp.Request.Context())
+	clone.Body = io.NopCloser(strings.NewReader(`{}`))
+	if r2, err := hc.Transport.RoundTrip(clone); err == nil {
+		finish(r2)
+		t.Fatal("resent redirect hop admitted after the command succeeded")
+	}
+	if n := targets.Load(); n != 1 {
+		t.Fatalf("redirect target sent %d times, want 1", n)
 	}
 }

@@ -933,6 +933,10 @@ type invocation struct {
 	trace  *CommandTrace
 	res    reservation
 	active atomic.Bool
+	// continued is set once a redirect hop has continued this invocation:
+	// continuation admission is single-use, so a resent clone of a hop's
+	// request is checked like any other command.
+	continued atomic.Bool
 }
 
 // activeInvocation returns the in-progress invocation ctx belongs to, or nil.
@@ -995,7 +999,7 @@ func (t *TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		inv.command, inv.res, inv.kind = prev.command, prev.res, prev.kind
 	}
 	continuation := uint64(0)
-	if prev != nil {
+	if prev != nil && prev.continued.CompareAndSwap(false, true) {
 		continuation = inv.command
 	}
 	if berr := tr.beginCommand(inv.res, continuation); berr != nil {
