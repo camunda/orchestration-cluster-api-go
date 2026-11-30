@@ -514,6 +514,11 @@ func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Res
 	if t == nil {
 		return
 	}
+	// A supplied RoundTripper may omit Response.Request; restore it so the
+	// SDK's mapped error can be attached to this traced command.
+	if resp != nil && resp.Request == nil {
+		resp.Request = req
+	}
 	p := strings.TrimSuffix(req.URL.Path, "/")
 	t.record(TracedCommand{
 		JobKey: path.Base(path.Dir(p)),

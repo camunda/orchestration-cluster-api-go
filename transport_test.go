@@ -322,3 +322,27 @@ func TestWithJobCommandRetryReuseDoesNotLeak(t *testing.T) {
 		t.Fatalf("margin = %v, want 2", b.JobCommandRetry.LeaseMargin)
 	}
 }
+
+// With a supplied HTTP client, non-job requests reach the supplied transport
+// directly: a 504 response body is not buffered by the SDK.
+func TestWithHTTPClientPassesNonJobRequestsThrough(t *testing.T) {
+	var got *http.Response
+	mine := &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+		got = okResponse(r)
+		got.StatusCode = http.StatusGatewayTimeout
+		return got, nil
+	})}
+	c, err := New(WithHTTPClient(mine))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	req, _ := http.NewRequest(http.MethodGet, "http://x/v2/topology", nil)
+	resp, err := c.Raw().GetConfig().HTTPClient.Transport.RoundTrip(req)
+	if err != nil {
+		t.Fatalf("RoundTrip: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.Body != got.Body {
+		t.Fatal("non-job response body was wrapped or buffered")
+	}
+}

@@ -504,6 +504,20 @@ func withJobCommandTracking(hc *http.Client, clk retry.Clock, rnd retry.Random) 
 	if base == nil {
 		base = http.DefaultTransport
 	}
-	cp.Transport = &retry.Transport{Base: &retry.PreSendTracer{Base: base}, Cfg: retry.Config{MaxAttempts: 1}, Clock: clk, Random: rnd, NonIdempotent: isJobCommand}
+	guarded := &retry.Transport{Base: &retry.PreSendTracer{Base: base}, Cfg: retry.Config{MaxAttempts: 1}, Clock: clk, Random: rnd, NonIdempotent: isJobCommand}
+	cp.Transport = jobCommandRouter{jobs: guarded, other: base}
 	return &cp
+}
+
+// jobCommandRouter sends job commands through the tracking layer and every
+// other request straight to the supplied transport, unchanged.
+type jobCommandRouter struct {
+	jobs, other http.RoundTripper
+}
+
+func (r jobCommandRouter) RoundTrip(req *http.Request) (*http.Response, error) {
+	if isJobCommand(req) {
+		return r.jobs.RoundTrip(req)
+	}
+	return r.other.RoundTrip(req)
 }
