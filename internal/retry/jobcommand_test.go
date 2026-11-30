@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -504,5 +505,68 @@ func TestNestedJobCommandLayersShareResult(t *testing.T) {
 	}
 	if _, err := outer.RoundTrip(jobCmd(t, "completion", `{}`, ctx)); !errors.Is(err, ErrTerminalCommandRefused) {
 		t.Fatalf("second command err = %v, want refusal", err)
+	}
+}
+
+// echoRT answers 204 and keeps the request it sent on the response, as
+// net/http does, so the response's context is the one the layer sent with.
+type echoRT struct {
+	mu   sync.Mutex
+	sent int
+}
+
+func (e *echoRT) RoundTrip(req *http.Request) (*http.Response, error) {
+	e.mu.Lock()
+	e.sent++
+	e.mu.Unlock()
+	return &http.Response{StatusCode: 204, Header: http.Header{}, Body: http.NoBody, Request: req}, nil
+}
+
+// A request or response context reused for a later terminal command must go
+// through reservation and recording, so the command is refused after a
+// success or a seal, also when sent through a nested layer, concurrently.
+func TestReusedResponseContextIsReservedAndRecorded(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		seal bool
+	}{{"after success", false}, {"after seal", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			trace := &CommandTrace{}
+			ctx := WithCommandTrace(context.Background(), trace)
+			base := &echoRT{}
+			inner := strictTransport(base)
+			outer := strictTransport(inner)
+			resp, err := outer.RoundTrip(jobCmd(t, "completion", `{}`, ctx))
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if tc.seal {
+				trace.Seal("7")
+			}
+			reused := resp.Request.Context()
+			var wg sync.WaitGroup
+			for _, rt := range []http.RoundTripper{outer, inner, outer, inner} {
+				for _, kind := range []string{"completion", "failure", "error"} {
+					wg.Add(1)
+					go func(rt http.RoundTripper, kind string) {
+						defer wg.Done()
+						r, err := rt.RoundTrip(jobCmd(t, kind, `{}`, reused))
+						if r != nil {
+							r.Body.Close()
+						}
+						if !errors.Is(err, ErrTerminalCommandRefused) {
+							t.Errorf("%s with reused context: err = %v, want refusal", kind, err)
+						}
+					}(rt, kind)
+				}
+			}
+			wg.Wait()
+			base.mu.Lock()
+			defer base.mu.Unlock()
+			if base.sent != 1 {
+				t.Fatalf("sent %d commands, want 1", base.sent)
+			}
+		})
 	}
 }

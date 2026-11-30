@@ -10,6 +10,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -138,8 +139,8 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	if result == nil {
 		// A nested layer shares the owning layer's result, so an unknown
 		// outcome seen only by the inner layer still reaches the trace.
-		if owned, ok := ctx.Value(traceOwnedKey{}).(*JobCommandResult); ok && owned != nil {
-			result = owned
+		if owned := ownedFrom(ctx, req); owned != nil {
+			result = owned.result
 		} else {
 			result = &JobCommandResult{}
 		}
@@ -150,7 +151,11 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	// A nested job-command layer (an SDK HTTP client reused inside another
 	// client) sees a request an outer layer already reserved: the outer layer
 	// owns reservation and recording, so the inner one only sends.
-	if trace := traceFrom(ctx); trace != nil && ctx.Value(traceOwnedKey{}) == nil {
+	// Ownership is live only while the owning layer's RoundTrip runs: a
+	// request or response context reused for a later command (after success
+	// or after the job is sealed) carries a stale marker and is reserved and
+	// recorded afresh, so the trace refuses it.
+	if trace := traceFrom(ctx); trace != nil && ownedFrom(ctx, req) == nil {
 		if berr := trace.begin(jobKeyOf(req)); berr != nil {
 			// A RoundTripper must close the request body even on error.
 			if req.Body != nil {
@@ -159,8 +164,13 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			return nil, berr
 		}
 		orig := req
-		defer func() { traceJobCommand(orig, result, resp, err) }()
-		req = req.WithContext(context.WithValue(ctx, traceOwnedKey{}, result))
+		owner := &ownedCommand{result: result, jobKey: jobKeyOf(req)}
+		owner.active.Store(true)
+		defer func() {
+			owner.active.Store(false)
+			traceJobCommand(orig, result, resp, err)
+		}()
+		req = req.WithContext(context.WithValue(ctx, traceOwnedKey{}, owner))
 		ctx = req.Context()
 	}
 
@@ -389,9 +399,28 @@ func (t *CommandTrace) Seal(jobKey string) bool {
 type traceKey struct{}
 
 // traceOwnedKey marks a request whose job command an outer layer has
-// already reserved in its trace. Its value is the owning layer's
-// *JobCommandResult, which nested layers record into.
+// already reserved in its trace. Its value is an *ownedCommand.
 type traceOwnedKey struct{}
+
+// ownedCommand is the reservation an outer job-command layer holds for one
+// in-flight request. Nested layers record into result while active is set;
+// once the owning RoundTrip returns the marker is stale, so a context reused
+// from that request or its response cannot skip reservation and recording.
+type ownedCommand struct {
+	result *JobCommandResult
+	jobKey string
+	active atomic.Bool
+}
+
+// ownedFrom returns the live reservation an outer layer holds for req's job,
+// or nil when there is none (or it has already completed).
+func ownedFrom(ctx context.Context, req *http.Request) *ownedCommand {
+	o, _ := ctx.Value(traceOwnedKey{}).(*ownedCommand)
+	if o == nil || !o.active.Load() || o.jobKey != jobKeyOf(req) {
+		return nil
+	}
+	return o
+}
 
 // WithCommandTrace attaches t to ctx; job commands sent with ctx are recorded in it.
 func WithCommandTrace(ctx context.Context, t *CommandTrace) context.Context {
