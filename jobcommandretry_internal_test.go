@@ -871,21 +871,28 @@ func TestActivatedJobHelperConcurrentRecordsEachOutcome(t *testing.T) {
 // recorded as not applied, so a swallowed failure followed by an unrelated
 // handler error still fails the job.
 func TestActivatedJobHelperPreSendFailureStillFailsJob(t *testing.T) {
-	srv := newAckServer(t, http.StatusNoContent)
-	c, _ := newAckClient(t, srv.URL)
-	job := &Job{key: "9", retries: 3}
-	ctx := context.WithValue(context.Background(), camundaapi.ContextServerIndex, 99)
-	vars, err := c.invokeHandler(context.Background(), func(_ context.Context, j *Job) (map[string]any, error) {
-		if herr := c.CompleteActivatedJob(ctx, j, nil); herr == nil {
-			t.Error("expected the out-of-range server index to fail")
-		}
-		return nil, errors.New("unrelated")
-	}, job, nil)
-	c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
-	if got := srv.completions.Load(); got != 0 {
-		t.Errorf("completeJob requests = %d, want 0", got)
-	}
-	if got := srv.failures.Load(); got != 1 {
-		t.Errorf("failJob requests = %d, want 1", got)
+	// Debug routes the helpers through the generated client, whose
+	// server-selection error must be marked pre-send too.
+	for _, debug := range []bool{false, true} {
+		t.Run(fmt.Sprintf("debug=%t", debug), func(t *testing.T) {
+			srv := newAckServer(t, http.StatusNoContent)
+			c, _ := newAckClient(t, srv.URL)
+			c.raw.GetConfig().Debug = debug
+			job := &Job{key: "9", retries: 3}
+			ctx := context.WithValue(context.Background(), camundaapi.ContextServerIndex, 99)
+			vars, err := c.invokeHandler(context.Background(), func(_ context.Context, j *Job) (map[string]any, error) {
+				if herr := c.CompleteActivatedJob(ctx, j, nil); herr == nil {
+					t.Error("expected the out-of-range server index to fail")
+				}
+				return nil, errors.New("unrelated")
+			}, job, nil)
+			c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+			if got := srv.completions.Load(); got != 0 {
+				t.Errorf("completeJob requests = %d, want 0", got)
+			}
+			if got := srv.failures.Load(); got != 1 {
+				t.Errorf("failJob requests = %d, want 1", got)
+			}
+		})
 	}
 }

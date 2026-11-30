@@ -7,6 +7,10 @@ raised before the HTTP send yet carried no marker:
 
 * ``prepareRequest`` failures (body serialization, multipart/form building, URL
   parsing), and
+* ``ServerURLWithContext`` (server-selection) failures in every ``api_*.go``
+  operation, raised before ``prepareRequest`` (reached e.g. with
+  ``Configuration.Debug`` set, when the activated-job helpers use the generated
+  client), and
 * the ``Configuration.Debug`` request dump in ``callAPI`` (``redactedDumpRequestOut``,
   added by hook 11), which runs before ``HTTPClient.Do``.
 
@@ -17,6 +21,7 @@ not import ``internal/retry``: the marker is matched by method, not by type.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 _DEBUG_DUMP = (
@@ -79,8 +84,30 @@ def _replace_once(text: str, old: str, new: str, path: Path) -> str:
     return text.replace(old, new)
 
 
+_SERVER_URL_RE = re.compile(
+    r"(localBasePath, err := a\.client\.cfg\.ServerURLWithContext\([^\n]*\)\n"
+    r"\tif err != nil \{\n\t\treturn [^\n]*?)&GenericOpenAPIError\{error: err\.Error\(\)\}\n"
+)
+
+
+def _mark_server_url_errors(client_dir: Path) -> int:
+    total = 0
+    for api in sorted(client_dir.glob("api_*.go")):
+        text = api.read_text(encoding="utf-8")
+        new, n = _SERVER_URL_RE.subn(r"\1markPreSend(&GenericOpenAPIError{error: err.Error()})\n", text)
+        unmarked = text.count("ServerURLWithContext(") - n - text.count("markPreSend(&GenericOpenAPIError")
+        if unmarked:
+            raise RuntimeError(f"{api.name}: {unmarked} ServerURLWithContext call(s) not in the expected shape")
+        if n:
+            api.write_text(new, encoding="utf-8")
+            total += n
+    return total
+
+
 def run(ctx) -> None:
     client_dir: Path = ctx["client_dir"]
+    n = _mark_server_url_errors(client_dir)
+    print(f"    marked {n} generated server-selection errors pre-send")
     path = client_dir / "client.go"
     text = path.read_text(encoding="utf-8")
     if "func markPreSend(" in text:
