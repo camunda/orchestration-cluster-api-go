@@ -110,8 +110,8 @@ func TestRawCompleteJobTruncatedRejectionIsUnknownOutcome(t *testing.T) {
 					t.Error(err)
 					return
 				}
-				defer conn.Close()
-				fmt.Fprintf(rw, "HTTP/1.1 %d %s\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"tit", status, http.StatusText(status))
+				defer func() { _ = conn.Close() }()
+				_, _ = fmt.Fprintf(rw, "HTTP/1.1 %d %s\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"tit", status, http.StatusText(status))
 				_ = rw.Flush()
 			}))
 			t.Cleanup(srv.Close)

@@ -792,9 +792,9 @@ type tracedBody struct {
 
 func (b *tracedBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
-	switch {
-	case err == nil:
-	case err == io.EOF: //nolint:errorlint // bare io.EOF is the clean-end sentinel
+	switch err { //nolint:errorlint // bare io.EOF is the clean-end sentinel
+	case nil:
+	case io.EOF: // bare io.EOF is the clean-end sentinel
 		// Only a bare io.EOF is a clean end of body (the io.Reader contract).
 		b.settle(nil, false)
 	default:
