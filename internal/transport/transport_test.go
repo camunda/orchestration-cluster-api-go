@@ -153,3 +153,17 @@ func TestDrainAndRestorePreservesReadError(t *testing.T) {
 		t.Fatalf("replayed %q, %v; want the bytes then the read error", data, err)
 	}
 }
+
+// The backpressure observer inspects a capped prefix but never truncates the
+// body: a downstream size limit must still see an oversized response.
+func TestDrainAndRestoreKeepsBodyBeyondInspectedPrefix(t *testing.T) {
+	big := strings.Repeat("x", maxInspect+5)
+	resp := &http.Response{Body: io.NopCloser(strings.NewReader(big))}
+	if got := drainAndRestore(resp); len(got) != maxInspect {
+		t.Fatalf("inspected %d bytes", len(got))
+	}
+	data, err := io.ReadAll(resp.Body)
+	if err != nil || len(data) != len(big) {
+		t.Fatalf("restored %d bytes, %v; want %d", len(data), err, len(big))
+	}
+}

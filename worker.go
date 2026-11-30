@@ -502,8 +502,8 @@ func (c *CamundaClient) checkHandlerLedger(job *Job, trace *retry.CommandTrace, 
 		// A failed command with an unknown outcome that no helper logged (for
 		// example the generated CompleteJob, whose error the handler swallowed)
 		// gets its aggregated warning here, once.
-		if tc.Failed && tc.Result.Unknown && tc.Result.Settled == 0 && !tc.Logged {
-			c.reportJobCommandFailure(trace, jobCommandName(tc.Kind), job.key, jobCommandUnknown, tc.Result.Attempts,
+		if tc.Failed && tc.Result.Unknown && tc.Result.Settled == 0 && trace.ClaimLoggedCommand(tc.ID()) {
+			c.logJobCommandFailure(jobCommandName(tc.Kind), job.key, jobCommandUnknown, tc.Result.Attempts,
 				errors.New("the handler discarded the command error"))
 		}
 		cause := err
@@ -643,16 +643,21 @@ func (c *CamundaClient) runActivatedJobCommand(ctx context.Context, command stri
 	if err != nil {
 		outcome = aggregateOutcome(classifyRESTJobCommandErr(err), policy.Result.Unknown)
 	}
-	if !recorded.Load() {
+	id := recorded.Load()
+	if id == 0 {
 		// The transport chain did not record it (a client built with
 		// WithHTTPClient bypasses the SDK chain): record the attempt here.
-		ledger.RecordHelper(job.key, jobCommandSegment(command), *policy.Result,
+		id = ledger.RecordHelper(job.key, jobCommandSegment(command), *policy.Result,
 			err != nil && outcome == jobCommandUnknown, err)
 	}
 	if err == nil {
 		return nil
 	}
-	c.reportJobCommandFailure(retry.FromContext(ctx), command, job.key, outcome, policy.Result.Attempts, err)
+	// Claim this helper's own record, never the job's latest failure, so it
+	// cannot suppress another command's warning.
+	if retry.FromContext(ctx).ClaimLoggedCommand(id) {
+		c.logJobCommandFailure(command, job.key, outcome, policy.Result.Attempts, err)
+	}
 	return &jobCommandError{command: command, jobKey: job.key, err: err,
 		attempts: policy.Result.Attempts, unknown: policy.Result.Unknown, logged: true}
 }

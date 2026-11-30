@@ -255,8 +255,14 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		// loop ends without another send (cutoff reached, body not re-readable).
 		// A read error is kept: whoever reads the retained body gets it, so a
 		// truncated response is not mistaken for a complete one.
-		data, rerr := io.ReadAll(io.LimitReader(resp.Body, maxBodySniff))
+		// The response-size limit is enforced here, per attempt, so an
+		// oversized retryable response (a 503 included) is an unknown outcome
+		// rather than being retried as not applied or silently cut short.
+		data, rerr := io.ReadAll(io.LimitReader(resp.Body, MaxJobCommandBody+1))
 		_ = resp.Body.Close()
+		if rerr == nil && int64(len(data)) > MaxJobCommandBody {
+			data, rerr = data[:MaxJobCommandBody], ErrResponseBodyTooLarge
+		}
 		var body io.Reader = bytes.NewReader(data)
 		if rerr != nil {
 			body = io.MultiReader(body, errReader{rerr})
@@ -313,6 +319,8 @@ type TracedCommand struct {
 	resp *http.Response
 	// mapped is the error the SDK built from resp (see AttachResponseError).
 	mapped error
+	// id identifies the record within its CommandTrace (see ClaimLoggedCommand).
+	id uint64
 	// invocation identifies the TraceTransport call that sent the command (0
 	// when none did), so the outer layer recognises a command an inner retry
 	// layer already recorded without comparing error values.
@@ -330,6 +338,7 @@ func (c *TracedCommand) produced(err error) bool {
 type CommandTrace struct {
 	mu       sync.Mutex
 	commands []TracedCommand
+	nextID   uint64
 }
 
 type traceKey struct{}
@@ -379,24 +388,50 @@ func (t *CommandTrace) PossiblyApplied(jobKey string) (TracedCommand, bool) {
 }
 
 // ClaimLogged claims the failure log of the most recent failed command for
-// jobKey: it reports true (and marks the command logged) for the first caller
-// only, so a command's failure is logged exactly once whichever path sees it.
-// With no failed command recorded it reports true: nothing else can log it.
-func (t *CommandTrace) ClaimLogged(jobKey string) bool {
-	if t == nil {
+// jobKey that produced err: it reports true (and marks that command logged)
+// for the first caller only, so a command's failure is logged exactly once
+// whichever path sees it. The claim is keyed on the command that produced err,
+// never on the latest failure, so one command's log cannot suppress another's.
+// With no recorded command that produced err it reports true: nothing else
+// can log it.
+func (t *CommandTrace) ClaimLogged(jobKey string, err error) bool {
+	if t == nil || err == nil {
 		return true
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for i := len(t.commands) - 1; i >= 0; i-- {
-		if c := &t.commands[i]; c.JobKey == jobKey && c.Failed {
-			if c.Logged {
-				return false
-			}
-			c.Logged = true
-			return true
+		if c := &t.commands[i]; c.JobKey == jobKey && c.Failed && c.produced(err) {
+			return claim(c)
 		}
 	}
+	return true
+}
+
+// ID identifies the record within its CommandTrace (0 for none).
+func (c TracedCommand) ID() uint64 { return c.id }
+
+// ClaimLoggedCommand claims the failure log of the specific command record id
+// (see TracedCommand.ID and WithRecordProbe); see ClaimLogged.
+func (t *CommandTrace) ClaimLoggedCommand(id uint64) bool {
+	if t == nil || id == 0 {
+		return true
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := range t.commands {
+		if c := &t.commands[i]; c.id == id {
+			return claim(c)
+		}
+	}
+	return true
+}
+
+func claim(c *TracedCommand) bool {
+	if c.Logged {
+		return false
+	}
+	c.Logged = true
 	return true
 }
 
@@ -441,12 +476,12 @@ func (t *CommandTrace) Len() int {
 // HTTP client), so the helper's attempt is still in the ledger. err is the
 // error the helper returned (nil on success); unknown marks an outcome that
 // may have been applied.
-func (t *CommandTrace) RecordHelper(jobKey, kind string, result JobCommandResult, unknown bool, err error) {
+func (t *CommandTrace) RecordHelper(jobKey, kind string, result JobCommandResult, unknown bool, err error) uint64 {
 	if t == nil {
-		return
+		return 0
 	}
 	result.Unknown = result.Unknown || unknown
-	t.record(TracedCommand{JobKey: jobKey, Kind: kind, Result: result, Failed: err != nil, err: err})
+	return t.record(TracedCommand{JobKey: jobKey, Kind: kind, Result: result, Failed: err != nil, err: err})
 }
 
 // AttachResponseReadError records err, an error reading the body of resp, as
@@ -472,19 +507,23 @@ func AttachResponseReadError(resp *http.Response, err error) {
 	}
 }
 
-func (t *CommandTrace) record(c TracedCommand) {
+func (t *CommandTrace) record(c TracedCommand) uint64 {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.nextID++
+	c.id = t.nextID
 	t.commands = append(t.commands, c)
+	return c.id
 }
 
 type recordProbeKey struct{}
 
 // WithRecordProbe returns a context whose job command, when the transport
 // chain traces it, sets the returned flag. It tells one helper invocation
-// whether its own command was recorded, independently of concurrent ones.
-func WithRecordProbe(ctx context.Context) (context.Context, *atomic.Bool) {
-	f := new(atomic.Bool)
+// whether its own command was recorded, independently of concurrent ones, and
+// which record it is (the flag holds its ID, 0 when not recorded).
+func WithRecordProbe(ctx context.Context) (context.Context, *atomic.Uint64) {
+	f := new(atomic.Uint64)
 	return context.WithValue(ctx, recordProbeKey{}, f), f
 }
 
@@ -494,12 +533,9 @@ func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Res
 	if t == nil {
 		return
 	}
-	if f, _ := req.Context().Value(recordProbeKey{}).(*atomic.Bool); f != nil {
-		f.Store(true)
-	}
 	p := strings.TrimSuffix(req.URL.Path, "/")
 	inv, _ := req.Context().Value(invocationKey{}).(uint64)
-	t.record(TracedCommand{
+	id := t.record(TracedCommand{
 		JobKey:     path.Base(path.Dir(p)),
 		Kind:       path.Base(p),
 		Result:     *result,
@@ -508,6 +544,9 @@ func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Res
 		resp:       resp,
 		invocation: inv,
 	})
+	if f, _ := req.Context().Value(recordProbeKey{}).(*atomic.Uint64); f != nil {
+		f.Store(id)
+	}
 }
 
 // TraceTransport records job commands in the request context's CommandTrace

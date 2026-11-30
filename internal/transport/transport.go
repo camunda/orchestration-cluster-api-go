@@ -115,22 +115,40 @@ func (t *BackpressureTransport) observe(resp *http.Response) {
 	}
 }
 
-// drainAndRestore reads resp.Body (capped) and replaces it with an equivalent
-// readable reader, returning the read contents.
+// drainAndRestore reads up to 1 MiB of resp.Body and replaces it with an
+// equivalent readable reader, returning the read contents. It never truncates
+// the body: bytes beyond the inspected prefix stay readable from the original
+// body, so a size limit enforced downstream still sees an oversized response.
 func drainAndRestore(resp *http.Response) string {
 	if resp.Body == nil {
 		return ""
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	_ = resp.Body.Close()
+	orig := resp.Body
+	data, err := io.ReadAll(io.LimitReader(orig, maxInspect))
 	var body io.Reader = bytes.NewReader(data)
-	if err != nil {
+	switch {
+	case err != nil:
+		_ = orig.Close()
 		// Replay the read error after the buffered bytes, so a truncated
 		// response still reads as truncated to whoever consumes it.
 		body = io.MultiReader(body, errReader{err})
+		resp.Body = io.NopCloser(body)
+	case int64(len(data)) == maxInspect:
+		// Possibly more: keep the rest of the original body readable.
+		resp.Body = readCloser{Reader: io.MultiReader(body, orig), Closer: orig}
+	default:
+		_ = orig.Close()
+		resp.Body = io.NopCloser(body)
 	}
-	resp.Body = io.NopCloser(body)
 	return string(data)
+}
+
+// maxInspect bounds how much of a 500/503 body is inspected for backpressure.
+const maxInspect = 1 << 20
+
+type readCloser struct {
+	io.Reader
+	io.Closer
 }
 
 // errReader returns err from every Read.

@@ -550,3 +550,58 @@ func TestTraceTransportRecordsBodyReadFailure(t *testing.T) {
 		t.Fatal("clean end of body recorded as a command failure")
 	}
 }
+
+// An oversized retryable response (a 503 included) exceeds the job-command
+// body limit on the attempt it arrives in: the outcome becomes unknown, an
+// unfenced fail/error is not retried as "not applied", and reading the
+// retained body reports ErrResponseBodyTooLarge rather than a cut-short body.
+func TestJobCommandOversizedRetryableBodyIsUnknownOutcome(t *testing.T) {
+	for _, status := range []int{http.StatusServiceUnavailable, http.StatusTooManyRequests} {
+		calls := 0
+		base := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			calls++
+			big := bytes.Repeat([]byte("x"), MaxJobCommandBody+10)
+			return &http.Response{StatusCode: status, Body: io.NopCloser(bytes.NewReader(big)), Header: make(http.Header), Request: r}, nil
+		})
+		result := &JobCommandResult{}
+		ctx := WithJobCommandPolicy(context.Background(), JobCommandPolicy{Result: result})
+		resp, err := strictTransport(base).RoundTrip(jobCmd(t, "failure", `{"retries":1}`, ctx))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if calls != 1 {
+			t.Errorf("%d: calls = %d, want 1 (oversized response is not 'not applied')", status, calls)
+		}
+		if !result.Unknown {
+			t.Errorf("%d: outcome not marked unknown", status)
+		}
+		if _, rerr := io.ReadAll(resp.Body); !errors.Is(rerr, ErrResponseBodyTooLarge) {
+			t.Errorf("%d: read error = %v, want ErrResponseBodyTooLarge", status, rerr)
+		}
+	}
+}
+
+// A failure-log claim is keyed on the command that produced the error: a
+// later, already-logged failure of another command for the same job must not
+// suppress the earlier command's warning, and vice versa.
+func TestClaimLoggedKeyedOnCommand(t *testing.T) {
+	tr := &CommandTrace{}
+	errA, errB := errors.New("500"), errors.New("400")
+	idA := tr.RecordHelper("1", "completion", JobCommandResult{Attempts: 1}, true, errA)
+	idB := tr.RecordHelper("1", "failure", JobCommandResult{Attempts: 1}, false, errB)
+	if !tr.ClaimLoggedCommand(idB) {
+		t.Fatal("first claim of B refused")
+	}
+	if tr.ClaimLoggedCommand(idB) || tr.ClaimLogged("1", errB) {
+		t.Fatal("B claimed twice")
+	}
+	if !tr.ClaimLogged("1", errA) {
+		t.Fatal("A's claim suppressed by B's log")
+	}
+	if tr.ClaimLoggedCommand(idA) {
+		t.Fatal("A claimed twice")
+	}
+	if !tr.ClaimLogged("1", errors.New("unrelated")) {
+		t.Fatal("an error no command produced must still be loggable")
+	}
+}

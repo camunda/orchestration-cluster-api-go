@@ -94,7 +94,7 @@ func classifyGRPCJobCommandErr(err error) jobCommandOutcome {
 // claims it there, so each command gets exactly one record.
 func (c *CamundaClient) reportJobCommandFailure(trace *retry.CommandTrace, command, jobKey string,
 	outcome jobCommandOutcome, attempts int, err error) {
-	if !trace.ClaimLogged(jobKey) {
+	if !trace.ClaimLogged(jobKey, err) {
 		return
 	}
 	c.logJobCommandFailure(command, jobKey, outcome, attempts, err)
