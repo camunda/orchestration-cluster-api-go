@@ -10,8 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
-	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
+	camundaapi "github.com/camunda/orchestration-cluster-api-go/v10/client"
+	"github.com/camunda/orchestration-cluster-api-go/v10/internal/retry"
 )
 
 // TestActivatedJobHelperPreSendStagesStillFailJob injects a failure at each
