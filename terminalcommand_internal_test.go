@@ -11,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
 )
 
 // Camunda/orchestration-cluster-api-go#252: a job activation gets at most one
@@ -310,7 +312,7 @@ func TestUntracedOwnJobCommandErrorNeverLeadsToFailJob(t *testing.T) {
 func TestWrapErrorRecordsRequestURL(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodPost, "http://h/v2/jobs/9/completion", nil)
 	c := &CamundaClient{}
-	err := c.wrapError(&http.Response{StatusCode: 500, Request: req}, errors.New("x"))
+	err := c.wrapError(&http.Response{StatusCode: 500, Request: req}, &camundaapi.GenericOpenAPIError{})
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.requestURL != "http://h/v2/jobs/9/completion" || apiErr.requestMethod != http.MethodPost {
 		t.Fatalf("got %#v", err)

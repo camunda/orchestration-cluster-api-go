@@ -121,8 +121,19 @@ func drainAndRestore(resp *http.Response) string {
 	if resp.Body == nil {
 		return ""
 	}
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	_ = resp.Body.Close()
-	resp.Body = io.NopCloser(bytes.NewReader(data))
+	var body io.Reader = bytes.NewReader(data)
+	if err != nil {
+		// Replay the read error after the buffered bytes, so a truncated
+		// response still reads as truncated to whoever consumes it.
+		body = io.MultiReader(body, errReader{err})
+	}
+	resp.Body = io.NopCloser(body)
 	return string(data)
 }
+
+// errReader returns err from every Read.
+type errReader struct{ err error }
+
+func (r errReader) Read([]byte) (int, error) { return 0, r.err }

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
 )
@@ -125,23 +126,25 @@ func TestBuildBaseTransportUserTransportWins(t *testing.T) {
 }
 
 func TestWithHTTPClientUsedAsIs(t *testing.T) {
-	mine := &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) { return okResponse(r), nil })}
+	called := false
+	mine := &http.Client{Timeout: 7 * time.Second, Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) { called = true; return okResponse(r), nil })}
 	c, err := New(WithHTTPClient(mine))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
 	got := c.Raw().GetConfig().HTTPClient
-	if got == mine {
-		t.Fatal("expected a copy carrying the job-command guard, not the caller's client")
+	tt, ok := got.Transport.(*retry.TraceTransport)
+	if !ok || got.Timeout != mine.Timeout {
+		t.Fatalf("expected the supplied client's settings wrapped only by the job-command trace, got %#v", got)
 	}
-	if mine.Transport == nil || got.Timeout != mine.Timeout || got.Jar != mine.Jar {
-		t.Error("expected the supplied client's settings to be kept")
+	req, _ := http.NewRequest(http.MethodGet, "http://localhost:8080/v2/topology", nil)
+	resp, err := tt.RoundTrip(req)
+	if err != nil {
+		t.Fatalf("RoundTrip: %v", err)
 	}
-	// Non-job requests still go straight to the supplied transport.
-	req, _ := http.NewRequest(http.MethodGet, "http://x/v2/topology", nil)
-	resp, err := got.Do(req)
-	if err != nil || resp.StatusCode != 200 {
-		t.Fatalf("passthrough: %v %v", resp, err)
+	_ = resp.Body.Close()
+	if !called {
+		t.Error("expected requests to reach the supplied transport")
 	}
 }
 
@@ -344,18 +347,5 @@ func TestWithHTTPClientPassesNonJobRequestsThrough(t *testing.T) {
 	defer func() { _ = resp.Body.Close() }()
 	if resp.Body != got.Body {
 		t.Fatal("non-job response body was wrapped or buffered")
-	}
-}
-
-type idleCloseCounter struct{ n int }
-
-func (c *idleCloseCounter) RoundTrip(*http.Request) (*http.Response, error) { return nil, nil }
-func (c *idleCloseCounter) CloseIdleConnections()                           { c.n++ }
-
-func TestJobCommandRouterForwardsCloseIdleConnections(t *testing.T) {
-	jobs, other := &idleCloseCounter{}, &idleCloseCounter{}
-	(&http.Client{Transport: jobCommandRouter{jobs: jobs, other: other}}).CloseIdleConnections()
-	if jobs.n != 1 || other.n != 1 {
-		t.Fatalf("CloseIdleConnections not forwarded: jobs=%d other=%d", jobs.n, other.n)
 	}
 }

@@ -129,3 +129,27 @@ func (testClock) Sleep(ctx context.Context, d time.Duration) error { return ctx.
 type fixedRandom float64
 
 func (f fixedRandom) Float64() float64 { return float64(f) }
+
+type failingBody struct{ done bool }
+
+func (b *failingBody) Read(p []byte) (int, error) {
+	if !b.done {
+		b.done = true
+		return copy(p, "par"), nil
+	}
+	return 0, io.ErrUnexpectedEOF
+}
+func (b *failingBody) Close() error { return nil }
+
+// A body the backpressure observer buffers must keep its read error, so a
+// truncated 500/503 is still recognised as truncated downstream.
+func TestDrainAndRestorePreservesReadError(t *testing.T) {
+	resp := &http.Response{Body: &failingBody{}}
+	if got := drainAndRestore(resp); got != "par" {
+		t.Fatalf("drained %q", got)
+	}
+	data, err := io.ReadAll(resp.Body)
+	if string(data) != "par" || err != io.ErrUnexpectedEOF {
+		t.Fatalf("replayed %q, %v; want the bytes then the read error", data, err)
+	}
+}

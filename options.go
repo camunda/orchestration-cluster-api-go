@@ -192,12 +192,13 @@ func WithMaxIdleConnsPerHost(n int) Option {
 	return func(c *Config) { c.MaxIdleConnsPerHost, c.MaxIdleConnsPerHostPinned = n, true }
 }
 
-// WithHTTPClient supplies the *http.Client used for all REST calls. The SDK's
-// retry, backpressure, auth, and TLS layers are bypassed, so the supplied client
-// must carry everything the deployment needs. The SDK uses a shallow copy whose
-// transport wraps the supplied one only to enforce at most one terminal job
-// command per activation (single attempt, no retries); other requests pass
-// through unchanged.
+// WithHTTPClient supplies the *http.Client used for all REST calls. The client
+// is used as-is: the SDK's retry, backpressure, auth, and TLS layers are
+// bypassed, so the supplied client must carry everything the deployment needs.
+// The SDK only wraps a copy of it in a passive job-command trace (no retries,
+// no headers), so workers can attribute job-command errors and truncated
+// responses to the command rather than to the handler, and enforce at most one terminal job command per
+// activation.
 // Mutually exclusive with [WithTransport]; setting both fails [New] with a
 // configuration error.
 func WithHTTPClient(client *http.Client) Option {
