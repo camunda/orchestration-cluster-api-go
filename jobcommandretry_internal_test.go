@@ -546,33 +546,54 @@ func TestHandlerPossiblyAppliedCommandIsNotAckedAgain(t *testing.T) {
 		send     func(ctx context.Context, c *CamundaClient, j *Job) error
 		ret      error
 		warns    int
+		panics   bool
 	}{
 		{"completed then nil", []int{http.StatusNoContent},
-			func(ctx context.Context, c *CamundaClient, j *Job) error { return c.CompleteActivatedJob(ctx, j, nil) }, nil, 0},
+			func(ctx context.Context, c *CamundaClient, j *Job) error { return c.CompleteActivatedJob(ctx, j, nil) }, nil, 0, false},
 		{"completed then unrelated error", []int{http.StatusNoContent},
 			func(ctx context.Context, c *CamundaClient, j *Job) error {
 				return c.CompleteJob(ctx, JobKey(j.key), JobCompletionRequest{})
-			}, errors.New("late failure"), 0},
+			}, errors.New("late failure"), 0, false},
 		{"unknown fail swallowed, unrelated error", []int{http.StatusGatewayTimeout},
 			func(ctx context.Context, c *CamundaClient, j *Job) error {
 				return c.FailActivatedJob(ctx, j, errors.New("boom"))
-			}, errors.New("other"), 1},
+			}, errors.New("other"), 1, false},
 		{"unknown fail swallowed, nil", []int{http.StatusGatewayTimeout},
 			func(ctx context.Context, c *CamundaClient, j *Job) error {
 				return c.FailJob(ctx, JobKey(j.key), JobFailRequest{})
-			}, nil, 1},
+			}, nil, 1, false},
 		{"unknown complete swallowed, nil", []int{http.StatusGatewayTimeout},
 			func(ctx context.Context, c *CamundaClient, j *Job) error {
 				return c.CompleteJob(ctx, JobKey(j.key), JobCompletionRequest{})
-			}, nil, 1},
+			}, nil, 1, false},
 		{"unknown generated error swallowed, nil", []int{http.StatusGatewayTimeout},
 			func(ctx context.Context, c *CamundaClient, j *Job) error {
 				return c.ThrowJobError(ctx, JobKey(j.key), JobErrorRequest{ErrorCode: "E"})
-			}, nil, 1},
+			}, nil, 1, false},
+		{"500 fail swallowed, nil", []int{http.StatusInternalServerError},
+			func(ctx context.Context, c *CamundaClient, j *Job) error {
+				return c.FailActivatedJob(ctx, j, errors.New("boom"))
+			}, nil, 1, false},
+		{"502 fail swallowed, unrelated error", []int{http.StatusBadGateway},
+			func(ctx context.Context, c *CamundaClient, j *Job) error {
+				return c.FailActivatedJob(ctx, j, errors.New("boom"))
+			}, errors.New("other"), 1, false},
+		{"500 complete swallowed, nil", []int{http.StatusInternalServerError},
+			func(ctx context.Context, c *CamundaClient, j *Job) error {
+				return c.CompleteJob(ctx, JobKey(j.key), JobCompletionRequest{})
+			}, nil, 1, false},
+		{"500 fail then panic", []int{http.StatusInternalServerError},
+			func(ctx context.Context, c *CamundaClient, j *Job) error {
+				return c.FailActivatedJob(ctx, j, errors.New("boom"))
+			}, nil, 1, true},
+		{"502 fail then panic", []int{http.StatusBadGateway},
+			func(ctx context.Context, c *CamundaClient, j *Job) error {
+				return c.FailActivatedJob(ctx, j, errors.New("boom"))
+			}, nil, 1, true},
 		{"unknown error swallowed, bpmn error", []int{http.StatusGatewayTimeout},
 			func(ctx context.Context, c *CamundaClient, j *Job) error {
 				return c.ThrowActivatedJobError(ctx, j, &BpmnError{Code: "E"})
-			}, &BpmnError{Code: "E2"}, 1},
+			}, &BpmnError{Code: "E2"}, 1, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newAckServer(t, tc.statuses...)
@@ -580,6 +601,9 @@ func TestHandlerPossiblyAppliedCommandIsNotAckedAgain(t *testing.T) {
 			job := &Job{key: "9", retries: 3}
 			vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
 				_ = tc.send(ctx, c, j)
+				if tc.panics {
+					panic("after command")
+				}
 				return nil, tc.ret
 			}, job, nil)
 			before := srv.completions.Load() + srv.failures.Load() + srv.errorsN.Load()
