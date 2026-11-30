@@ -1,3 +1,10 @@
+## [10.5.1](https://github.com/camunda/orchestration-cluster-api-go/compare/v10.5.0...v10.5.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* omit credentials and bodies from debug dumps (backport [#251](https://github.com/camunda/orchestration-cluster-api-go/issues/251), [#264](https://github.com/camunda/orchestration-cluster-api-go/issues/264) to stable/10) ([#292](https://github.com/camunda/orchestration-cluster-api-go/issues/292)) ([93fd9bd](https://github.com/camunda/orchestration-cluster-api-go/commit/93fd9bd886ee0254d29085ec2b093897bbcb7c27)), closes [#1](https://github.com/camunda/orchestration-cluster-api-go/issues/1)
+
 # [10.5.0](https://github.com/camunda/orchestration-cluster-api-go/compare/v10.4.3...v10.5.0) (2026-11-30)
 
 
