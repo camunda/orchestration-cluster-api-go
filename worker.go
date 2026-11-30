@@ -633,13 +633,13 @@ func (c *CamundaClient) runActivatedJobCommand(ctx context.Context, command stri
 	if ledger != nil && retry.FromContext(ctx) != ledger {
 		ctx = retry.WithCommandTrace(ctx, ledger)
 	}
-	before := ledger.Len()
+	ctx, recorded := retry.WithRecordProbe(ctx)
 	err := send(retry.WithJobCommandPolicy(ctx, policy))
 	outcome := jobCommandFailed
 	if err != nil {
 		outcome = aggregateOutcome(classifyRESTJobCommandErr(err), policy.Result.Unknown)
 	}
-	if ledger.Len() == before {
+	if !recorded.Load() {
 		// The transport chain did not record it (a client built with
 		// WithHTTPClient bypasses the SDK chain): record the attempt here.
 		ledger.RecordHelper(job.key, jobCommandSegment(command), *policy.Result,

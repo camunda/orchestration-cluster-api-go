@@ -13,7 +13,9 @@ import (
 	"testing"
 	"time"
 
+	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/diag"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -834,5 +836,56 @@ func TestActivatedJobHelperTracedWithFreshContext(t *testing.T) {
 				t.Errorf("throwError requests = %d, want %d", got, tc.errsN)
 			}
 		})
+	}
+}
+
+// Each helper invocation records its own outcome when the transport chain does
+// not: a rejected command recorded by a concurrent helper must not hide a
+// successful one, or an unrelated handler error would fail a completed job.
+func TestActivatedJobHelperConcurrentRecordsEachOutcome(t *testing.T) {
+	c, _ := newAckClient(t, "http://127.0.0.1:1")
+	job := &Job{key: "9", retries: 3, ledger: &retry.CommandTrace{}}
+	started, rejected := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- c.runActivatedJobCommand(context.Background(), "completeJob", job, func(context.Context) error {
+			close(started)
+			<-rejected // finish after the rejected command was recorded
+			return nil
+		})
+	}()
+	<-started
+	_ = c.runActivatedJobCommand(context.Background(), "completeJob", job, func(context.Context) error {
+		return &APIError{Status: http.StatusBadRequest}
+	})
+	close(rejected)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := job.ledger.PossiblyApplied(job.key); !ok {
+		t.Fatal("the successful completion was not recorded")
+	}
+}
+
+// A helper that fails before sending (here an out-of-range server index) is
+// recorded as not applied, so a swallowed failure followed by an unrelated
+// handler error still fails the job.
+func TestActivatedJobHelperPreSendFailureStillFailsJob(t *testing.T) {
+	srv := newAckServer(t, http.StatusNoContent)
+	c, _ := newAckClient(t, srv.URL)
+	job := &Job{key: "9", retries: 3}
+	ctx := context.WithValue(context.Background(), camundaapi.ContextServerIndex, 99)
+	vars, err := c.invokeHandler(context.Background(), func(_ context.Context, j *Job) (map[string]any, error) {
+		if herr := c.CompleteActivatedJob(ctx, j, nil); herr == nil {
+			t.Error("expected the out-of-range server index to fail")
+		}
+		return nil, errors.New("unrelated")
+	}, job, nil)
+	c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+	if got := srv.completions.Load(); got != 0 {
+		t.Errorf("completeJob requests = %d, want 0", got)
+	}
+	if got := srv.failures.Load(); got != 1 {
+		t.Errorf("failJob requests = %d, want 1", got)
 	}
 }
