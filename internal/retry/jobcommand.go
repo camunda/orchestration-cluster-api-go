@@ -993,14 +993,18 @@ func (t *TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	inv := &invocation{id: invocations.Add(1), trace: tr,
 		res: reservation{scope: t.Scope, jobKey: jobKeyOf(req), token: leaseTokenOf(req)}, kind: jobCommandKind(req)}
 	inv.command = inv.id
-	if prev != nil {
-		// Keep the original command's identity and activation: the hop's
-		// own path and body need not name the job.
-		inv.command, inv.res, inv.kind = prev.command, prev.res, prev.kind
-	}
 	continuation := uint64(0)
-	if prev != nil && prev.continued.CompareAndSwap(false, true) {
-		continuation = inv.command
+	if prev != nil {
+		// Keep the original command's activation: the hop's own path and
+		// body need not name the job.
+		inv.res, inv.kind = prev.res, prev.kind
+		// Only the single admitted continuation keeps the command's
+		// identity; a resent clone is a new send with its own ID, so its
+		// outcome is never merged into an already-logged record.
+		if prev.continued.CompareAndSwap(false, true) {
+			inv.command = prev.command
+			continuation = inv.command
+		}
 	}
 	if berr := tr.beginCommand(inv.res, continuation); berr != nil {
 		// A RoundTripper must close the request body even on error.

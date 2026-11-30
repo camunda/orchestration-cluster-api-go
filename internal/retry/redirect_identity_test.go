@@ -154,3 +154,50 @@ func TestResentRedirectHopAfterSuccessIsRefused(t *testing.T) {
 		t.Fatalf("redirect target sent %d times, want 1", n)
 	}
 }
+
+// A resent clone of a refused chain's final hop is a new send: after the
+// 307 -> 400 command was logged, the clone's 504 still yields its own
+// unknown-outcome warning instead of merging into the logged record.
+func TestResentRedirectHopAfterLoggedFailureKeepsOwnWarning(t *testing.T) {
+	var targets atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v2/jobs/5/completion" {
+			w.Header().Set("Location", "/moved/v2/jobs/5/completion")
+			w.WriteHeader(http.StatusTemporaryRedirect)
+			return
+		}
+		if targets.Add(1) == 1 {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusGatewayTimeout)
+	}))
+	defer srv.Close()
+	trace := &CommandTrace{Scope: 7}
+	ctx := WithCommandTrace(context.Background(), trace)
+	hc := redirectClient(7)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/v2/jobs/5/completion", strings.NewReader(`{}`))
+	resp, err := hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finish(resp)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status %d, want 400", resp.StatusCode)
+	}
+	if _, found, claimed := trace.ClaimFailedKind("5", "completion"); !found || !claimed {
+		t.Fatalf("400 command not claimable: found=%v claimed=%v", found, claimed)
+	}
+	clone := resp.Request.Clone(resp.Request.Context())
+	clone.Body = io.NopCloser(strings.NewReader(`{}`))
+	r2, err := hc.Transport.RoundTrip(clone)
+	if err == nil {
+		finish(r2)
+	}
+	if targets.Load() < 2 {
+		t.Fatalf("clone not sent (targets=%d, err=%v)", targets.Load(), err)
+	}
+	if _, ok := trace.ClaimUnloggedUnknown("5"); !ok {
+		t.Fatal("resent hop's unknown outcome merged into the logged command; no warning")
+	}
+}
