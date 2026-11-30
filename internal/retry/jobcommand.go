@@ -342,11 +342,6 @@ type CommandTrace struct {
 	sealed   map[string]bool
 }
 
-func traceFrom(ctx context.Context) *CommandTrace {
-	t, _ := ctx.Value(traceKey{}).(*CommandTrace)
-	return t
-}
-
 // jobKeyOf returns the job key of a job-command request path.
 func jobKeyOf(req *http.Request) string {
 	return path.Base(path.Dir(strings.TrimSuffix(req.URL.Path, "/")))
