@@ -1,3 +1,10 @@
+# [11.0.0-alpha.31](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.30...v11.0.0-alpha.31) (2026-11-30)
+
+
+### Bug Fixes
+
+* mark all generated-client pre-send errors at one choke point ([#272](https://github.com/camunda/orchestration-cluster-api-go/issues/272)) ([19e98dd](https://github.com/camunda/orchestration-cluster-api-go/commit/19e98ddfeb2b2ec010dc1e976b64bbbdd5a45943)), closes [#262](https://github.com/camunda/orchestration-cluster-api-go/issues/262) [camunda/orchestration-cluster-api-go#271](https://github.com/camunda/orchestration-cluster-api-go/issues/271)
+
 # [11.0.0-alpha.30](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.29...v11.0.0-alpha.30) (2026-11-30)
 
 
