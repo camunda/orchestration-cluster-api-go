@@ -475,7 +475,7 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 	// *ActivatedJob helper) follows the same retry rule and lease deadline as
 	// the worker's own commands. Each command keeps its own result.
 	policy := c.jobCommandPolicy(job, jc)
-	policy.Result, policy.JobKey = nil, job.key
+	policy.Result, policy.JobKey, policy.Scope = nil, job.key, c.traceScope
 	ctx = retry.WithJobCommandPolicy(ctx, policy)
 	// The panic is recovered inside callHandler, so the one-terminal-command
 	// guard below also runs when a handler completes its job and then panics:
@@ -485,7 +485,10 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 	// a command the handler still has in flight (for example from a goroutine
 	// it left running) is refused from here on, and one already in flight
 	// means the worker must not send its own.
-	ackAllowed := trace.Seal(job.key)
+	// Only this activation is sealed and consulted: a command for another
+	// lease token of the job is another activation's (an unfenced command
+	// cannot be told apart, so it still counts).
+	ackAllowed := trace.SealActivation(job.key, job.leaseToken)
 	if err = c.markTracedJobCommandErr(err, job, trace); err != nil {
 		if _, ok := ownJobCommandErr(err, job); ok {
 			// The returned command error may not be the one with an unknown
@@ -500,7 +503,7 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 	// applied (success, settled retry, or an unknown outcome). Whatever the
 	// handler returns, the worker must send no second terminal command (no
 	// completion, and no failJob/throwError follow-up).
-	if tc, ok := trace.PossiblyApplied(job.key); ok {
+	if tc, ok := trace.PossiblyAppliedActivation(job.key, job.leaseToken); ok {
 		// A failed command with an unknown outcome that no helper logged (for
 		// example the generated CompleteJob, whose error the handler swallowed)
 		// gets its aggregated warning here, once.
@@ -1039,10 +1042,16 @@ func sleepCtx(ctx context.Context, clock Clock, d time.Duration) error {
 type workerJobCommandRetryKey struct{}
 
 // warnUnloggedUnknown emits the aggregated unknown-outcome warning for a
-// failed handler command that nobody has logged yet. The claim is atomic, so a
+// failed handler command that nobody has logged yet, one per such command. The claim is atomic, so a
 // helper logging the same command concurrently never duplicates it.
 func (c *CamundaClient) warnUnloggedUnknown(trace *retry.CommandTrace, job *Job) {
-	if tc, ok := trace.ClaimUnloggedUnknown(job.key); ok {
+	// Drain every claim: independent commands (e.g. one per lease token) each
+	// get their own warning, once.
+	for {
+		tc, ok := trace.ClaimUnloggedUnknown(job.key)
+		if !ok {
+			return
+		}
 		c.logJobCommandFailure(jobCommandName(tc.Kind), job.key, jobCommandUnknown, tc.Result.Attempts,
 			errors.New("the handler discarded the command error"))
 	}
