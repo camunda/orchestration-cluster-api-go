@@ -17,12 +17,12 @@ func TestUnattributedCommandRefusedWhenAnObserverIsSealed(t *testing.T) {
 		sent++
 		return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody, Request: r}, nil
 	}))
-	tr.TraceLookup = func(string) []*CommandTrace {
+	tr.TraceLookup = func(string) ([]*CommandTrace, func() []*CommandTrace) {
 		// The handler owning sealed returns right after the snapshot.
 		if !sealed.Seal("1") {
 			t.Fatal("Seal before any command must authorize the worker")
 		}
-		return []*CommandTrace{open, sealed}
+		return []*CommandTrace{open, sealed}, nil
 	}
 	_, err := tr.RoundTrip(jobCommandReq(t, "http://example.invalid"))
 	if !errors.Is(err, ErrTerminalCommandRefused) {

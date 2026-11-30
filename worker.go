@@ -563,7 +563,12 @@ func (c *CamundaClient) callHandler(ctx context.Context, h JobHandler, job *Job)
 
 // handlerTracesFor returns the CommandTraces of the handlers running for jobKey:
 // one per running activation of the job.
-func (c *CamundaClient) handlerTracesFor(jobKey string) []*retry.CommandTrace {
+//
+// It also registers the command as pending until finish is called: an
+// activation of jobKey that registers in the meantime observes the command
+// (see handlerTraceRegistry.add) and finish returns its trace, so the command's
+// outcome reaches every activation that ran while it was in flight.
+func (c *CamundaClient) handlerTracesFor(jobKey string) (traces []*retry.CommandTrace, finish func() []*retry.CommandTrace) {
 	return c.handlerTraces.lookup(jobKey)
 }
 
@@ -577,6 +582,15 @@ func (c *CamundaClient) activationTrace(job *Job) *retry.CommandTrace {
 type handlerTraceRegistry struct {
 	mu sync.Mutex
 	m  map[string][]handlerTraceEntry
+	// pending holds the raw job commands in flight per job key that were
+	// sent outside any handler's context.
+	pending map[string][]*pendingRawCommand
+}
+
+// pendingRawCommand is a raw job command in flight; late lists the traces of
+// activations that registered while it was in flight.
+type pendingRawCommand struct {
+	late []*retry.CommandTrace
 }
 
 type handlerTraceEntry struct {
@@ -591,6 +605,14 @@ func (r *handlerTraceRegistry) add(job *Job, tr *retry.CommandTrace) {
 		r.m = map[string][]handlerTraceEntry{}
 	}
 	r.m[job.key] = append(r.m[job.key], handlerTraceEntry{job: job, trace: tr})
+	// A raw command already in flight for this job key may belong to this
+	// activation as much as to any other: until it ends, this activation's
+	// worker must not send its own terminal command.
+	for _, p := range r.pending[job.key] {
+		if tr.Observe(job.key) {
+			p.late = append(p.late, tr)
+		}
+	}
 }
 
 func (r *handlerTraceRegistry) remove(job *Job) {
@@ -622,19 +644,44 @@ func (r *handlerTraceRegistry) forJob(job *Job) *retry.CommandTrace {
 	return nil
 }
 
-// lookup returns the traces of every running activation for jobKey.
-func (r *handlerTraceRegistry) lookup(jobKey string) []*retry.CommandTrace {
+// lookup returns the traces of every running activation for jobKey, and
+// registers a pending raw command for it until finish is called (see
+// handlerTracesFor).
+func (r *handlerTraceRegistry) lookup(jobKey string) ([]*retry.CommandTrace, func() []*retry.CommandTrace) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	es := r.m[jobKey]
-	if len(es) == 0 {
-		return nil
+	var trs []*retry.CommandTrace
+	for _, e := range r.m[jobKey] {
+		trs = append(trs, e.trace)
 	}
-	trs := make([]*retry.CommandTrace, len(es))
-	for i, e := range es {
-		trs[i] = e.trace
+	p := &pendingRawCommand{}
+	if r.pending == nil {
+		r.pending = map[string][]*pendingRawCommand{}
 	}
-	return trs
+	r.pending[jobKey] = append(r.pending[jobKey], p)
+	var once sync.Once
+	var late []*retry.CommandTrace
+	finish := func() []*retry.CommandTrace {
+		once.Do(func() {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			ps := r.pending[jobKey]
+			for i, q := range ps {
+				if q == p {
+					ps = append(ps[:i:i], ps[i+1:]...)
+					break
+				}
+			}
+			if len(ps) == 0 {
+				delete(r.pending, jobKey)
+			} else {
+				r.pending[jobKey] = ps
+			}
+			late = p.late
+		})
+		return late
+	}
+	return trs, finish
 }
 
 // errHandlerAcknowledged stands in for a nil handler error when the handler
@@ -799,6 +846,15 @@ func markTracedJobCommandErr(err error, job *Job, trace *retry.CommandTrace) err
 		return err
 	}
 	tc, ok := trace.FailedWith(job.key, err)
+	if !ok {
+		// The generated client's error for an error response carries neither
+		// the request URL nor the response: match it to the command by the
+		// response body, as the client read it.
+		var gerr *camundaapi.GenericOpenAPIError
+		if errors.As(err, &gerr) && trace.AttachRawError(job.key, gerr.Body(), err) {
+			tc, ok = trace.FailedWith(job.key, err)
+		}
+	}
 	if !ok {
 		return markUntracedJobCommandErr(err, job)
 	}

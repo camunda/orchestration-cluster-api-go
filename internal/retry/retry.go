@@ -66,7 +66,12 @@ type Transport struct {
 	// still seen by its worker. With more than one (overlapping activations of
 	// the job) the command cannot be attributed, so every one of them records
 	// it and none sends a terminal command after it.
-	TraceLookup func(jobKey string) []*CommandTrace
+	//
+	// The returned finish func (may be nil) is called once the command ends,
+	// sent or not; it returns the traces of activations of the job that began
+	// while the command was in flight, which the caller has reserved with
+	// Observe. The command's outcome is recorded in each of them.
+	TraceLookup func(jobKey string) (traces []*CommandTrace, finish func() []*CommandTrace)
 }
 
 // IsNotAppliedStatus reports whether a status code means the server did not

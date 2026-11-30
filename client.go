@@ -503,7 +503,7 @@ func logLevel(l LogLevel) diag.Level {
 // withJobCommandTracking returns a copy of hc whose transport routes job
 // commands through the job-command layer with a single attempt (no retries),
 // so handler commands are reserved and traced. Other requests pass through.
-func withJobCommandTracking(hc *http.Client, clk retry.Clock, rnd retry.Random, lookup func(jobKey string) []*retry.CommandTrace) *http.Client {
+func withJobCommandTracking(hc *http.Client, clk retry.Clock, rnd retry.Random, lookup func(jobKey string) ([]*retry.CommandTrace, func() []*retry.CommandTrace)) *http.Client {
 	cp := *hc
 	base := hc.Transport
 	if base == nil {

@@ -39,7 +39,7 @@ type Options struct {
 	// OnSettled is passed to retry.Transport.OnSettled.
 	OnSettled func(req *http.Request, status, attempts int)
 	// TraceLookup is passed to retry.Transport.TraceLookup.
-	TraceLookup func(jobKey string) []*retry.CommandTrace
+	TraceLookup func(jobKey string) ([]*retry.CommandTrace, func() []*retry.CommandTrace)
 }
 
 // New builds the RoundTripper chain described in the package doc. clock and

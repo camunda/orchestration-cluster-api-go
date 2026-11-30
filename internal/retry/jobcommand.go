@@ -133,12 +133,26 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	// there is more than one: the command cannot be attributed to one of them,
 	// so each records it (see observe).
 	var observers []*CommandTrace
+	// finishPending ends the registration TraceLookup made for this command,
+	// returning the traces of activations that started while it was in
+	// flight (late observers); they must record its outcome too.
+	var finishPending func() []*CommandTrace
+	takeLate := func() []*CommandTrace {
+		if finishPending == nil {
+			return nil
+		}
+		f := finishPending
+		finishPending = nil
+		return f()
+	}
 	if traceFrom(ctx) == nil && t.TraceLookup != nil {
 		// A command sent outside a handler's context (context.Background(),
 		// the raw client) for a job a worker handler is working on is still
 		// that handler's command: record it in the handler's trace, so its
 		// outcome is known to the worker however the caller reports it.
-		switch trs := t.TraceLookup(jobKeyOf(req)); len(trs) {
+		trs, fin := t.TraceLookup(jobKeyOf(req))
+		finishPending = fin
+		switch len(trs) {
 		case 0:
 		case 1:
 			req = req.WithContext(WithCommandTrace(ctx, trs[0]))
@@ -146,6 +160,17 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		default:
 			observers = trs
 		}
+	}
+	// refuse releases every reservation taken for a command that is not sent.
+	refuse := func(err error) (*http.Response, error) {
+		for _, l := range takeLate() {
+			l.Unobserve(jobKeyOf(req))
+		}
+		// A RoundTripper must close the request body even on error.
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, err
 	}
 	policy, ok := policyFrom(ctx)
 	if !ok {
@@ -168,11 +193,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	// have been applied, or one the worker has taken over.
 	if trace := traceFrom(ctx); trace != nil {
 		if berr := trace.begin(jobKeyOf(req)); berr != nil {
-			// A RoundTripper must close the request body even on error.
-			if req.Body != nil {
-				_ = req.Body.Close()
-			}
-			return nil, berr
+			return refuse(berr)
 		}
 	}
 	// Reserve the command in every observer atomically with respect to Seal:
@@ -180,19 +201,24 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	// returned after TraceLookup snapshotted its trace), refuse the raw send,
 	// so it cannot race the worker's own acknowledgement.
 	for i, o := range observers {
-		if !o.observe(jobKeyOf(req)) {
+		if !o.Observe(jobKeyOf(req)) {
 			for _, r := range observers[:i] {
-				r.unobserve(jobKeyOf(req))
+				r.Unobserve(jobKeyOf(req))
 			}
-			if req.Body != nil {
-				_ = req.Body.Close()
-			}
-			return nil, ErrTerminalCommandRefused
+			return refuse(ErrTerminalCommandRefused)
 		}
 	}
 	defer func() {
-		traceJobCommand(req, result, resp, err)
-		observeJobCommand(observers, req, result, resp, err)
+		if resp != nil && resp.Request == nil {
+			// A custom RoundTripper may leave Request unset; AttachResponseError
+			// needs it to reconcile the response with the traces.
+			resp.Request = req
+		}
+		capture := captureErrorBody(resp)
+		traced := traceFrom(ctx) != nil
+		traceJobCommand(req, result, resp, err, capture)
+		observeJobCommand(observers, req, result, resp, err, capture, traced)
+		observeJobCommand(takeLate(), req, result, resp, err, capture, traced || len(observers) > 0)
 	}()
 
 	// canRetryUnknown reports whether an unknown outcome may be retried now,
@@ -349,6 +375,8 @@ type TracedCommand struct {
 	resp *http.Response
 	// mapped is the error the SDK built from resp (see AttachResponseError).
 	mapped error
+	// body holds the error response's body as the caller read it.
+	body *bodyCapture
 }
 
 // produced reports whether err is, or wraps, the error this command produced.
@@ -635,15 +663,10 @@ func (t *CommandTrace) record(c TracedCommand) {
 }
 
 // traceJobCommand records the command sent with req in the context's trace.
-func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Response, err error) {
+func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Response, err error, capture *bodyCapture) {
 	t, _ := req.Context().Value(traceKey{}).(*CommandTrace)
 	if t == nil {
 		return
-	}
-	if resp != nil && resp.Request == nil {
-		// A custom RoundTripper may leave Request unset; AttachResponseError
-		// needs it to reconcile the response with this trace.
-		resp.Request = req
 	}
 	if resp != nil && resp.StatusCode < 300 && resp.Body != nil && resp.Body != http.NoBody {
 		// A caller that reads the body itself (the raw generated client)
@@ -659,6 +682,7 @@ func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Res
 		Failed: err != nil || resp == nil || resp.StatusCode >= 300,
 		err:    err,
 		resp:   resp,
+		body:   capture,
 	})
 }
 
@@ -681,13 +705,13 @@ func (b *tracedBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// observe counts a command on jobKey, sent while handlers for more than one
+// Observe counts a command on jobKey, sent while handlers for more than one
 // activation of the job were running, as in flight in t, and reports true. The
 // command belongs to one of those activations, not necessarily to t's, but
 // until it ends t's worker must not send its own terminal command. It reports
 // false, counting nothing, when t's trace for jobKey is already sealed; the
 // caller then refuses the command.
-func (t *CommandTrace) observe(jobKey string) bool {
+func (t *CommandTrace) Observe(jobKey string) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.sealed[jobKey] {
@@ -700,9 +724,9 @@ func (t *CommandTrace) observe(jobKey string) bool {
 	return true
 }
 
-// unobserve releases a reservation taken by observe for a command that is not
+// Unobserve releases a reservation taken by Observe for a command that is not
 // sent.
-func (t *CommandTrace) unobserve(jobKey string) {
+func (t *CommandTrace) Unobserve(jobKey string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.inFlight[jobKey] > 0 {
@@ -714,13 +738,11 @@ func (t *CommandTrace) unobserve(jobKey string) {
 // handler in every observer's trace, so none of those activations gets a
 // second terminal command after one that may have been applied, and none is
 // failed (decrementing its retries) after an unknown outcome. Only the first
-// observer may warn about an unknown outcome, so it is warned about once.
-func observeJobCommand(observers []*CommandTrace, req *http.Request, result *JobCommandResult, resp *http.Response, err error) {
+// observer may warn about an unknown outcome, and none when warned is set (an
+// earlier recipient already may), so it is warned about once.
+func observeJobCommand(observers []*CommandTrace, req *http.Request, result *JobCommandResult, resp *http.Response, err error, capture *bodyCapture, warned bool) {
 	if len(observers) == 0 {
 		return
-	}
-	if resp != nil && resp.Request == nil {
-		resp.Request = req
 	}
 	if resp != nil && resp.StatusCode < 300 && resp.Body != nil && resp.Body != http.NoBody {
 		// The raw client reads the body itself: a failed read makes the
@@ -738,9 +760,88 @@ func observeJobCommand(observers []*CommandTrace, req *http.Request, result *Job
 			Kind:   path.Base(p),
 			Result: *result,
 			Failed: err != nil || resp == nil || resp.StatusCode >= 300,
-			Logged: i > 0,
+			Logged: warned || i > 0,
 			err:    err,
 			resp:   resp,
+			body:   capture,
 		})
 	}
+}
+
+// bodyCapture keeps a copy of an error response's body as its reader reads
+// it, so the error the generated client builds from that body (which carries
+// no request URL) can be matched to the command.
+type bodyCapture struct {
+	mu       sync.Mutex
+	data     []byte
+	complete bool
+	overflow bool
+}
+
+func (c *bodyCapture) bytes() ([]byte, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.data, c.complete && !c.overflow
+}
+
+type capturingBody struct {
+	io.ReadCloser
+	c *bodyCapture
+}
+
+func (b *capturingBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	b.c.mu.Lock()
+	if len(b.c.data)+n > maxBodySniff {
+		b.c.overflow = true
+	} else {
+		b.c.data = append(b.c.data, p[:n]...)
+	}
+	if err == io.EOF {
+		b.c.complete = true
+	}
+	b.c.mu.Unlock()
+	return n, err
+}
+
+// captureErrorBody wraps an error response's body so what its reader reads is
+// kept; it returns nil for a success response or no response.
+func captureErrorBody(resp *http.Response) *bodyCapture {
+	if resp == nil || resp.StatusCode < 300 {
+		return nil
+	}
+	c := &bodyCapture{}
+	if resp.Body == nil || resp.Body == http.NoBody {
+		c.complete = true
+		return c
+	}
+	resp.Body = &capturingBody{ReadCloser: resp.Body, c: c}
+	return c
+}
+
+// AttachRawError matches err, an error a caller built from a failed command's
+// response without a request URL (the generated client's error), to the most
+// recent failed command for jobKey that ended in an error response whose body,
+// as read in full, equals body and that no SDK error was built from yet. On a
+// match err is recorded as that command's error (so FailedWith and ClaimLog see
+// it) and it reports true.
+func (t *CommandTrace) AttachRawError(jobKey string, body []byte, err error) bool {
+	if t == nil || err == nil {
+		return false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := len(t.commands) - 1; i >= 0; i-- {
+		c := &t.commands[i]
+		if c.JobKey != jobKey || !c.Failed || c.resp == nil || c.body == nil || c.mapped != nil {
+			continue
+		}
+		data, ok := c.body.bytes()
+		if !ok || !bytes.Equal(data, body) {
+			continue
+		}
+		c.mapped = err
+		return true
+	}
+	return false
 }
