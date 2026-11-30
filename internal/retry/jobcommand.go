@@ -221,9 +221,39 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		}
 		capture := captureErrorBody(resp)
 		traced := traceFrom(ctx) != nil
+		// recipients collects every observer trace recording the command,
+		// so an error the SDK maps from resp is attached to each of them.
+		var recipients *responseObservers
+		if resp != nil && raw != nil {
+			recipients = &responseObservers{}
+			resp.Request = resp.Request.WithContext(context.WithValue(resp.Request.Context(), responseObserversKey{}, recipients))
+		}
+		observe := func(trs []*CommandTrace, lres *JobCommandResult, lerr error, warned bool) {
+			recipients.add(trs)
+			observeJobCommand(trs, req, lres, resp, lerr, capture, warned, raw)
+		}
 		traceJobCommand(req, result, resp, err, capture, raw)
-		observeJobCommand(observers, req, result, resp, err, capture, traced, raw)
+		observe(observers, result, err, traced)
 		warned := traced || len(observers) > 0
+		// early holds the late observers already given the outcome when the
+		// response headers established it (see below).
+		var early map[*CommandTrace]bool
+		if resp != nil && resp.StatusCode >= 300 && finishPending != nil && t.TraceLookup != nil {
+			// An error status is the command's final outcome: activations
+			// that registered while it was in flight record it now, not
+			// when the caller finishes the body (which may stall). A fresh
+			// registration, taken before the first ends, keeps the command
+			// in flight for activations starting while the body is read.
+			_, next := t.TraceLookup(jobKeyOf(req))
+			now := takeLate()
+			finishPending = next
+			early = map[*CommandTrace]bool{}
+			for _, l := range now {
+				early[l] = true
+			}
+			observe(now, result, err, warned)
+			warned = warned || len(now) > 0
+		}
 		late := func(rerr error) {
 			// An activation that started while the body was read records
 			// the command's final outcome: a failed read of a success body
@@ -236,7 +266,17 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 				}
 				lres, lerr = &r, rerr
 			}
-			observeJobCommand(takeLate(), req, lres, resp, lerr, capture, warned, raw)
+			var trs []*CommandTrace
+			for _, l := range takeLate() {
+				if early[l] {
+					// Registered in both windows: it already recorded
+					// the command; release the second reservation.
+					l.Unobserve(jobKeyOf(req))
+					continue
+				}
+				trs = append(trs, l)
+			}
+			observe(trs, lres, lerr, warned)
 		}
 		if resp == nil || resp.Body == nil || resp.Body == http.NoBody {
 			late(nil)
@@ -676,6 +716,39 @@ func AttachResponseError(resp *http.Response, mapped error) {
 	}
 	t, _ := resp.Request.Context().Value(traceKey{}).(*CommandTrace)
 	t.attachResponseError(resp, mapped)
+	// A command no single handler owned is recorded in observer traces
+	// instead: attach the error there too, so each recognises it.
+	if h, _ := resp.Request.Context().Value(responseObserversKey{}).(*responseObservers); h != nil {
+		for _, o := range h.snapshot() {
+			if o != t {
+				o.attachResponseError(resp, mapped)
+			}
+		}
+	}
+}
+
+type responseObserversKey struct{}
+
+// responseObservers lists the observer traces that recorded a command sent
+// outside any handler's context; it rides on the response's request context.
+type responseObservers struct {
+	mu   sync.Mutex
+	list []*CommandTrace
+}
+
+func (h *responseObservers) add(trs []*CommandTrace) {
+	if h == nil || len(trs) == 0 {
+		return
+	}
+	h.mu.Lock()
+	h.list = append(h.list, trs...)
+	h.mu.Unlock()
+}
+
+func (h *responseObservers) snapshot() []*CommandTrace {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]*CommandTrace(nil), h.list...)
 }
 
 // attachResponseError is [AttachResponseError] for a trace held directly.

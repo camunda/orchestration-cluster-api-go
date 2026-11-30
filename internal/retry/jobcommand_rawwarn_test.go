@@ -2,6 +2,7 @@ package retry
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -135,5 +136,107 @@ func TestRawDefiniteFailureLeftForNormalLogging(t *testing.T) {
 				t.Fatal("definite raw failure marked as logged; the worker would not report it")
 			}
 		})
+	}
+}
+
+// stallBody blocks reads until release is closed.
+type stallBody struct{ release chan struct{} }
+
+func (b *stallBody) Read([]byte) (int, error) { <-b.release; return 0, io.EOF }
+func (b *stallBody) Close() error             { return nil }
+
+// A raw command sent with no handler running, whose error status arrives while
+// an activation registers, warns that late observer as soon as the headers
+// establish the unknown outcome, even while the body stalls; an activation
+// registering during the body read still records the command, once.
+func TestRawUnknownWarnsLateObserverAtHeaders(t *testing.T) {
+	for _, status := range []int{http.StatusInternalServerError, http.StatusHTTPVersionNotSupported} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			w := &warnCounter{}
+			lateTr := watchedTrace(w)
+			bodyTr := watchedTrace(w)
+			release := make(chan struct{})
+			lookups := 0
+			tr := strictTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: status, Body: &stallBody{release: release}, Request: r}, nil
+			}))
+			tr.Cfg.MaxAttempts = 1
+			tr.TraceLookup = func(string) ([]*CommandTrace, func() []*CommandTrace) {
+				lookups++
+				switch lookups {
+				case 1:
+					lateTr.Observe("1")
+					return nil, func() []*CommandTrace { return []*CommandTrace{lateTr} }
+				default:
+					// Registered in both windows, plus one new activation.
+					lateTr.Observe("1")
+					bodyTr.Observe("1")
+					return []*CommandTrace{lateTr}, func() []*CommandTrace { return []*CommandTrace{lateTr, bodyTr} }
+				}
+			}
+			resp, err := tr.RoundTrip(keyedReq(t, context.Background(), "1"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := w.count(); got != 1 {
+				t.Fatalf("warnings with the body stalled = %d, want 1", got)
+			}
+			if lateTr.Seal("1") {
+				t.Fatal("late observer may send its own command after an unknown outcome")
+			}
+			close(release)
+			_, _ = io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if got := w.count(); got != 1 {
+				t.Fatalf("warnings = %d, want 1", got)
+			}
+			if _, ok := bodyTr.PossiblyApplied("1"); !ok {
+				t.Fatal("activation registered during the body read did not record the command")
+			}
+			lateTr.mu.Lock()
+			n, inflight := len(lateTr.commands), lateTr.inFlight["1"]
+			lateTr.mu.Unlock()
+			if n != 1 || inflight != 0 {
+				t.Fatalf("late observer recorded %d commands, in flight %d; want 1, 0", n, inflight)
+			}
+		})
+	}
+}
+
+// An error the SDK maps from a raw command's response reaches every observer
+// trace, so each recognises it as the command's error (and the already-emitted
+// shared warning is not repeated as an unlogged failure).
+func TestRawMappedErrorAttachedToEveryObserver(t *testing.T) {
+	w := &warnCounter{}
+	trs := []*CommandTrace{watchedTrace(w), watchedTrace(w)}
+	tr := strictTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusGatewayTimeout, Body: io.NopCloser(strings.NewReader(`{}`)), Request: r}, nil
+	}))
+	tr.Cfg.MaxAttempts = 1
+	tr.TraceLookup = func(string) ([]*CommandTrace, func() []*CommandTrace) {
+		return trs, func() []*CommandTrace { return nil }
+	}
+	resp, err := tr.RoundTrip(keyedReq(t, context.Background(), "1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	mapped := errors.New("mapped 504")
+	AttachResponseError(resp, mapped)
+	for i, o := range trs {
+		c, ok := o.FailedWith("1", mapped)
+		if !ok {
+			t.Fatalf("observer %d does not recognise the mapped error", i)
+		}
+		if !c.Logged {
+			t.Fatalf("observer %d sees the warned command as unlogged", i)
+		}
+		if o.ClaimLog("1", mapped) {
+			t.Fatalf("observer %d could log the already-warned command again", i)
+		}
+	}
+	if got := w.count(); got != 1 {
+		t.Fatalf("warnings = %d, want 1", got)
 	}
 }
