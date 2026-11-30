@@ -488,7 +488,7 @@ func (c *APIClient) callAPI(request *http.Request) (*http.Response, error) {
 	if c.cfg.Debug {
 		dump, err := redactedDumpRequestOut(request)
 		if err != nil {
-			return nil, markPreSend(err)
+			return nil, err
 		}
 		log.Printf("\n%s\n", string(dump))
 	}
@@ -524,41 +524,8 @@ type formFile struct {
 	formFileName string
 }
 
-// preSendError marks an error raised before the request was sent. Its PreSend
-// method is what internal/retry.IsPreSendError looks for.
-type preSendError struct{ err error }
-
-func (e *preSendError) Error() string { return e.err.Error() }
-func (e *preSendError) Unwrap() error { return e.err }
-func (e *preSendError) PreSend() bool { return true }
-
-// markPreSend wraps err to record that the request was never sent. nil stays nil.
-func markPreSend(err error) error {
-	if err == nil {
-		return nil
-	}
-	return &preSendError{err: err}
-}
-
-// prepareRequest build the request. Every error it returns happened before the
-// request was sent, so it is marked pre-send.
+// prepareRequest build the request
 func (c *APIClient) prepareRequest(
-	ctx context.Context,
-	path string, method string,
-	postBody interface{},
-	headerParams map[string]string,
-	queryParams url.Values,
-	formParams url.Values,
-	formFiles []formFile) (*http.Request, error) {
-	req, err := c.prepareRequestUnmarked(ctx, path, method, postBody, headerParams, queryParams, formParams, formFiles)
-	if err != nil {
-		return nil, markPreSend(err)
-	}
-	return req, nil
-}
-
-// prepareRequestUnmarked builds the request; prepareRequest marks its errors pre-send.
-func (c *APIClient) prepareRequestUnmarked(
 	ctx context.Context,
 	path string, method string,
 	postBody interface{},

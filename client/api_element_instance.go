@@ -77,7 +77,7 @@ func (a *ElementInstanceAPIService) createElementInstanceVariablesExecuteUnmarke
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ElementInstanceAPIService.CreateElementInstanceVariables")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/element-instances/{elementInstanceKey}/variables"
@@ -227,7 +227,7 @@ func (a *ElementInstanceAPIService) getElementInstanceExecuteUnmarked(r ApiGetEl
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ElementInstanceAPIService.GetElementInstance")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/element-instances/{elementInstanceKey}"
@@ -404,7 +404,7 @@ func (a *ElementInstanceAPIService) searchElementInstanceIncidentsExecuteUnmarke
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ElementInstanceAPIService.SearchElementInstanceIncidents")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/element-instances/{elementInstanceKey}/incidents/search"
@@ -577,7 +577,7 @@ func (a *ElementInstanceAPIService) searchElementInstanceWaitStatesExecuteUnmark
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ElementInstanceAPIService.SearchElementInstanceWaitStates")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/element-instances/wait-states/search"
@@ -735,7 +735,7 @@ func (a *ElementInstanceAPIService) searchElementInstancesExecuteUnmarked(r ApiS
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ElementInstanceAPIService.SearchElementInstances")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/element-instances/search"

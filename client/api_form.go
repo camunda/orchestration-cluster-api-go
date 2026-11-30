@@ -69,7 +69,7 @@ func (a *FormAPIService) getFormByKeyExecuteUnmarked(r ApiGetFormByKeyRequest) (
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "FormAPIService.GetFormByKey")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/forms/{formKey}"

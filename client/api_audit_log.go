@@ -69,7 +69,7 @@ func (a *AuditLogAPIService) getAuditLogExecuteUnmarked(r ApiGetAuditLogRequest)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AuditLogAPIService.GetAuditLog")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/audit-logs/{auditLogKey}"
@@ -226,7 +226,7 @@ func (a *AuditLogAPIService) searchAuditLogsExecuteUnmarked(r ApiSearchAuditLogs
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AuditLogAPIService.SearchAuditLogs")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/audit-logs/search"

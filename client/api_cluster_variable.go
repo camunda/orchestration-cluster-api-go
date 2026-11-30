@@ -72,7 +72,7 @@ func (a *ClusterVariableAPIService) createGlobalClusterVariableExecuteUnmarked(r
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ClusterVariableAPIService.CreateGlobalClusterVariable")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster-variables/global"
@@ -247,7 +247,7 @@ func (a *ClusterVariableAPIService) createTenantClusterVariableExecuteUnmarked(r
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ClusterVariableAPIService.CreateTenantClusterVariable")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster-variables/tenants/{tenantId}"
@@ -431,7 +431,7 @@ func (a *ClusterVariableAPIService) deleteGlobalClusterVariableExecuteUnmarked(r
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ClusterVariableAPIService.DeleteGlobalClusterVariable")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster-variables/global/{name}"
@@ -593,7 +593,7 @@ func (a *ClusterVariableAPIService) deleteTenantClusterVariableExecuteUnmarked(r
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ClusterVariableAPIService.DeleteTenantClusterVariable")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster-variables/tenants/{tenantId}/{name}"
@@ -762,7 +762,7 @@ func (a *ClusterVariableAPIService) getGlobalClusterVariableExecuteUnmarked(r Ap
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ClusterVariableAPIService.GetGlobalClusterVariable")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster-variables/global/{name}"
@@ -936,7 +936,7 @@ func (a *ClusterVariableAPIService) getTenantClusterVariableExecuteUnmarked(r Ap
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ClusterVariableAPIService.GetTenantClusterVariable")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster-variables/tenants/{tenantId}/{name}"
@@ -1124,7 +1124,7 @@ func (a *ClusterVariableAPIService) searchClusterVariablesExecuteUnmarked(r ApiS
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ClusterVariableAPIService.SearchClusterVariables")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster-variables/search"
@@ -1289,7 +1289,7 @@ func (a *ClusterVariableAPIService) updateGlobalClusterVariableExecuteUnmarked(r
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ClusterVariableAPIService.UpdateGlobalClusterVariable")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster-variables/global/{name}"
@@ -1475,7 +1475,7 @@ func (a *ClusterVariableAPIService) updateTenantClusterVariableExecuteUnmarked(r
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ClusterVariableAPIService.UpdateTenantClusterVariable")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster-variables/tenants/{tenantId}/{name}"

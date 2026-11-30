@@ -70,7 +70,7 @@ func (a *TenantAPIService) assignClientToTenantExecuteUnmarked(r ApiAssignClient
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "TenantAPIService.AssignClientToTenant")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/tenants/{tenantId}/clients/{clientId}"
@@ -240,7 +240,7 @@ func (a *TenantAPIService) assignGroupToTenantExecuteUnmarked(r ApiAssignGroupTo
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "TenantAPIService.AssignGroupToTenant")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/tenants/{tenantId}/groups/{groupId}"
@@ -409,7 +409,7 @@ func (a *TenantAPIService) assignMappingRuleToTenantExecuteUnmarked(r ApiAssignM
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "TenantAPIService.AssignMappingRuleToTenant")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/tenants/{tenantId}/mapping-rules/{mappingRuleId}"
@@ -579,7 +579,7 @@ func (a *TenantAPIService) assignRoleToTenantExecuteUnmarked(r ApiAssignRoleToTe
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "TenantAPIService.AssignRoleToTenant")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/tenants/{tenantId}/roles/{roleId}"
@@ -748,7 +748,7 @@ func (a *TenantAPIService) assignUserToTenantExecuteUnmarked(r ApiAssignUserToTe
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "TenantAPIService.AssignUserToTenant")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/tenants/{tenantId}/users/{username}"
@@ -920,7 +920,7 @@ func (a *TenantAPIService) createTenantExecuteUnmarked(r ApiCreateTenantRequest)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "TenantAPIService.CreateTenant")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/tenants"
@@ -1097,7 +1097,7 @@ func (a *TenantAPIService) deleteTenantExecuteUnmarked(r ApiDeleteTenantRequest)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "TenantAPIService.DeleteTenant")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/tenants/{tenantId}"
@@ -1259,7 +1259,7 @@ func (a *TenantAPIService) getTenantExecuteUnmarked(r ApiGetTenantRequest) (*Ten
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "TenantAPIService.GetTenant")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/tenants/{tenantId}"
@@ -1436,7 +1436,7 @@ func (a *TenantAPIService) searchClientsForTenantExecuteUnmarked(r ApiSearchClie
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "TenantAPIService.SearchClientsForTenant")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/tenants/{tenantId}/clients/search"
@@ -1561,7 +1561,7 @@ func (a *TenantAPIService) searchGroupIdsForTenantExecuteUnmarked(r ApiSearchGro
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "TenantAPIService.SearchGroupIdsForTenant")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/tenants/{tenantId}/groups/search"
@@ -1686,7 +1686,7 @@ func (a *TenantAPIService) searchMappingRulesForTenantExecuteUnmarked(r ApiSearc
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "TenantAPIService.SearchMappingRulesForTenant")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/tenants/{tenantId}/mapping-rules/search"
@@ -1811,7 +1811,7 @@ func (a *TenantAPIService) searchRolesForTenantExecuteUnmarked(r ApiSearchRolesF
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "TenantAPIService.SearchRolesForTenant")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/tenants/{tenantId}/roles/search"
@@ -1933,7 +1933,7 @@ func (a *TenantAPIService) searchTenantsExecuteUnmarked(r ApiSearchTenantsReques
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "TenantAPIService.SearchTenants")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/tenants/search"
@@ -2105,7 +2105,7 @@ func (a *TenantAPIService) searchUsersForTenantExecuteUnmarked(r ApiSearchUsersF
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "TenantAPIService.SearchUsersForTenant")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/tenants/{tenantId}/users/search"
@@ -2225,7 +2225,7 @@ func (a *TenantAPIService) unassignClientFromTenantExecuteUnmarked(r ApiUnassign
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "TenantAPIService.UnassignClientFromTenant")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/tenants/{tenantId}/clients/{clientId}"
@@ -2395,7 +2395,7 @@ func (a *TenantAPIService) unassignGroupFromTenantExecuteUnmarked(r ApiUnassignG
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "TenantAPIService.UnassignGroupFromTenant")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/tenants/{tenantId}/groups/{groupId}"
@@ -2564,7 +2564,7 @@ func (a *TenantAPIService) unassignMappingRuleFromTenantExecuteUnmarked(r ApiUna
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "TenantAPIService.UnassignMappingRuleFromTenant")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/tenants/{tenantId}/mapping-rules/{mappingRuleId}"
@@ -2735,7 +2735,7 @@ func (a *TenantAPIService) unassignRoleFromTenantExecuteUnmarked(r ApiUnassignRo
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "TenantAPIService.UnassignRoleFromTenant")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/tenants/{tenantId}/roles/{roleId}"
@@ -2905,7 +2905,7 @@ func (a *TenantAPIService) unassignUserFromTenantExecuteUnmarked(r ApiUnassignUs
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "TenantAPIService.UnassignUserFromTenant")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/tenants/{tenantId}/users/{username}"
@@ -3080,7 +3080,7 @@ func (a *TenantAPIService) updateTenantExecuteUnmarked(r ApiUpdateTenantRequest)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "TenantAPIService.UpdateTenant")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/tenants/{tenantId}"

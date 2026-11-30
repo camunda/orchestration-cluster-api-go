@@ -72,7 +72,7 @@ func (a *AuthorizationAPIService) createAuthorizationExecuteUnmarked(r ApiCreate
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AuthorizationAPIService.CreateAuthorization")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/authorizations"
@@ -249,7 +249,7 @@ func (a *AuthorizationAPIService) deleteAuthorizationExecuteUnmarked(r ApiDelete
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AuthorizationAPIService.DeleteAuthorization")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/authorizations/{authorizationKey}"
@@ -394,7 +394,7 @@ func (a *AuthorizationAPIService) getAuthorizationExecuteUnmarked(r ApiGetAuthor
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AuthorizationAPIService.GetAuthorization")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/authorizations/{authorizationKey}"
@@ -551,7 +551,7 @@ func (a *AuthorizationAPIService) searchAuthorizationsExecuteUnmarked(r ApiSearc
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AuthorizationAPIService.SearchAuthorizations")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/authorizations/search"
@@ -709,7 +709,7 @@ func (a *AuthorizationAPIService) updateAuthorizationExecuteUnmarked(r ApiUpdate
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AuthorizationAPIService.UpdateAuthorization")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/authorizations/{authorizationKey}"

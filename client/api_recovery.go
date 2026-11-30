@@ -79,7 +79,7 @@ func (a *RecoveryAPIService) changeClusterModeExecuteUnmarked(r ApiChangeCluster
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RecoveryAPIService.ChangeClusterMode")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/mode"
@@ -265,7 +265,7 @@ func (a *RecoveryAPIService) changeClusterModeAsClusterAdminExecuteUnmarked(r Ap
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RecoveryAPIService.ChangeClusterModeAsClusterAdmin")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/mode"
@@ -429,7 +429,7 @@ func (a *RecoveryAPIService) getRestoreStatusExecuteUnmarked(r ApiGetRestoreStat
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RecoveryAPIService.GetRestoreStatus")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/restore"
@@ -581,7 +581,7 @@ func (a *RecoveryAPIService) restoreExecuteUnmarked(r ApiRestoreRequest) (*Clust
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RecoveryAPIService.Restore")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/restore"
@@ -780,7 +780,7 @@ func (a *RecoveryAPIService) restoreAsClusterAdminExecuteUnmarked(r ApiRestoreAs
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RecoveryAPIService.RestoreAsClusterAdmin")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/restore"

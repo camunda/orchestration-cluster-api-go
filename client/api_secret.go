@@ -91,7 +91,7 @@ func (a *SecretAPIService) listSecretsExecuteUnmarked(r ApiListSecretsRequest) (
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "SecretAPIService.ListSecrets")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/secrets/list"
@@ -261,7 +261,7 @@ func (a *SecretAPIService) resolveSecretsExecuteUnmarked(r ApiResolveSecretsRequ
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "SecretAPIService.ResolveSecrets")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/secrets/resolve"

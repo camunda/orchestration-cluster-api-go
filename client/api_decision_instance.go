@@ -72,7 +72,7 @@ func (a *DecisionInstanceAPIService) deleteDecisionInstanceExecuteUnmarked(r Api
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DecisionInstanceAPIService.DeleteDecisionInstance")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/decision-instances/{decisionEvaluationKey}/deletion"
@@ -234,7 +234,7 @@ func (a *DecisionInstanceAPIService) deleteDecisionInstancesBatchOperationExecut
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DecisionInstanceAPIService.DeleteDecisionInstancesBatchOperation")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/decision-instances/deletion"
@@ -392,7 +392,7 @@ func (a *DecisionInstanceAPIService) getDecisionInstanceExecuteUnmarked(r ApiGet
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DecisionInstanceAPIService.GetDecisionInstance")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/decision-instances/{decisionEvaluationInstanceKey}"
@@ -566,7 +566,7 @@ func (a *DecisionInstanceAPIService) searchDecisionInstancesExecuteUnmarked(r Ap
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DecisionInstanceAPIService.SearchDecisionInstances")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/decision-instances/search"

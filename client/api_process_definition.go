@@ -69,7 +69,7 @@ func (a *ProcessDefinitionAPIService) getProcessDefinitionExecuteUnmarked(r ApiG
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessDefinitionAPIService.GetProcessDefinition")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/process-definitions/{processDefinitionKey}"
@@ -237,7 +237,7 @@ func (a *ProcessDefinitionAPIService) getProcessDefinitionInstanceStatisticsExec
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessDefinitionAPIService.GetProcessDefinitionInstanceStatistics")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/process-definitions/statistics/process-instances"
@@ -396,7 +396,7 @@ func (a *ProcessDefinitionAPIService) getProcessDefinitionInstanceVersionStatist
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessDefinitionAPIService.GetProcessDefinitionInstanceVersionStatistics")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/process-definitions/statistics/process-instances-by-version"
@@ -557,7 +557,7 @@ func (a *ProcessDefinitionAPIService) getProcessDefinitionMessageSubscriptionSta
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessDefinitionAPIService.GetProcessDefinitionMessageSubscriptionStatistics")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/process-definitions/statistics/message-subscriptions"
@@ -718,7 +718,7 @@ func (a *ProcessDefinitionAPIService) getProcessDefinitionStatisticsExecuteUnmar
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessDefinitionAPIService.GetProcessDefinitionStatistics")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/process-definitions/{processDefinitionKey}/statistics/element-instances"
@@ -874,7 +874,7 @@ func (a *ProcessDefinitionAPIService) getProcessDefinitionXMLExecuteUnmarked(r A
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessDefinitionAPIService.GetProcessDefinitionXML")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/process-definitions/{processDefinitionKey}/xml"
@@ -1040,7 +1040,7 @@ func (a *ProcessDefinitionAPIService) getStartProcessFormExecuteUnmarked(r ApiGe
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessDefinitionAPIService.GetStartProcessForm")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/process-definitions/{processDefinitionKey}/form"
@@ -1213,7 +1213,7 @@ func (a *ProcessDefinitionAPIService) resumeProcessDefinitionsExecuteUnmarked(r 
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessDefinitionAPIService.ResumeProcessDefinitions")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/process-definitions/resumption"
@@ -1410,7 +1410,7 @@ func (a *ProcessDefinitionAPIService) searchProcessDefinitionVariableNamesExecut
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessDefinitionAPIService.SearchProcessDefinitionVariableNames")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/process-definitions/{processDefinitionKey}/variable-names/search"
@@ -1569,7 +1569,7 @@ func (a *ProcessDefinitionAPIService) searchProcessDefinitionsExecuteUnmarked(r 
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessDefinitionAPIService.SearchProcessDefinitions")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/process-definitions/search"
@@ -1732,7 +1732,7 @@ func (a *ProcessDefinitionAPIService) suspendProcessDefinitionsExecuteUnmarked(r
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProcessDefinitionAPIService.SuspendProcessDefinitions")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/process-definitions/suspension"
