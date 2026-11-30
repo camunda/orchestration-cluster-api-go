@@ -123,13 +123,6 @@ func jobCommandKind(req *http.Request) string {
 // sniffing it for the outcome; request bodies are read in full.
 const maxBodySniff = 8 << 20
 
-// hasLeaseToken reports whether the request body carries a non-empty
-// jobLeaseToken. The body is read from a fresh GetBody copy, so the request
-// itself is left untouched; a body that cannot be re-read counts as unfenced.
-func hasLeaseToken(req *http.Request) bool {
-	return leaseTokenOf(req) != ""
-}
-
 // leaseTokenOf returns the request body's jobLeaseToken, or "" when it has
 // none or the body cannot be re-read.
 func leaseTokenOf(req *http.Request) string {

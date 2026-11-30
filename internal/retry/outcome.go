@@ -15,16 +15,16 @@ import (
 type Outcome int
 
 const (
-	// OutcomeApplied: the server answered 2xx and the body was read in full.
+	// OutcomeApplied means the server answered 2xx and the body was read in full.
 	OutcomeApplied Outcome = iota + 1
-	// OutcomeNotApplied: the command was never processed (429, 503, or a
+	// OutcomeNotApplied means the command was never processed (429, 503, or a
 	// failure before the request was sent). Replaying it is safe.
 	OutcomeNotApplied
-	// OutcomeUnknown: the command may have been applied (502, 504, any other
+	// OutcomeUnknown means the command may have been applied (502, 504, any other
 	// 5xx, a transport error after send, or a response body that failed or hit
 	// a size limit while being read).
 	OutcomeUnknown
-	// OutcomeRejected: the server answered with a definite 4xx rejection; the
+	// OutcomeRejected means the server answered with a definite 4xx rejection; the
 	// command was not applied. Evidence.Status carries the status.
 	OutcomeRejected
 )
