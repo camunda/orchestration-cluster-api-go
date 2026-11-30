@@ -771,3 +771,68 @@ func TestHandlerTerminalCommandSkipsAutomaticAck(t *testing.T) {
 		})
 	}
 }
+
+// An *ActivatedJob helper records its command in the job's own ledger whatever
+// context the handler passes, so a terminal command sent with a fresh context
+// (context.Background()) still suppresses the automatic follow-up, while an
+// unrelated handler error with no traced terminal command still fails the job.
+func TestActivatedJobHelperTracedWithFreshContext(t *testing.T) {
+	fresh := context.Background()
+	for _, tc := range []struct {
+		name                    string
+		statuses                []int
+		send                    func(c *CamundaClient, j *Job) error
+		after                   string // "return", "error", "helper-error" or "panic"
+		httpClient              bool
+		completes, fails, errsN int32
+	}{
+		{"complete then unrelated error", []int{http.StatusNoContent},
+			func(c *CamundaClient, j *Job) error { return c.CompleteActivatedJob(fresh, j, nil) }, "error", false, 1, 0, 0},
+		{"fail then panic", []int{http.StatusNoContent},
+			func(c *CamundaClient, j *Job) error { return c.FailActivatedJob(fresh, j, errors.New("boom")) }, "panic", false, 0, 1, 0},
+		{"throwError then unrelated error", []int{http.StatusNoContent},
+			func(c *CamundaClient, j *Job) error {
+				return c.ThrowActivatedJobError(fresh, j, &BpmnError{Code: "E"})
+			}, "error", false, 0, 0, 1},
+		{"complete via WithHTTPClient then unrelated error", []int{http.StatusNoContent},
+			func(c *CamundaClient, j *Job) error { return c.CompleteActivatedJob(fresh, j, nil) }, "error", true, 1, 0, 0},
+		{"helper error returned", []int{http.StatusBadRequest},
+			func(c *CamundaClient, j *Job) error { return c.CompleteActivatedJob(fresh, j, nil) }, "helper-error", false, 1, 0, 0},
+		{"rejected helper swallowed, unrelated error fails", []int{http.StatusBadRequest, http.StatusNoContent},
+			func(c *CamundaClient, j *Job) error { return c.CompleteActivatedJob(fresh, j, nil) }, "error", false, 1, 1, 0},
+		{"no helper, unrelated error fails", []int{http.StatusNoContent},
+			func(*CamundaClient, *Job) error { return nil }, "error", false, 0, 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newAckServer(t, tc.statuses...)
+			var opts []Option
+			if tc.httpClient {
+				opts = append(opts, WithHTTPClient(&http.Client{}))
+			}
+			c, _ := newAckClient(t, srv.URL, opts...)
+			job := &Job{key: "9", retries: 3}
+			vars, err := c.invokeHandler(context.Background(), func(_ context.Context, j *Job) (map[string]any, error) {
+				herr := tc.send(c, j)
+				switch tc.after {
+				case "error":
+					return nil, errors.New("unrelated")
+				case "helper-error":
+					return nil, herr
+				case "panic":
+					panic("late panic")
+				}
+				return nil, nil
+			}, job, nil)
+			c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+			if got := srv.completions.Load(); got != tc.completes {
+				t.Errorf("completeJob requests = %d, want %d", got, tc.completes)
+			}
+			if got := srv.failures.Load(); got != tc.fails {
+				t.Errorf("failJob requests = %d, want %d", got, tc.fails)
+			}
+			if got := srv.errorsN.Load(); got != tc.errsN {
+				t.Errorf("throwError requests = %d, want %d", got, tc.errsN)
+			}
+		})
+	}
+}
