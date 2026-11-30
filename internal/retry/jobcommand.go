@@ -591,7 +591,9 @@ type tracedBody struct {
 
 func (b *tracedBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
-	if err != nil && !errors.Is(err, io.EOF) {
+	// Only a bare io.EOF is a clean end of body (the io.Reader contract); a
+	// wrapped EOF or io.ErrUnexpectedEOF means the body was cut short.
+	if err != nil && err != io.EOF { //nolint:errorlint // bare io.EOF is the clean-end sentinel
 		b.once.Do(func() { b.trace.attachReadError(b.resp, err) })
 	}
 	return n, err

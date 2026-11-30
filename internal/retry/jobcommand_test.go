@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -501,5 +502,45 @@ func TestTraceTransportForwardsCloseIdleConnections(t *testing.T) {
 	(&http.Client{Transport: &TraceTransport{Base: base}}).CloseIdleConnections()
 	if base.closed != 1 {
 		t.Fatalf("CloseIdleConnections not forwarded: %d", base.closed)
+	}
+}
+
+// A body read that fails, including with a wrapped io.EOF, records the command
+// as a failure with an unknown outcome; only a bare io.EOF is a clean end.
+func TestTraceTransportRecordsBodyReadFailure(t *testing.T) {
+	for name, readErr := range map[string]error{
+		"unexpected EOF": io.ErrUnexpectedEOF,
+		"wrapped EOF":    fmt.Errorf("read body: %w", io.EOF),
+	} {
+		t.Run(name, func(t *testing.T) {
+			tr := &CommandTrace{}
+			base := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				body := io.MultiReader(strings.NewReader(`{"ti`), errReader{readErr})
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(body), Request: r}, nil
+			})
+			resp, err := traceOnly(base).RoundTrip(jobReq(t, WithCommandTrace(context.Background(), tr), "1"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, rerr := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if _, ok := tr.FailedWith("1", rerr); !ok {
+				t.Fatalf("body read error %v not recorded as command failure", rerr)
+			}
+			if _, ok := tr.PossiblyApplied("1"); !ok {
+				t.Fatal("command with truncated body not reported as possibly applied")
+			}
+		})
+	}
+
+	tr := &CommandTrace{}
+	base := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{}`)), Request: r}, nil
+	})
+	resp, _ := traceOnly(base).RoundTrip(jobReq(t, WithCommandTrace(context.Background(), tr), "1"))
+	_, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if _, ok := tr.FailedWith("1", io.EOF); ok {
+		t.Fatal("clean end of body recorded as a command failure")
 	}
 }
