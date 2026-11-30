@@ -354,3 +354,67 @@ type testSDKRequestError struct {
 func (e *testSDKRequestError) Error() string                    { return e.err.Error() }
 func (e *testSDKRequestError) Unwrap() error                    { return e.err }
 func (e *testSDKRequestError) SDKRequest() (method, url string) { return e.method, e.url }
+
+// Camunda/orchestration-cluster-api-go#288: a local refusal is keyed by the
+// activation it targeted. A refusal of a command on an earlier activation of
+// the same job key (sent through that activation's *Job or context) never
+// suppresses the automatic acknowledgement of a later activation.
+func TestRefusalOnPreviousActivationDoesNotSuppressReactivatedAck(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		tokens [2]string
+		stale  func(oldCtx context.Context, c *CamundaClient, old *Job) error
+	}{
+		{"helper with the previous *Job", [2]string{"", ""},
+			func(_ context.Context, c *CamundaClient, old *Job) error {
+				return c.CompleteActivatedJob(context.Background(), old, nil)
+			}},
+		{"helper with the previous *Job (leased)", [2]string{"lease-a", "lease-b"},
+			func(_ context.Context, c *CamundaClient, old *Job) error {
+				return c.FailActivatedJob(context.Background(), old, errors.New("stale"))
+			}},
+		{"generated with the previous context", [2]string{"", ""},
+			func(oldCtx context.Context, c *CamundaClient, old *Job) error {
+				return c.CompleteJob(oldCtx, JobKey(old.key), JobCompletionRequest{})
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newAckServer(t, http.StatusNoContent)
+			c, _ := newAckClient(t, srv.URL)
+			jc := c.resolveJobCommandRetry(nil)
+
+			// Activation 1: the handler completes its job; the worker seals it.
+			first := &Job{key: "9", retries: 3, leaseToken: tc.tokens[0]}
+			var oldCtx context.Context
+			vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+				oldCtx = ctx
+				return nil, c.CompleteActivatedJob(ctx, j, nil)
+			}, first, jc)
+			c.restAck(context.Background(), first, vars, err, jc)
+			if got := totalCommands(srv); got != 1 {
+				t.Fatalf("commands after activation 1 = %d, want 1", got)
+			}
+
+			// Activation 2 of the same job key: the handler sends a command
+			// on the previous activation, which is refused, and returns it.
+			second := &Job{key: "9", retries: 3, leaseToken: tc.tokens[1]}
+			var refused error
+			vars, err = c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+				refused = tc.stale(oldCtx, c, first)
+				return nil, refused
+			}, second, jc)
+			if !errors.Is(refused, ErrTerminalCommandRefused) {
+				t.Fatalf("stale command error = %v, want ErrTerminalCommandRefused", refused)
+			}
+			c.restAck(context.Background(), second, vars, err, jc)
+			// The worker still acknowledges activation 2 (with failJob, as
+			// its handler returned an error).
+			if got := totalCommands(srv); got != 2 {
+				t.Fatalf("commands after activation 2 = %d, want 2 (the automatic acknowledgement)", got)
+			}
+			if srv.failures.Load() != 1 {
+				t.Fatalf("failJob sent %d time(s), want 1", srv.failures.Load())
+			}
+		})
+	}
+}

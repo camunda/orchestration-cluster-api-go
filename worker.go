@@ -550,16 +550,35 @@ func (c *CamundaClient) CompleteActivatedJob(ctx context.Context, job *Job, vars
 // for the same job (the command may already have landed). It unwraps to the
 // underlying error, so errors.As(err, &*APIError) still works.
 type jobCommandError struct {
-	command  string
-	jobKey   string
-	err      error
-	attempts int
-	unknown  bool
+	command string
+	jobKey  string
+	// activation and leaseToken identify the activation the command
+	// targeted (its ledger and lease token), when known. An error is only
+	// ever attributed to that activation, never to a later (or earlier)
+	// activation of the same job key.
+	activation *retry.CommandTrace
+	leaseToken string
+	err        error
+	attempts   int
+	unknown    bool
 	// logged is set when the failure was already logged where it happened.
 	logged bool
 	// possiblyApplied is set when the handler's command may have been applied
 	// (it succeeded, or its outcome is unknown).
 	possiblyApplied bool
+}
+
+// sameActivation reports whether e may belong to job's activation: it does
+// unless e records an activation identity (ledger or lease token) that differs
+// from job's.
+func (e *jobCommandError) sameActivation(job *Job) bool {
+	if e.activation != nil && job.ledger != nil && e.activation != job.ledger {
+		return false
+	}
+	if e.leaseToken != "" && job.leaseToken != "" && e.leaseToken != job.leaseToken {
+		return false
+	}
+	return true
 }
 
 func (e *jobCommandError) Error() string { return e.err.Error() }
@@ -588,9 +607,11 @@ func (c *CamundaClient) runActivatedJobCommand(ctx context.Context, command stri
 	err := send(retry.WithJobCommandPolicy(ctx, policy))
 	if errors.Is(err, retry.ErrTerminalCommandRefused) {
 		// Nothing was sent: an earlier terminal command for this activation
-		// may already have landed.
+		// may already have landed. The refusal belongs to this job's
+		// activation only (see activation in jobCommandError).
 		c.logger.Debug(command+" not sent: a terminal command for this job was already sent", "job", job.key)
-		return &jobCommandError{command: command, jobKey: job.key, err: err, logged: true, possiblyApplied: true}
+		return &jobCommandError{command: command, jobKey: job.key, activation: job.ledger,
+			leaseToken: job.leaseToken, err: err, logged: true, possiblyApplied: true}
 	}
 	outcome := jobCommandFailed
 	if err != nil {
@@ -613,7 +634,8 @@ func (c *CamundaClient) runActivatedJobCommand(ctx context.Context, command stri
 	if err == nil {
 		return nil
 	}
-	return &jobCommandError{command: command, jobKey: job.key, err: err,
+	return &jobCommandError{command: command, jobKey: job.key, activation: job.ledger,
+		leaseToken: job.leaseToken, err: err,
 		attempts: policy.Result.Attempts, unknown: policy.Result.Unknown, logged: true}
 }
 
@@ -716,10 +738,18 @@ func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 		return err
 	}
 	if errors.Is(err, retry.ErrTerminalCommandRefused) {
+		// A refusal is keyed by activation: only one this job's own ledger
+		// issued means a terminal command for this activation may have
+		// landed. A refusal from another activation of the same job key (a
+		// stale context or *Job from an earlier activation) never suppresses
+		// this activation's acknowledgement; it is an ordinary handler error.
+		if !retry.RefusedBy(err, job.ledger, job.key) {
+			return err
+		}
 		// Nothing was sent: an earlier terminal command for this activation
 		// may already have landed, so there is no outcome to warn about.
-		return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, err: err,
-			logged: true, possiblyApplied: true}
+		return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, activation: job.ledger,
+			leaseToken: job.leaseToken, err: err, logged: true, possiblyApplied: true}
 	}
 	return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, err: err,
 		attempts: 1, unknown: classifyRESTJobCommandErr(err) == jobCommandUnknown}
@@ -764,7 +794,7 @@ func hostPort(u *url.URL) string {
 // for job itself; such an error must not trigger another command on that job.
 func ownJobCommandErr(err error, job *Job) (*jobCommandError, bool) {
 	var jce *jobCommandError
-	if errors.As(err, &jce) && jce.jobKey == job.key {
+	if errors.As(err, &jce) && jce.jobKey == job.key && jce.sameActivation(job) {
 		return jce, true
 	}
 	return nil, false
