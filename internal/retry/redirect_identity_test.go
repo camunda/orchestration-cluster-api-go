@@ -1,0 +1,118 @@
+package retry
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func redirectClient(scope uint64) *http.Client {
+	t := newTransport(http.DefaultTransport)
+	t.NonIdempotent = productionIsJobCommand
+	return &http.Client{Transport: &TraceTransport{Base: t, IsJobCommand: productionIsJobCommand, Scope: scope}}
+}
+
+// An unfenced failure redirected to a ".../completion" path keeps the strict
+// failure rule: a 504 on the redirect target is not retried.
+func TestRedirectToCompletionKeepsFailurePolicy(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v2/jobs/5/failure" {
+			w.Header().Set("Location", "/moved/v2/jobs/5/completion")
+			w.WriteHeader(http.StatusTemporaryRedirect)
+			return
+		}
+		hits.Add(1)
+		w.WriteHeader(http.StatusGatewayTimeout)
+	}))
+	defer srv.Close()
+	for _, traced := range []bool{true, false} {
+		hits.Store(0)
+		ctx := context.Background()
+		hc := redirectClient(3)
+		if traced {
+			ctx = WithCommandTrace(ctx, &CommandTrace{Scope: 3})
+		}
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/v2/jobs/5/failure", strings.NewReader(`{}`))
+		resp, err := hc.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		finish(resp)
+		if n := hits.Load(); n != 1 {
+			t.Fatalf("traced=%v: redirect target sent %d times, want 1 (no unknown-outcome retry for a failure)", traced, n)
+		}
+	}
+}
+
+// A hop off the job-command path keeps the job-bound lease policy: within the
+// lease an unfenced failure's 504 is retried on the redirect target.
+func TestRedirectOffPathKeepsLeasePolicy(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v2/jobs/5/failure" {
+			w.Header().Set("Location", "/elsewhere")
+			w.WriteHeader(http.StatusTemporaryRedirect)
+			return
+		}
+		if hits.Add(1) == 1 {
+			w.WriteHeader(http.StatusGatewayTimeout)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	ctx := WithCommandTrace(context.Background(), &CommandTrace{Scope: 4})
+	ctx = WithJobCommandPolicy(ctx, JobCommandPolicy{JobKey: "5", Scope: 4, UnfencedWithinLease: true,
+		Deadline: time.Now().Add(time.Hour), Now: time.Now})
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/v2/jobs/5/failure", strings.NewReader(`{}`))
+	resp, err := redirectClient(4).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finish(resp)
+	if resp.StatusCode != http.StatusNoContent || hits.Load() != 2 {
+		t.Fatalf("status %d after %d sends, want 204 after a within-lease retry", resp.StatusCode, hits.Load())
+	}
+}
+
+// 504 then 307 on retry then 204: the redirect continues the same command and
+// is not refused as a competing terminal command.
+func TestRedirectAfterUnknownAttemptIsAdmitted(t *testing.T) {
+	var first atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v2/jobs/5/completion" && !first.Swap(true):
+			w.WriteHeader(http.StatusGatewayTimeout)
+		case r.URL.Path == "/v2/jobs/5/completion":
+			w.Header().Set("Location", "/moved/v2/jobs/5/completion")
+			w.WriteHeader(http.StatusTemporaryRedirect)
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer srv.Close()
+	trace := &CommandTrace{Scope: 5}
+	ctx := WithCommandTrace(context.Background(), trace)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/v2/jobs/5/completion", strings.NewReader(`{}`))
+	resp, err := redirectClient(5).Do(req)
+	if err != nil {
+		t.Fatalf("redirect continuation refused: %v", err)
+	}
+	finish(resp)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("status %d, want 204", resp.StatusCode)
+	}
+	if trace.Seal("5") {
+		t.Fatal("worker allowed a follow-up after the command was applied")
+	}
+	// A different command for the job is still refused.
+	req2, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/v2/jobs/5/failure", strings.NewReader(`{}`))
+	if _, err := redirectClient(5).Do(req2); err == nil {
+		t.Fatal("independent command admitted after an applied one")
+	}
+}

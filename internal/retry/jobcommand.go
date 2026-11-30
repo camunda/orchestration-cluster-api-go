@@ -95,8 +95,8 @@ func (p JobCommandPolicy) leaseDeadline() (time.Time, bool) {
 // appliesTo reports whether the policy attached to req's context governs req:
 // it must target req's job and, when scoped, be sent through the policy's own
 // SDK client. Anything else fails closed to the default policy.
-func (p JobCommandPolicy) appliesTo(req *http.Request) bool {
-	if p.JobKey != "" && p.JobKey != jobKeyOf(req) {
+func (p JobCommandPolicy) appliesTo(req *http.Request, jobKey string) bool {
+	if p.JobKey != "" && p.JobKey != jobKey {
 		return false
 	}
 	if p.Scope != 0 {
@@ -157,6 +157,21 @@ func leaseTokenOf(req *http.Request) string {
 	return *b.JobLeaseToken
 }
 
+// commandIdentity returns the job key, kind and lease token of the logical
+// command req belongs to: the TraceTransport invocation's when one is active
+// (it keeps the first hop's identity across a redirect chain), else the first
+// request of req's redirect chain.
+func commandIdentity(req *http.Request) (jobKey, kind, token string) {
+	if inv := activeInvocation(req.Context()); inv != nil {
+		return inv.res.jobKey, inv.kind, inv.res.token
+	}
+	first := req
+	for r := req.Response; r != nil && r.Request != nil; r = r.Request.Response {
+		first = r.Request
+	}
+	return jobKeyOf(first), jobCommandKind(first), leaseTokenOf(first)
+}
+
 // settledResponse replaces a 404/409 received on a retry: the command was
 // applied by an earlier attempt, the job is gone, or (fenced) it has been
 // re-activated. All of these mean the command is done.
@@ -177,12 +192,16 @@ func settledResponse(req *http.Request) *http.Response {
 // jobCommandRoundTrip applies the job-command retry rule.
 func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.Response, err error) {
 	ctx := req.Context()
+	// Retry and policy decisions follow the original command of a redirect
+	// chain, not the hop's destination: a redirect must neither loosen the
+	// retry rule (an unfenced failure redirected to ".../completion") nor
+	// drop the job-bound lease policy (a hop off the job-command path).
+	jobKey, kind, token := commandIdentity(req)
 	policy := policyFrom(ctx)
-	if !policy.appliesTo(req) {
+	if !policy.appliesTo(req, jobKey) {
 		policy = JobCommandPolicy{}
 	}
-	fenced := hasLeaseToken(req)
-	kind := jobCommandKind(req)
+	fenced := token != ""
 	retryUnknown := fenced || kind == "completion"
 	stopAt, withinLease := policy.leaseDeadline()
 	result := policy.Result
@@ -504,7 +523,13 @@ func jobKeyOf(req *http.Request) string {
 //
 // The slot is per activation (r): a command for another job, another lease
 // token of the job, or the same job key on another cluster is not blocked.
-func (t *CommandTrace) begin(r reservation) error {
+func (t *CommandTrace) begin(r reservation) error { return t.beginCommand(r, 0) }
+
+// beginCommand is begin for a hop of command: a redirect continuation of
+// command is not refused because of command's own earlier hops (their
+// possibly-applied outcome is the same logical command), but seals, other
+// in-flight reservations and every other command still refuse it.
+func (t *CommandTrace) beginCommand(r reservation, command uint64) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, s := range t.sealed {
@@ -518,7 +543,7 @@ func (t *CommandTrace) begin(r reservation) error {
 		}
 	}
 	for i := range t.commands {
-		if c := &t.commands[i]; c.reservation().conflicts(r) && c.possiblyApplied() {
+		if c := &t.commands[i]; (command == 0 || c.command != command) && c.reservation().conflicts(r) && c.possiblyApplied() {
 			return &refusedError{trace: t, jobKey: r.jobKey}
 		}
 	}
@@ -969,7 +994,11 @@ func (t *TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		// own path and body need not name the job.
 		inv.command, inv.res, inv.kind = prev.command, prev.res, prev.kind
 	}
-	if berr := tr.begin(inv.res); berr != nil {
+	continuation := uint64(0)
+	if prev != nil {
+		continuation = inv.command
+	}
+	if berr := tr.beginCommand(inv.res, continuation); berr != nil {
 		// A RoundTripper must close the request body even on error.
 		if req.Body != nil {
 			_ = req.Body.Close()

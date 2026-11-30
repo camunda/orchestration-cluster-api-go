@@ -148,13 +148,13 @@ func TestScopedPolicyNotInheritedByOtherClient(t *testing.T) {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://x/v2/jobs/7/failure", nil)
 		return req
 	}
-	if !p.appliesTo(mk(&invocation{res: reservation{scope: 1}})) {
+	if !p.appliesTo(mk(&invocation{res: reservation{scope: 1}}), "7") {
 		t.Fatal("policy not applied on its own client")
 	}
-	if p.appliesTo(mk(&invocation{res: reservation{scope: 2}})) {
+	if p.appliesTo(mk(&invocation{res: reservation{scope: 2}}), "7") {
 		t.Fatal("client 2 inherited client 1's policy")
 	}
-	if p.appliesTo(mk(nil)) {
+	if p.appliesTo(mk(nil), "7") {
 		t.Fatal("policy applied with no known sending client")
 	}
 }
