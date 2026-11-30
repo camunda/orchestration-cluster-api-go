@@ -462,3 +462,24 @@ func TestClaimLogIsCommandSpecific(t *testing.T) {
 		t.Fatal("the 504 was logged by both the worker and a helper")
 	}
 }
+
+// A job-command layer nested inside another (an SDK HTTP client reused by a
+// second client) must not refuse the command the outer layer reserved, nor
+// record it twice; a second command is still refused.
+func TestNestedJobCommandLayersShareReservation(t *testing.T) {
+	trace := &CommandTrace{}
+	ctx := WithCommandTrace(context.Background(), trace)
+	inner := strictTransport(&stubRT{statuses: []int{204}})
+	outer := strictTransport(inner)
+	resp, err := outer.RoundTrip(jobCmd(t, "completion", `{}`, ctx))
+	if err != nil {
+		t.Fatalf("first command refused by nested layer: %v", err)
+	}
+	resp.Body.Close()
+	if n := len(trace.commands); n != 1 {
+		t.Fatalf("recorded %d commands, want 1", n)
+	}
+	if _, err := outer.RoundTrip(jobCmd(t, "completion", `{}`, ctx)); !errors.Is(err, ErrTerminalCommandRefused) {
+		t.Fatalf("second command err = %v, want refusal", err)
+	}
+}

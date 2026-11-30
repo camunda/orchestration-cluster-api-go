@@ -141,7 +141,10 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	// At most one terminal command per activation: refuse, before anything is
 	// sent, a command on a job that already has one in flight, one that may
 	// have been applied, or one the worker has taken over.
-	if trace := traceFrom(ctx); trace != nil {
+	// A nested job-command layer (an SDK HTTP client reused inside another
+	// client) sees a request an outer layer already reserved: the outer layer
+	// owns reservation and recording, so the inner one only sends.
+	if trace := traceFrom(ctx); trace != nil && ctx.Value(traceOwnedKey{}) == nil {
 		if berr := trace.begin(jobKeyOf(req)); berr != nil {
 			// A RoundTripper must close the request body even on error.
 			if req.Body != nil {
@@ -149,8 +152,11 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			}
 			return nil, berr
 		}
+		orig := req
+		defer func() { traceJobCommand(orig, result, resp, err) }()
+		req = req.WithContext(context.WithValue(ctx, traceOwnedKey{}, struct{}{}))
+		ctx = req.Context()
 	}
-	defer func() { traceJobCommand(req, result, resp, err) }()
 
 	// canRetryUnknown reports whether an unknown outcome may be retried now,
 	// after waiting delay.
@@ -375,6 +381,10 @@ func (t *CommandTrace) Seal(jobKey string) bool {
 }
 
 type traceKey struct{}
+
+// traceOwnedKey marks a request whose job command an outer layer has
+// already reserved in its trace.
+type traceOwnedKey struct{}
 
 // WithCommandTrace attaches t to ctx; job commands sent with ctx are recorded in it.
 func WithCommandTrace(ctx context.Context, t *CommandTrace) context.Context {
