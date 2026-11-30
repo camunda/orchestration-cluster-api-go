@@ -732,10 +732,14 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 		// to the traced command of its kind: share that command's log claim
 		// and aggregated outcome, so it is warned about exactly once.
 		if jce, own := ownJobCommandErr(marked, job); own && !jce.logged {
-			if tc, found, claimed := trace.ClaimFailedKind(job.key, jobCommandSegment(jce.command)); found {
+			// Only an unclaimed traced command can be this error's own: one
+			// already logged belongs to an earlier invocation (e.g. a helper
+			// completion that failed with 400 before a raw retry with
+			// context.Background()), so adopting its claim would silence this
+			// new outcome. Fail loud: keep this error's own claim then.
+			if tc, found, claimed := trace.ClaimFailedKind(job.key, jobCommandSegment(jce.command)); found && claimed {
 				jce.attempts = tc.Result.Attempts
 				jce.unknown = jce.unknown || tc.Result.Unknown
-				jce.logged = !claimed
 			}
 		}
 		return marked

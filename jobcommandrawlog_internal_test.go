@@ -31,3 +31,31 @@ func TestRawCompleteJobUnknownOutcomeLoggedOnce(t *testing.T) {
 		t.Fatalf("unknown-outcome warnings = %d, want 1; log:\n%s", n, buf.String())
 	}
 }
+
+// A raw CompleteJob sent with context.Background() after a logged helper
+// completion failed must keep its own log claim: adopting the earlier
+// invocation's claim would silence the new unknown outcome.
+func TestUntracedRawCompleteJobDoesNotInheritEarlierLogClaim(t *testing.T) {
+	srv := newAckServer(t, 400, 504)
+	c, buf := newAckClient(t, srv.URL)
+	job := &Job{key: "9", retries: 3}
+	jc := c.resolveJobCommandRetry(nil)
+	vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+		_ = c.CompleteActivatedJob(ctx, j, nil)
+		resp, err := c.Raw().JobAPI.CompleteJob(context.Background(), JobKey(j.key)).JobCompletionRequest(JobCompletionRequest{}).Execute()
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+		return nil, err
+	}, job, jc)
+	if err == nil {
+		t.Fatal("handler returned nil, want the 504 error")
+	}
+	c.restAck(context.Background(), job, vars, err, jc)
+	if got := srv.failures.Load(); got != 0 {
+		t.Fatalf("failJob sent %d times, want 0", got)
+	}
+	if n := countLines(buf.String(), "outcome unknown"); n != 1 {
+		t.Fatalf("unknown-outcome warnings = %d, want 1; log:\n%s", n, buf.String())
+	}
+}
