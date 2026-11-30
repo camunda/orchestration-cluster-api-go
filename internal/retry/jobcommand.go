@@ -27,7 +27,8 @@ import (
 //	error        not-applied + unknown   same as failure
 //
 // not-applied is 429, 503 or a connection failure before send; unknown is 502,
-// 504 or a transport error after the request was sent.
+// 504 or a transport error after the request was sent. Any other 5xx (e.g. 500)
+// is also unknown (possibly applied) but is not retried.
 type JobCommandPolicy struct {
 	// UnfencedWithinLease retries unfenced failure/error commands after an
 	// unknown outcome while Now() is before Deadline - Margin. It has no effect
@@ -251,9 +252,10 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			return settledResponse(req), nil
 		}
 
-		// Any 5xx other than 503 (not applied) leaves the outcome unknown;
-		// only 502/504 are retried, but all are traced as unknown.
-		if resp.StatusCode >= 500 && resp.StatusCode != http.StatusServiceUnavailable {
+		// Any 5xx other than a not-applied status (503) may have been applied
+		// (matches the worker's command-error classifier). Only 502/504 are
+		// retried below; a 500 is terminal but still possibly applied.
+		if resp.StatusCode >= 500 && !IsNotAppliedStatus(resp.StatusCode) {
 			result.Unknown = true
 		}
 		var retryable bool
@@ -488,6 +490,16 @@ func (t *CommandTrace) record(c TracedCommand) {
 	t.commands = append(t.commands, c)
 }
 
+type recordProbeKey struct{}
+
+// WithRecordProbe returns a context whose job command, when the transport
+// chain traces it, sets the returned flag. It tells one helper invocation
+// whether its own command was recorded, independently of concurrent ones.
+func WithRecordProbe(ctx context.Context) (context.Context, *atomic.Bool) {
+	f := new(atomic.Bool)
+	return context.WithValue(ctx, recordProbeKey{}, f), f
+}
+
 // traceJobCommand records the command sent with req in the context's trace.
 func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Response, err error) {
 	t, _ := req.Context().Value(traceKey{}).(*CommandTrace)
@@ -498,6 +510,9 @@ func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Res
 	// AttachResponseError can still match the mapped error to this command.
 	if resp != nil && resp.Request == nil {
 		resp.Request = req
+	}
+	if f, _ := req.Context().Value(recordProbeKey{}).(*atomic.Bool); f != nil {
+		f.Store(true)
 	}
 	p := strings.TrimSuffix(req.URL.Path, "/")
 	inv, _ := req.Context().Value(invocationKey{}).(uint64)
