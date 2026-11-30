@@ -150,6 +150,14 @@ func TestGeneratedExecutePreSendChokePoint(t *testing.T) {
 	if err == nil || retry.IsPreSendError(err) {
 		t.Fatalf("post-send transport error marked pre-send: %v", err)
 	}
+	// ...and it is attributed to the request the SDK sent, at the same choke point.
+	var sdkReq interface{ SDKRequest() (string, string) }
+	if !errors.As(err, &sdkReq) {
+		t.Fatalf("post-send transport error not attributed to its SDK request: %v", err)
+	}
+	if m, u := sdkReq.SDKRequest(); m != http.MethodPost || u != srv.URL+"/jobs/1/completion" {
+		t.Fatalf("SDKRequest() = %s %s, want POST %s/jobs/1/completion", m, u, srv.URL)
+	}
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

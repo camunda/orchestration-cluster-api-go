@@ -733,8 +733,8 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 // markUntracedJobCommandErr recognises a transport error from a terminal
 // command (or an HTTP error response to one) the handler sent for its own job
 // outside the handler's context (for example with context.Background()), so no
-// trace recorded it. The request URL in the *url.Error, or the one recorded on
-// the *APIError, identifies the command. Such an error is the handler's own
+// trace recorded it. The request the generated client attributed the error to
+// (see markUnsent), or the one recorded on the *APIError, identifies the command. Such an error is the handler's own
 // command failing, not a handler failure: when its outcome is unknown the
 // command may have been applied, so the worker must not send failJob after it.
 // It is marked as an own job-command error (logged once, with a warning for an
@@ -742,12 +742,17 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 	// Only a POST can be a terminal job command; a failed GET (or other
 	// method) to a matching URL is an ordinary handler failure.
+	// Only an error attributed to a request this SDK sent counts: the
+	// generated client's single choke point (markUnsent) attributes every
+	// post-send error to its request, and an *APIError records the request it
+	// answered. A transport error from any other HTTP call the handler made is
+	// an ordinary handler failure, whatever its URL.
 	var rawURL, method string
-	var uerr *url.Error
+	var sdkReq interface{ SDKRequest() (string, string) }
 	var apiErr *APIError
 	switch {
-	case errors.As(err, &uerr):
-		rawURL, method = uerr.URL, uerr.Op
+	case errors.As(err, &sdkReq):
+		method, rawURL = sdkReq.SDKRequest()
 	case errors.As(err, &apiErr) && apiErr.requestURL != "":
 		rawURL, method = apiErr.requestURL, apiErr.requestMethod
 	default:

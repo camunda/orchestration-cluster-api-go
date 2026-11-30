@@ -17,6 +17,10 @@ request never reached ``HTTPClient.Do``.
 * ``callAPI`` fires the probe immediately before ``HTTPClient.Do``. Errors from
   ``Do`` itself (and anything after it) are left to the transport chain, which
   marks the provably pre-send ones (failed token fetch, failed TLS handshake).
+* The same choke point attributes every post-send error to the request sent
+  (``sdkRequestError``, with an ``SDKRequest() (method, url string)`` method), so
+  the worker recognises a handler's own job command by attribution, not by
+  matching the URL of any transport error the handler returns.
 
 ``preSendError`` has a ``PreSend() bool`` method, the interface
 ``internal/retry.IsPreSendError`` recognises; the client does not import
@@ -33,6 +37,10 @@ _DO_PROBED = (
     "\t// Everything before this point is pre-send; see markUnsent.\n"
     "\tif p, _ := request.Context().Value(sendProbeKey{}).(*sendProbe); p != nil {\n"
     "\t\tp.sent = true\n"
+    "\t\tp.method = request.Method\n"
+    "\t\tif request.URL != nil {\n"
+    "\t\t\tp.url = request.URL.String()\n"
+    "\t\t}\n"
     "\t}\n"
     "\tresp, err := c.cfg.HTTPClient.Do(request)\n"
 )
@@ -63,8 +71,28 @@ func markPreSend(err error) error {
 
 type sendProbeKey struct{}
 
-// sendProbe records whether callAPI handed the request to HTTPClient.Do.
-type sendProbe struct{ sent bool }
+// sendProbe records whether callAPI handed the request to HTTPClient.Do, and
+// the method and URL of the request it sent.
+type sendProbe struct {
+	sent   bool
+	method string
+	url    string
+}
+
+// sdkRequestError attributes an error to a request this client sent. Its
+// SDKRequest method lets the SDK tell an error from its own request (for
+// example a job command a handler sent) from one a handler got elsewhere.
+type sdkRequestError struct {
+	err    error
+	method string
+	url    string
+}
+
+func (e *sdkRequestError) Error() string { return e.err.Error() }
+func (e *sdkRequestError) Unwrap() error { return e.err }
+
+// SDKRequest returns the method and URL of the request that produced the error.
+func (e *sdkRequestError) SDKRequest() (method, url string) { return e.method, e.url }
 
 // withSendProbe returns ctx carrying a fresh send probe. A nil ctx (which
 // prepareRequest tolerates) becomes context.Background().
@@ -80,12 +108,19 @@ func withSendProbe(ctx context.Context) (context.Context, *sendProbe) {
 // method passes its error through it. An error returned before callAPI reached
 // HTTPClient.Do (server resolution, validation, prepareRequest, the Debug
 // request dump, ...) proves the request was never sent, so it is marked
-// pre-send.
+// pre-send. An error after the send is attributed to the request sent.
 func markUnsent(p *sendProbe, err error) error {
-	if err == nil || p.sent {
+	if err == nil {
+		return nil
+	}
+	if !p.sent {
+		return markPreSend(err)
+	}
+	var a interface{ SDKRequest() (string, string) }
+	if errors.As(err, &a) {
 		return err
 	}
-	return markPreSend(err)
+	return &sdkRequestError{err: err, method: p.method, url: p.url}
 }
 
 """

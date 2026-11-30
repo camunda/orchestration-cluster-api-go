@@ -242,24 +242,26 @@ func TestUntracedOwnJobCommandErrorNeverLeadsToFailJob(t *testing.T) {
 		wantFail        bool
 		method          string // request method; empty means POST
 		base            string // request base URL; empty means the cluster's
+		notSDK          bool   // the transport error is from the handler's own HTTP call, not the SDK's
 	}{
-		{"complete timeout", "completion", "9", context.DeadlineExceeded, 0, true, false, "", ""},
-		{"fail reset", "failure", "9", errors.New("connection reset by peer"), 0, true, false, "", ""},
-		{"throw timeout", "error", "9", context.DeadlineExceeded, 0, true, false, "", ""},
-		{"other job's command", "completion", "10", context.DeadlineExceeded, 0, false, true, "", ""},
-		{"not a job command", "variables", "9", context.DeadlineExceeded, 0, false, true, "", ""},
-		{"complete 500", "completion", "9", nil, 500, true, false, "", ""},
-		{"fail 502", "failure", "9", nil, 502, true, false, "", ""},
-		{"throw 500", "error", "9", nil, 500, true, false, "", ""},
-		{"complete 400", "completion", "9", nil, 400, false, false, "", ""},
-		{"other job's complete 500", "completion", "10", nil, 500, false, true, "", ""},
-		{"GET complete timeout", "completion", "9", context.DeadlineExceeded, 0, false, true, http.MethodGet, ""},
-		{"GET complete 500", "completion", "9", nil, 500, false, true, http.MethodGet, ""},
-		{"PUT fail reset", "failure", "9", errors.New("reset"), 0, false, true, http.MethodPut, ""},
-		{"other host complete timeout", "completion", "9", context.DeadlineExceeded, 0, false, true, "", "http://other.example:8080/v2"},
-		{"other host complete 500", "completion", "9", nil, 500, false, true, "", "http://other.example:8080/v2"},
-		{"other base path complete 500", "completion", "9", nil, 500, false, true, "", "/proxy/v2"},
-		{"other scheme complete 500", "completion", "9", nil, 500, false, true, "", "https://"},
+		{"complete timeout", "completion", "9", context.DeadlineExceeded, 0, true, false, "", "", false},
+		{"fail reset", "failure", "9", errors.New("connection reset by peer"), 0, true, false, "", "", false},
+		{"throw timeout", "error", "9", context.DeadlineExceeded, 0, true, false, "", "", false},
+		{"other job's command", "completion", "10", context.DeadlineExceeded, 0, false, true, "", "", false},
+		{"not a job command", "variables", "9", context.DeadlineExceeded, 0, false, true, "", "", false},
+		{"complete 500", "completion", "9", nil, 500, true, false, "", "", false},
+		{"fail 502", "failure", "9", nil, 502, true, false, "", "", false},
+		{"throw 500", "error", "9", nil, 500, true, false, "", "", false},
+		{"complete 400", "completion", "9", nil, 400, false, false, "", "", false},
+		{"other job's complete 500", "completion", "10", nil, 500, false, true, "", "", false},
+		{"GET complete timeout", "completion", "9", context.DeadlineExceeded, 0, false, true, http.MethodGet, "", false},
+		{"GET complete 500", "completion", "9", nil, 500, false, true, http.MethodGet, "", false},
+		{"PUT fail reset", "failure", "9", errors.New("reset"), 0, false, true, http.MethodPut, "", false},
+		{"other host complete timeout", "completion", "9", context.DeadlineExceeded, 0, false, true, "", "http://other.example:8080/v2", false},
+		{"other host complete 500", "completion", "9", nil, 500, false, true, "", "http://other.example:8080/v2", false},
+		{"other base path complete 500", "completion", "9", nil, 500, false, true, "", "/proxy/v2", false},
+		{"other scheme complete 500", "completion", "9", nil, 500, false, true, "", "https://", false},
+		{"non-SDK call complete timeout", "completion", "9", context.DeadlineExceeded, 0, false, true, "", "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newAckServer(t, http.StatusNoContent)
@@ -280,7 +282,12 @@ func TestUntracedOwnJobCommandErrorNeverLeadsToFailJob(t *testing.T) {
 				method = http.MethodPost
 			}
 			op := method[:1] + strings.ToLower(method[1:])
-			herr := fmt.Errorf("handler: %w", &url.Error{Op: op, URL: reqURL, Err: tc.cause})
+			var cause error = &url.Error{Op: op, URL: reqURL, Err: tc.cause}
+			if !tc.notSDK {
+				// The generated client's choke point attributes the error to its request.
+				cause = &testSDKRequestError{err: cause, method: method, url: reqURL}
+			}
+			herr := fmt.Errorf("handler: %w", cause)
 			if tc.apiStatus != 0 {
 				herr = fmt.Errorf("handler: %w", &APIError{Status: tc.apiStatus, requestURL: reqURL, requestMethod: method})
 			}
@@ -334,3 +341,14 @@ func TestOtherServiceJobCommandPathFailureFailsJob(t *testing.T) {
 		t.Fatalf("failJob sent %d times, want 1", srv.failures.Load())
 	}
 }
+
+// testSDKRequestError stands in for the generated client's attribution of a
+// post-send error to the request it sent (client.sdkRequestError).
+type testSDKRequestError struct {
+	err         error
+	method, url string
+}
+
+func (e *testSDKRequestError) Error() string                    { return e.err.Error() }
+func (e *testSDKRequestError) Unwrap() error                    { return e.err }
+func (e *testSDKRequestError) SDKRequest() (method, url string) { return e.method, e.url }
