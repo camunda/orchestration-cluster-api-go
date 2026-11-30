@@ -726,7 +726,19 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 	}
 	tc, ok := trace.FailedWith(job.key, err)
 	if !ok {
-		return c.markUntracedJobCommandErr(err, job)
+		marked := c.markUntracedJobCommandErr(err, job)
+		// An error the trace could not attribute exactly (a raw
+		// generated-client error carries no response to attach) still belongs
+		// to the traced command of its kind: share that command's log claim
+		// and aggregated outcome, so it is warned about exactly once.
+		if jce, own := ownJobCommandErr(marked, job); own && !jce.logged {
+			if tc, found, claimed := trace.ClaimFailedKind(job.key, jobCommandSegment(jce.command)); found {
+				jce.attempts = tc.Result.Attempts
+				jce.unknown = jce.unknown || tc.Result.Unknown
+				jce.logged = !claimed
+			}
+		}
+		return marked
 	}
 	// The worker logs this error itself (logOwnJobCommandErr); claim it so no
 	// other path logs the same command's outcome again.

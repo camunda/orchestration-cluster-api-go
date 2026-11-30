@@ -497,6 +497,30 @@ func (t *CommandTrace) ClaimUnloggedUnknown(jobKey string) (TracedCommand, bool)
 	return TracedCommand{}, false
 }
 
+// ClaimFailedKind claims the logging of the latest failed command of kind
+// for jobKey, for an error the trace could not attribute exactly (for example
+// a raw generated-client error, which carries no response to attach). found
+// reports whether such a command exists; claimed reports whether this caller
+// now owns its log (false when it was already logged). The returned command
+// carries the aggregated result to log.
+func (t *CommandTrace) ClaimFailedKind(jobKey, kind string) (tc TracedCommand, found, claimed bool) {
+	if t == nil {
+		return TracedCommand{}, false, false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := len(t.commands) - 1; i >= 0; i-- {
+		if c := &t.commands[i]; c.JobKey == jobKey && c.Kind == kind && c.Failed {
+			if c.Logged {
+				return *c, true, false
+			}
+			c.Logged = true
+			return *c, true, true
+		}
+	}
+	return TracedCommand{}, false, false
+}
+
 // AttachResponseError records mapped as the error built from resp, so a traced
 // command that ended in resp is recognised by that error.
 func AttachResponseError(resp *http.Response, mapped error) {
@@ -679,6 +703,11 @@ func (t *TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	// sent, a command on a job that already has one in flight, one that may
 	// have been applied, or one the worker has sealed. The outermost
 	// TraceTransport owns the reservation and releases it once recorded.
+	// release frees this layer's reservation, if it owns one. It runs once
+	// the command's outcome is final: when its response body is finished
+	// (read to the end, failed, or closed), so a body-read failure is
+	// recorded before another terminal command may be sent.
+	release := func() {}
 	if req.Context().Value(traceOwnedKey{}) == nil {
 		jobKey := jobKeyOf(req)
 		if berr := tr.begin(jobKey); berr != nil {
@@ -688,7 +717,8 @@ func (t *TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			}
 			return nil, berr
 		}
-		defer tr.release(jobKey)
+		var once sync.Once
+		release = func() { once.Do(func() { tr.release(jobKey) }) }
 		req = req.WithContext(context.WithValue(req.Context(), traceOwnedKey{}, true))
 	}
 	// A nested TraceTransport joins the outer invocation, so the command is
@@ -713,7 +743,9 @@ func (t *TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		traceJobCommand(req, result, resp, err)
 	}
 	if resp != nil && resp.Body != nil && resp.Body != http.NoBody {
-		resp.Body = &tracedBody{ReadCloser: resp.Body, trace: tr, resp: resp}
+		resp.Body = &tracedBody{ReadCloser: resp.Body, trace: tr, resp: resp, release: release}
+	} else {
+		release()
 	}
 	return resp, err
 }
@@ -749,6 +781,8 @@ type tracedBody struct {
 	trace *CommandTrace
 	resp  *http.Response
 	once  sync.Once
+	// release frees the command's reservation once its outcome is final.
+	release func()
 }
 
 func (b *tracedBody) Read(p []byte) (int, error) {
@@ -758,7 +792,20 @@ func (b *tracedBody) Read(p []byte) (int, error) {
 	if err != nil && err != io.EOF { //nolint:errorlint // bare io.EOF is the clean-end sentinel
 		b.once.Do(func() { b.trace.attachReadError(b.resp, err) })
 	}
+	if err != nil && b.release != nil {
+		// The body ended (cleanly or not) and any failure is recorded.
+		b.release()
+	}
 	return n, err
+}
+
+// Close closes the body and frees the command's reservation.
+func (b *tracedBody) Close() error {
+	err := b.ReadCloser.Close()
+	if b.release != nil {
+		b.release()
+	}
+	return err
 }
 
 func (t *CommandTrace) attachReadError(resp *http.Response, err error) {
