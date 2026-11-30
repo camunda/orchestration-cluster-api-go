@@ -34,8 +34,8 @@ type CamundaClient struct {
 	random Random
 
 	// handlerTraces maps the key of a job a worker handler is running for to
-	// that handler's *retry.CommandTrace (see handlerTrace).
-	handlerTraces sync.Map
+	// that handler's activation and *retry.CommandTrace (see handlerTrace).
+	handlerTraces handlerTraceRegistry
 
 	// pool is the SDK-owned base transport, sized from job-worker capacity;
 	// nil when the user supplied WithTransport / WithHTTPClient.

@@ -483,9 +483,10 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 	// A command the handler sends for its job with another context (for
 	// example context.Background() through the raw client, whose errors carry
 	// no request URL) is still recorded in this trace while the handler runs.
-	if _, loaded := c.handlerTraces.LoadOrStore(job.key, trace); !loaded {
-		defer c.handlerTraces.CompareAndDelete(job.key, trace)
-	}
+	// While another activation of the same job key also has a handler
+	// running, the lookup by key is ambiguous and returns no trace.
+	c.handlerTraces.add(job, trace)
+	defer c.handlerTraces.remove(job)
 	// The panic is recovered inside callHandler, so the one-terminal-command
 	// guard below also runs when a handler completes its job and then panics:
 	// the worker must then not send failJob as a second terminal command.
@@ -558,12 +559,77 @@ func (c *CamundaClient) callHandler(ctx context.Context, h JobHandler, job *Job)
 }
 
 // handlerTrace returns the CommandTrace of the handler running for jobKey, or
-// nil when none is.
+// nil when none is or when handlers for more than one activation of the job
+// are running (the command cannot be attributed to one of them).
 func (c *CamundaClient) handlerTrace(jobKey string) *retry.CommandTrace {
-	if v, ok := c.handlerTraces.Load(jobKey); ok {
-		return v.(*retry.CommandTrace)
+	_, tr := c.handlerTraces.lookup(jobKey)
+	return tr
+}
+
+// activationTrace returns the CommandTrace of the handler running for this
+// activation of a job, or nil when no handler runs for it.
+func (c *CamundaClient) activationTrace(job *Job) *retry.CommandTrace {
+	return c.handlerTraces.forJob(job)
+}
+
+// handlerTraceRegistry tracks the handlers running per job key.
+type handlerTraceRegistry struct {
+	mu sync.Mutex
+	m  map[string][]handlerTraceEntry
+}
+
+type handlerTraceEntry struct {
+	job   *Job
+	trace *retry.CommandTrace
+}
+
+func (r *handlerTraceRegistry) add(job *Job, tr *retry.CommandTrace) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.m == nil {
+		r.m = map[string][]handlerTraceEntry{}
+	}
+	r.m[job.key] = append(r.m[job.key], handlerTraceEntry{job: job, trace: tr})
+}
+
+func (r *handlerTraceRegistry) remove(job *Job) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	es := r.m[job.key]
+	for i, e := range es {
+		if e.job == job {
+			es = append(es[:i:i], es[i+1:]...)
+			break
+		}
+	}
+	if len(es) == 0 {
+		delete(r.m, job.key)
+	} else {
+		r.m[job.key] = es
+	}
+}
+
+// forJob returns the trace of the handler running for this activation.
+func (r *handlerTraceRegistry) forJob(job *Job) *retry.CommandTrace {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, e := range r.m[job.key] {
+		if e.job == job {
+			return e.trace
+		}
 	}
 	return nil
+}
+
+// lookup returns the only running activation for jobKey and its trace, or
+// nils when there is none or more than one.
+func (r *handlerTraceRegistry) lookup(jobKey string) (*Job, *retry.CommandTrace) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if es := r.m[jobKey]; len(es) == 1 {
+		return es[0].job, es[0].trace
+	}
+	return nil, nil
 }
 
 // errHandlerAcknowledged stands in for a nil handler error when the handler
@@ -598,6 +664,10 @@ func (c *CamundaClient) restAck(ctx context.Context, job *Job, vars map[string]a
 		result, handlerErr = completionResult(job, vars)
 	}
 	policy := c.jobCommandPolicy(job, jc)
+	// The worker's acknowledgement is its own command for this activation:
+	// give it a fresh trace, so the transport never attributes it to a
+	// handler still running for another activation of the same job key.
+	ctx = retry.WithCommandTrace(ctx, &retry.CommandTrace{})
 	ctx = retry.WithJobCommandPolicy(ctx, policy)
 	var command string
 	var err error
@@ -687,7 +757,7 @@ func (c *CamundaClient) runActivatedJobCommand(ctx context.Context, command stri
 	if retry.TraceFrom(ctx) == nil {
 		// Use the handler's trace for an unrelated context too, so the
 		// transport and this helper's log claim share one trace.
-		if tr := c.handlerTrace(job.key); tr != nil {
+		if tr := c.activationTrace(job); tr != nil {
 			ctx = retry.WithCommandTrace(ctx, tr)
 		}
 	}

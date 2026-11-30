@@ -286,3 +286,49 @@ func TestWrapErrorRecordsRequestURL(t *testing.T) {
 		t.Fatalf("got %#v", err)
 	}
 }
+
+// A handler still running for one activation of a job must not capture the
+// commands of a later activation of the same job key: neither the worker's
+// automatic acknowledgement nor a helper the later handler calls with an
+// unrelated context is refused because of the earlier handler's terminal command.
+func TestOverlappingActivationsDoNotShareTraces(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		b    func(c *CamundaClient, j *Job) (map[string]any, error)
+	}{
+		{"worker acknowledgement", func(*CamundaClient, *Job) (map[string]any, error) { return nil, nil }},
+		{"helper on an unrelated context", func(c *CamundaClient, j *Job) (map[string]any, error) {
+			return nil, c.CompleteActivatedJob(context.Background(), j, nil)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newAckServer(t, http.StatusNoContent)
+			c, _ := newAckClient(t, srv.URL)
+			jobA := &Job{key: "9", retries: 3}
+			jobB := &Job{key: "9", retries: 3}
+			failed, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			go func() {
+				defer close(done)
+				_, _ = c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+					_ = c.FailActivatedJob(ctx, j, errors.New("boom"))
+					close(failed)
+					<-release
+					return nil, nil
+				}, jobA, c.resolveJobCommandRetry(nil))
+			}()
+			<-failed
+			vars, err := c.invokeHandler(context.Background(), func(_ context.Context, j *Job) (map[string]any, error) {
+				return tc.b(c, j)
+			}, jobB, c.resolveJobCommandRetry(nil))
+			if errors.Is(err, ErrTerminalCommandRefused) {
+				t.Fatalf("activation B command refused: %v", err)
+			}
+			c.restAck(context.Background(), jobB, vars, err, c.resolveJobCommandRetry(nil))
+			close(release)
+			<-done
+			if got := srv.completions.Load(); got != 1 {
+				t.Fatalf("completions for activation B = %d, want 1", got)
+			}
+		})
+	}
+}
