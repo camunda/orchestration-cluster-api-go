@@ -56,6 +56,13 @@ func (a *MappingRuleAPIService) CreateMappingRule(ctx context.Context) ApiCreate
 //
 //	@return MappingRuleCreateResult
 func (a *MappingRuleAPIService) CreateMappingRuleExecute(r ApiCreateMappingRuleRequest) (*MappingRuleCreateResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.createMappingRuleExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *MappingRuleAPIService) createMappingRuleExecuteUnmarked(r ApiCreateMappingRuleRequest) (*MappingRuleCreateResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -213,6 +220,13 @@ func (a *MappingRuleAPIService) DeleteMappingRule(ctx context.Context, mappingRu
 
 // Execute executes the request
 func (a *MappingRuleAPIService) DeleteMappingRuleExecute(r ApiDeleteMappingRuleRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.deleteMappingRuleExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *MappingRuleAPIService) deleteMappingRuleExecuteUnmarked(r ApiDeleteMappingRuleRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -356,6 +370,13 @@ func (a *MappingRuleAPIService) GetMappingRule(ctx context.Context, mappingRuleI
 //
 //	@return MappingRuleResult
 func (a *MappingRuleAPIService) GetMappingRuleExecute(r ApiGetMappingRuleRequest) (*MappingRuleResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getMappingRuleExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *MappingRuleAPIService) getMappingRuleExecuteUnmarked(r ApiGetMappingRuleRequest) (*MappingRuleResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -501,6 +522,13 @@ func (a *MappingRuleAPIService) SearchMappingRule(ctx context.Context) ApiSearch
 //
 //	@return MappingRuleSearchQueryResult
 func (a *MappingRuleAPIService) SearchMappingRuleExecute(r ApiSearchMappingRuleRequest) (*MappingRuleSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchMappingRuleExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *MappingRuleAPIService) searchMappingRuleExecuteUnmarked(r ApiSearchMappingRuleRequest) (*MappingRuleSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -655,6 +683,13 @@ func (a *MappingRuleAPIService) UpdateMappingRule(ctx context.Context, mappingRu
 //
 //	@return MappingRuleUpdateResult
 func (a *MappingRuleAPIService) UpdateMappingRuleExecute(r ApiUpdateMappingRuleRequest) (*MappingRuleUpdateResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.updateMappingRuleExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *MappingRuleAPIService) updateMappingRuleExecuteUnmarked(r ApiUpdateMappingRuleRequest) (*MappingRuleUpdateResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPut
 		localVarPostBody    interface{}

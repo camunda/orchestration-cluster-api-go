@@ -59,6 +59,13 @@ func (a *AdHocSubProcessAPIService) ActivateAdHocSubProcessActivities(ctx contex
 
 // Execute executes the request
 func (a *AdHocSubProcessAPIService) ActivateAdHocSubProcessActivitiesExecute(r ApiActivateAdHocSubProcessActivitiesRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.activateAdHocSubProcessActivitiesExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *AdHocSubProcessAPIService) activateAdHocSubProcessActivitiesExecuteUnmarked(r ApiActivateAdHocSubProcessActivitiesRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}

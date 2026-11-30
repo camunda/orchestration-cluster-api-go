@@ -53,6 +53,13 @@ func (a *DecisionRequirementsAPIService) GetDecisionRequirements(ctx context.Con
 //
 //	@return DecisionRequirementsResult
 func (a *DecisionRequirementsAPIService) GetDecisionRequirementsExecute(r ApiGetDecisionRequirementsRequest) (*DecisionRequirementsResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getDecisionRequirementsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *DecisionRequirementsAPIService) getDecisionRequirementsExecuteUnmarked(r ApiGetDecisionRequirementsRequest) (*DecisionRequirementsResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -211,6 +218,13 @@ func (a *DecisionRequirementsAPIService) GetDecisionRequirementsXML(ctx context.
 //
 //	@return string
 func (a *DecisionRequirementsAPIService) GetDecisionRequirementsXMLExecute(r ApiGetDecisionRequirementsXMLRequest) (string, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getDecisionRequirementsXMLExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *DecisionRequirementsAPIService) getDecisionRequirementsXMLExecuteUnmarked(r ApiGetDecisionRequirementsXMLRequest) (string, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -372,6 +386,13 @@ func (a *DecisionRequirementsAPIService) SearchDecisionRequirements(ctx context.
 //
 //	@return DecisionRequirementsSearchQueryResult
 func (a *DecisionRequirementsAPIService) SearchDecisionRequirementsExecute(r ApiSearchDecisionRequirementsRequest) (*DecisionRequirementsSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchDecisionRequirementsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *DecisionRequirementsAPIService) searchDecisionRequirementsExecuteUnmarked(r ApiSearchDecisionRequirementsRequest) (*DecisionRequirementsSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}

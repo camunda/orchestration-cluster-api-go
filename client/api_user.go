@@ -56,6 +56,13 @@ func (a *UserAPIService) CreateUser(ctx context.Context) ApiCreateUserRequest {
 //
 //	@return UserCreateResult
 func (a *UserAPIService) CreateUserExecute(r ApiCreateUserRequest) (*UserCreateResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.createUserExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *UserAPIService) createUserExecuteUnmarked(r ApiCreateUserRequest) (*UserCreateResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -227,6 +234,13 @@ func (a *UserAPIService) DeleteUser(ctx context.Context, username string) ApiDel
 
 // Execute executes the request
 func (a *UserAPIService) DeleteUserExecute(r ApiDeleteUserRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.deleteUserExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *UserAPIService) deleteUserExecuteUnmarked(r ApiDeleteUserRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -370,6 +384,13 @@ func (a *UserAPIService) GetUser(ctx context.Context, username string) ApiGetUse
 //
 //	@return UserResult
 func (a *UserAPIService) GetUserExecute(r ApiGetUserRequest) (*UserResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getUserExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *UserAPIService) getUserExecuteUnmarked(r ApiGetUserRequest) (*UserResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -526,6 +547,13 @@ func (a *UserAPIService) SearchUsers(ctx context.Context) ApiSearchUsersRequest 
 //
 //	@return UserSearchResult
 func (a *UserAPIService) SearchUsersExecute(r ApiSearchUsersRequest) (*UserSearchResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchUsersExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *UserAPIService) searchUsersExecuteUnmarked(r ApiSearchUsersRequest) (*UserSearchResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -680,6 +708,13 @@ func (a *UserAPIService) UpdateUser(ctx context.Context, username string) ApiUpd
 //
 //	@return UserUpdateResult
 func (a *UserAPIService) UpdateUserExecute(r ApiUpdateUserRequest) (*UserUpdateResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.updateUserExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *UserAPIService) updateUserExecuteUnmarked(r ApiUpdateUserRequest) (*UserUpdateResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPut
 		localVarPostBody    interface{}

@@ -57,6 +57,13 @@ func (a *VariableAPIService) GetVariable(ctx context.Context, variableKey Variab
 //
 //	@return VariableResult
 func (a *VariableAPIService) GetVariableExecute(r ApiGetVariableRequest) (*VariableResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getVariableExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *VariableAPIService) getVariableExecuteUnmarked(r ApiGetVariableRequest) (*VariableResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -233,6 +240,13 @@ func (a *VariableAPIService) SearchVariables(ctx context.Context) ApiSearchVaria
 //
 //	@return VariableSearchQueryResult
 func (a *VariableAPIService) SearchVariablesExecute(r ApiSearchVariablesRequest) (*VariableSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchVariablesExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *VariableAPIService) searchVariablesExecuteUnmarked(r ApiSearchVariablesRequest) (*VariableSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}

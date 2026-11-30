@@ -57,6 +57,13 @@ func (a *ConditionalAPIService) EvaluateConditionals(ctx context.Context) ApiEva
 //
 //	@return EvaluateConditionalResult
 func (a *ConditionalAPIService) EvaluateConditionalsExecute(r ApiEvaluateConditionalsRequest) (*EvaluateConditionalResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.evaluateConditionalsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ConditionalAPIService) evaluateConditionalsExecuteUnmarked(r ApiEvaluateConditionalsRequest) (*EvaluateConditionalResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
