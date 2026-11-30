@@ -233,7 +233,10 @@ func WithStreamTenantIDs(ids ...string) StreamWorkerOption {
 // mode or a non-positive margin keeps the client's value for that field. An
 // unsupported mode makes Run return an ErrConfig error.
 func WithStreamJobCommandRetry(jc JobCommandRetryConfig) StreamWorkerOption {
-	return func(w *StreamJobWorker) { w.jobCommandRetry = &jc }
+	return func(w *StreamJobWorker) {
+		cp := jc // each worker owns its copy, even when the option is shared
+		w.jobCommandRetry = &cp
+	}
 }
 
 // WithStreamJobLease requests leased jobs. Each job then carries a distinct
@@ -599,7 +602,7 @@ func (w *StreamJobWorker) runSidecarPoll(ctx context.Context, sem chan struct{},
 				defer wg.Done()
 				defer func() { <-sem }()
 				defer untrack()
-				vars, herr := w.client.invokeHandler(ctx, w.handler, job, &w.jobCmd)
+				vars, herr := w.client.invokeHandler(ctx, w.handler, job, w.jobCmd)
 				ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 				defer cancel()
 				w.client.restAck(ackCtx, job, vars, herr, w.jobCmd)
@@ -698,7 +701,7 @@ func (w *StreamJobWorker) pollOnce(ctx context.Context) ([]camundaapi.ActivatedJ
 }
 
 func (w *StreamJobWorker) handle(ctx context.Context, gw pb.GatewayClient, job *Job) {
-	vars, err := w.client.invokeHandler(ctx, w.handler, job, &w.jobCmd)
+	vars, err := w.client.invokeHandler(ctx, w.handler, job, w.jobCmd)
 	if jce, ok := ownJobCommandErr(err, job); ok {
 		w.client.logOwnJobCommandErr(job, jce)
 		return

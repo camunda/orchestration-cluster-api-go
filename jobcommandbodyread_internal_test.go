@@ -63,7 +63,7 @@ func TestCommandBodyReadErrorIsNotAttributedToHandler(t *testing.T) {
 				job := &Job{key: "9", retries: 3}
 				vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
 					return nil, call.send(ctx, c, j)
-				}, job, nil)
+				}, job, c.resolveJobCommandRetry(nil))
 				if err == nil {
 					t.Fatal("handler returned nil, want the body read error")
 				}
@@ -218,7 +218,7 @@ func TestCommandBodyReadErrorOutsideSDKMappingIsNotAttributedToHandler(t *testin
 				job := &Job{key: "9", retries: 3}
 				vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
 					return nil, call.send(ctx, c, j)
-				}, job, nil)
+				}, job, c.resolveJobCommandRetry(nil))
 				if err == nil {
 					t.Fatal("handler returned nil, want the body read error")
 				}

@@ -68,7 +68,7 @@ func TestActivatedJobHelperPreSendStagesStillFailJob(t *testing.T) {
 						t.Errorf("helper error %v is not classed as not applied", herr)
 					}
 					return nil, errors.New("unrelated")
-				}, job, nil)
+				}, job, c.resolveJobCommandRetry(nil))
 				c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
 				if got := srv.completions.Load(); got != 0 {
 					t.Errorf("completeJob requests = %d, want 0", got)
@@ -149,6 +149,14 @@ func TestGeneratedExecutePreSendChokePoint(t *testing.T) {
 	_, err := camundaapi.NewAPIClient(cfg).JobAPI.CompleteJob(context.Background(), camundaapi.JobKey("1")).Execute()
 	if err == nil || retry.IsPreSendError(err) {
 		t.Fatalf("post-send transport error marked pre-send: %v", err)
+	}
+	// ...and it is attributed to the request the SDK sent, at the same choke point.
+	var sdkReq interface{ SDKRequest() (string, string) }
+	if !errors.As(err, &sdkReq) {
+		t.Fatalf("post-send transport error not attributed to its SDK request: %v", err)
+	}
+	if m, u := sdkReq.SDKRequest(); m != http.MethodPost || u != srv.URL+"/jobs/1/completion" {
+		t.Fatalf("SDKRequest() = %s %s, want POST %s/jobs/1/completion", m, u, srv.URL)
 	}
 }
 

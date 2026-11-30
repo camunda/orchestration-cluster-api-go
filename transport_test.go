@@ -1,6 +1,7 @@
 package camunda
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -209,5 +210,78 @@ func TestHTTPPoolEnvExplicitValuesPreserved(t *testing.T) {
 				t.Fatalf("%s=0 resolved to %d, want 0", key, got)
 			}
 		})
+	}
+}
+
+// With a supplied HTTP client a handler's terminal command is still traced:
+// after it succeeds, a second one for the same job is refused before sending.
+func TestWithHTTPClientKeepsTerminalCommandGuard(t *testing.T) {
+	sent := 0
+	mine := &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+		sent++
+		resp := okResponse(r)
+		resp.StatusCode = http.StatusNoContent
+		return resp, nil
+	})}
+	c, err := New(WithHTTPClient(mine))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	trace := &retry.CommandTrace{}
+	ctx := retry.WithCommandTrace(context.Background(), trace)
+	do := func() error {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://x/v2/jobs/5/completion", strings.NewReader(`{}`))
+		resp, err := c.Raw().GetConfig().HTTPClient.Do(req)
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		return err
+	}
+	if err := do(); err != nil {
+		t.Fatalf("first: %v", err)
+	}
+	if err := do(); !errors.Is(err, retry.ErrTerminalCommandRefused) {
+		t.Fatalf("second: err = %v, want refused", err)
+	}
+	if sent != 1 {
+		t.Fatalf("sent = %d, want 1", sent)
+	}
+}
+
+// Reusing one WithJobCommandRetry option must not leak a resolved margin
+// from one client into the next.
+func TestWithJobCommandRetryReuseDoesNotLeak(t *testing.T) {
+	opt := WithJobCommandRetry(JobCommandRetryConfig{})
+	var a, b Config
+	a.JobCommandRetry.LeaseMargin = 1
+	b.JobCommandRetry.LeaseMargin = 2
+	opt(&a)
+	opt(&b)
+	if b.JobCommandRetry.LeaseMargin != 2 {
+		t.Fatalf("margin = %v, want 2", b.JobCommandRetry.LeaseMargin)
+	}
+}
+
+// With a supplied HTTP client, non-job requests reach the supplied transport
+// directly: a 504 response body is not buffered by the SDK.
+func TestWithHTTPClientPassesNonJobRequestsThrough(t *testing.T) {
+	var got *http.Response
+	mine := &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+		got = okResponse(r)
+		got.StatusCode = http.StatusGatewayTimeout
+		return got, nil
+	})}
+	c, err := New(WithHTTPClient(mine))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	req, _ := http.NewRequest(http.MethodGet, "http://x/v2/topology", nil)
+	resp, err := c.Raw().GetConfig().HTTPClient.Transport.RoundTrip(req)
+	if err != nil {
+		t.Fatalf("RoundTrip: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.Body != got.Body {
+		t.Fatal("non-job response body was wrapped or buffered")
 	}
 }
