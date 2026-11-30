@@ -638,17 +638,32 @@ func AttachResponseError(resp *http.Response, mapped error) {
 	if t == nil {
 		return
 	}
-	unknown := Classify(resp.StatusCode, mapped).Outcome == OutcomeUnknown
+	t.attachRespError(resp, mapped, Classify(resp.StatusCode, mapped).Outcome == OutcomeUnknown)
+}
+
+// attachRespError records err on the commands that ended in resp, marking
+// them failed (and unknown when unknown is set). A command that becomes an
+// unclaimed unknown failure is claimed for the late hook under the lock, and
+// the hook runs after the lock is released.
+func (t *CommandTrace) attachRespError(resp *http.Response, err error, unknown bool) {
+	var notify []func(TracedCommand)
+	var late []TracedCommand
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	for i := range t.commands {
-		if t.commands[i].resp == resp {
-			t.commands[i].mapped = mapped
-			t.commands[i].Failed = true
+		if c := &t.commands[i]; c.resp == resp {
+			c.mapped = err
+			c.Failed = true
 			if unknown {
-				t.commands[i].Result.Unknown = true
+				c.Result.Unknown = true
+			}
+			if f := t.claimLateLocked(c); f != nil {
+				notify, late = append(notify, f), append(late, *c)
 			}
 		}
+	}
+	t.mu.Unlock()
+	for i, f := range notify {
+		f(late[i])
 	}
 }
 
@@ -700,15 +715,7 @@ func AttachResponseReadError(resp *http.Response, err error) {
 	if t == nil {
 		return
 	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	for i := range t.commands {
-		if t.commands[i].resp == resp {
-			t.commands[i].mapped = err
-			t.commands[i].Failed = true
-			t.commands[i].Result.Unknown = true
-		}
-	}
+	t.attachRespError(resp, err, true)
 }
 
 func (t *CommandTrace) record(c TracedCommand) uint64 {
@@ -907,13 +914,5 @@ func (b *tracedBody) Read(p []byte) (int, error) {
 }
 
 func (t *CommandTrace) attachReadError(resp *http.Response, err error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	for i := range t.commands {
-		if c := &t.commands[i]; c.resp == resp {
-			c.mapped = err
-			c.Failed = true
-			c.Result.Unknown = true
-		}
-	}
+	t.attachRespError(resp, err, true)
 }

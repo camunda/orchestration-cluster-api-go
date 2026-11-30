@@ -676,3 +676,40 @@ func TestTraceTransportBoundsCustomClientBody(t *testing.T) {
 		}
 	}
 }
+
+// Every path that marks a response-tied command unknown after the late hook is
+// set (attachReadError, AttachResponseReadError, AttachResponseError) reports
+// it exactly once; a definite AttachResponseError failure does not.
+func TestCommandTraceLateUnknownFromResponseErrors(t *testing.T) {
+	for name, mark := range map[string]func(*CommandTrace, *http.Response){
+		"attachReadError":         func(tr *CommandTrace, r *http.Response) { tr.attachReadError(r, io.ErrUnexpectedEOF) },
+		"AttachResponseReadError": func(_ *CommandTrace, r *http.Response) { AttachResponseReadError(r, io.ErrUnexpectedEOF) },
+		"AttachResponseError": func(_ *CommandTrace, r *http.Response) {
+			AttachResponseError(r, fmt.Errorf("read: %w", io.ErrUnexpectedEOF))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tr := &CommandTrace{}
+			req := httptest.NewRequest(http.MethodPost, "/v2/jobs/1/completion", nil).WithContext(WithCommandTrace(context.Background(), tr))
+			resp := &http.Response{StatusCode: http.StatusOK, Request: req}
+			id := tr.record(TracedCommand{JobKey: "1", resp: resp})
+			var got []uint64
+			tr.OnLateUnknown(func(c TracedCommand) { got = append(got, c.ID()) })
+			mark(tr, resp)
+			mark(tr, resp)
+			if len(got) != 1 || got[0] != id {
+				t.Fatalf("late reports = %v, want [%d]", got, id)
+			}
+		})
+	}
+	tr := &CommandTrace{}
+	req := httptest.NewRequest(http.MethodPost, "/v2/jobs/1/completion", nil).WithContext(WithCommandTrace(context.Background(), tr))
+	resp := &http.Response{StatusCode: http.StatusNotFound, Request: req}
+	tr.record(TracedCommand{JobKey: "1", resp: resp})
+	var got int
+	tr.OnLateUnknown(func(TracedCommand) { got++ })
+	AttachResponseError(resp, errors.New("not found"))
+	if got != 0 {
+		t.Fatalf("definite failure reported as late unknown %d times", got)
+	}
+}
