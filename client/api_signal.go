@@ -64,7 +64,7 @@ func (a *SignalAPIService) BroadcastSignalExecute(r ApiBroadcastSignalRequest) (
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "SignalAPIService.BroadcastSignal")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/signals/broadcast"

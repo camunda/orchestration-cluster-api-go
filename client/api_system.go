@@ -63,7 +63,7 @@ func (a *SystemAPIService) GetSystemConfigurationExecute(r ApiGetSystemConfigura
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "SystemAPIService.GetSystemConfiguration")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/system/configuration"
@@ -212,7 +212,7 @@ func (a *SystemAPIService) GetUsageMetricsExecute(r ApiGetUsageMetricsRequest) (
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "SystemAPIService.GetUsageMetrics")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/system/usage-metrics"

@@ -67,7 +67,7 @@ func (a *AdHocSubProcessAPIService) ActivateAdHocSubProcessActivitiesExecute(r A
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AdHocSubProcessAPIService.ActivateAdHocSubProcessActivities")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/element-instances/ad-hoc-activities/{adHocSubProcessInstanceKey}/activation"

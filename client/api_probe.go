@@ -73,7 +73,7 @@ func (a *ProbeAPIService) ActivateProbesExecute(r ApiActivateProbesRequest) (*Pr
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProbeAPIService.ActivateProbes")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/probes/activation"
@@ -245,7 +245,7 @@ func (a *ProbeAPIService) AnswerProbeExecute(r ApiAnswerProbeRequest) (*http.Res
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProbeAPIService.AnswerProbe")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/probes/{probeKey}/answer"
@@ -448,7 +448,7 @@ func (a *ProbeAPIService) CreateProbeExecute(r ApiCreateProbeRequest) (*ProbeRes
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProbeAPIService.CreateProbe")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/probes"

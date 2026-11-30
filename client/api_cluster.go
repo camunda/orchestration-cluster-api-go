@@ -62,7 +62,7 @@ func (a *ClusterAPIService) CancelClusterRebalanceExecute(r ApiCancelClusterReba
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ClusterAPIService.CancelClusterRebalance")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/rebalance"
@@ -218,7 +218,7 @@ func (a *ClusterAPIService) GetClusterRebalanceExecute(r ApiGetClusterRebalanceR
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ClusterAPIService.GetClusterRebalance")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/rebalance"
@@ -374,7 +374,7 @@ func (a *ClusterAPIService) GetClusterStatusExecute(r ApiGetClusterStatusRequest
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ClusterAPIService.GetClusterStatus")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/status"
@@ -486,7 +486,7 @@ func (a *ClusterAPIService) GetClusterTopologyExecute(r ApiGetClusterTopologyReq
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ClusterAPIService.GetClusterTopology")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/topology"
@@ -618,7 +618,7 @@ func (a *ClusterAPIService) GetClusterUpgradeStatusExecute(r ApiGetClusterUpgrad
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ClusterAPIService.GetClusterUpgradeStatus")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/status/upgrade"
@@ -715,7 +715,7 @@ func (a *ClusterAPIService) GetStatusExecute(r ApiGetStatusRequest) (*http.Respo
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ClusterAPIService.GetStatus")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/status"
@@ -806,7 +806,7 @@ func (a *ClusterAPIService) GetTopologyExecute(r ApiGetTopologyRequest) (*Topolo
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ClusterAPIService.GetTopology")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/topology"
@@ -944,7 +944,7 @@ func (a *ClusterAPIService) TriggerClusterRebalanceExecute(r ApiTriggerClusterRe
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ClusterAPIService.TriggerClusterRebalance")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/rebalance"

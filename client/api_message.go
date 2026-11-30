@@ -67,7 +67,7 @@ func (a *MessageAPIService) CorrelateMessageExecute(r ApiCorrelateMessageRequest
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "MessageAPIService.CorrelateMessage")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/messages/correlation"
@@ -236,7 +236,7 @@ func (a *MessageAPIService) PublishMessageExecute(r ApiPublishMessageRequest) (*
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "MessageAPIService.PublishMessage")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/messages/publication"

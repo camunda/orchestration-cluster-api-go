@@ -66,7 +66,7 @@ func (a *AgentInstanceAPIService) CreateAgentInstanceExecute(r ApiCreateAgentIns
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AgentInstanceAPIService.CreateAgentInstance")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/agent-instances"
@@ -250,7 +250,7 @@ func (a *AgentInstanceAPIService) GetAgentInstanceExecute(r ApiGetAgentInstanceR
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AgentInstanceAPIService.GetAgentInstance")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/agent-instances/{agentInstanceKey}"
@@ -426,7 +426,7 @@ func (a *AgentInstanceAPIService) SearchAgentInstanceHistoryExecute(r ApiSearchA
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AgentInstanceAPIService.SearchAgentInstanceHistory")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/agent-instances/{agentInstanceKey}/history/search"
@@ -589,7 +589,7 @@ func (a *AgentInstanceAPIService) SearchAgentInstancesExecute(r ApiSearchAgentIn
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AgentInstanceAPIService.SearchAgentInstances")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/agent-instances/search"
@@ -745,7 +745,7 @@ func (a *AgentInstanceAPIService) UpdateAgentInstanceExecute(r ApiUpdateAgentIns
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AgentInstanceAPIService.UpdateAgentInstance")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/agent-instances/{agentInstanceKey}"

@@ -67,7 +67,7 @@ func (a *ExpressionAPIService) EvaluateExpressionExecute(r ApiEvaluateExpression
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ExpressionAPIService.EvaluateExpression")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/expression/evaluation"
