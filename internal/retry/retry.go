@@ -206,7 +206,10 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	ctx := req.Context()
 
-	if t.NonIdempotent != nil && t.NonIdempotent(req) {
+	// A redirect hop of a job command (http.Client sends it with the
+	// redirect as req.Response) is the same non-idempotent command, whatever
+	// its method or path: it must never enter the generic retry loop.
+	if t.NonIdempotent != nil && (t.NonIdempotent(req) || redirectOfJobCommand(req, t.NonIdempotent)) {
 		return t.jobCommandRoundTrip(req, max)
 	}
 
@@ -256,4 +259,15 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, lastErr
 	}
 	return lastResp, nil
+}
+
+// redirectOfJobCommand reports whether req is a redirect hop that continues a
+// chain started by a request isJobCommand matches.
+func redirectOfJobCommand(req *http.Request, isJobCommand func(*http.Request) bool) bool {
+	for r := req.Response; r != nil && r.Request != nil; r = r.Request.Response {
+		if isJobCommand(r.Request) {
+			return true
+		}
+	}
+	return false
 }

@@ -140,7 +140,10 @@ func leaseTokenOf(req *http.Request) string {
 		return ""
 	}
 	defer func() { _ = body.Close() }()
-	data, err := readLimited(body, maxBodySniff)
+	// Read the whole replayable body: a completion's variables have no SDK
+	// size limit, and truncating them would drop the token and turn this
+	// activation's reservation into an unfenced wildcard.
+	data, err := io.ReadAll(body)
 	if err != nil || !bytes.Contains(data, []byte(`"jobLeaseToken"`)) {
 		return ""
 	}
@@ -562,13 +565,21 @@ func WithCommandTrace(ctx context.Context, t *CommandTrace) context.Context {
 // is or wraps. A handler error unrelated to the command (the handler caught the
 // command's error and returned another one) matches nothing.
 func (t *CommandTrace) FailedWith(jobKey string, err error) (TracedCommand, bool) {
+	return t.FailedWithActivation(jobKey, "", err)
+}
+
+// FailedWithActivation is FailedWith for the activation of jobKey with lease
+// token token (empty: any activation). A command for another lease token of
+// the job is another activation's and matches nothing.
+func (t *CommandTrace) FailedWithActivation(jobKey, token string, err error) (TracedCommand, bool) {
 	if t == nil || err == nil {
 		return TracedCommand{}, false
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	r := reservation{scope: t.Scope, jobKey: jobKey, token: token}
 	for i := len(t.commands) - 1; i >= 0; i-- {
-		if c := &t.commands[i]; t.matches(c, jobKey) && c.Failed && c.produced(err) {
+		if c := &t.commands[i]; t.matches(c, jobKey) && c.reservation().conflicts(r) && c.Failed && c.produced(err) {
 			return *c, true
 		}
 	}

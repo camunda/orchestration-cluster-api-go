@@ -489,6 +489,9 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 	// lease token of the job is another activation's (an unfenced command
 	// cannot be told apart, so it still counts).
 	ackAllowed := trace.SealActivation(job.key, job.leaseToken)
+	// Every possibly-applied command nobody logged gets its warning, once,
+	// whichever activation it targeted and whatever the handler returned.
+	defer c.warnUnloggedUnknown(trace, job)
 	if err = c.markTracedJobCommandErr(err, job, trace); err != nil {
 		if _, ok := ownJobCommandErr(err, job); ok {
 			// The returned command error may not be the one with an unknown
@@ -512,7 +515,7 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 		if cause == nil {
 			cause = errHandlerAcknowledged
 		}
-		return nil, &jobCommandError{command: jobCommandName(tc.Kind), jobKey: job.key, err: cause,
+		return nil, &jobCommandError{command: jobCommandName(tc.Kind), jobKey: job.key, leaseToken: job.leaseToken, err: cause,
 			attempts: tc.Result.Attempts, unknown: tc.Result.Unknown, logged: true, possiblyApplied: true}
 	}
 	if !ackAllowed {
@@ -522,7 +525,7 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 		if cause == nil {
 			cause = errHandlerAcknowledged
 		}
-		return nil, &jobCommandError{command: "job command", jobKey: job.key, err: cause,
+		return nil, &jobCommandError{command: "job command", jobKey: job.key, leaseToken: job.leaseToken, err: cause,
 			logged: true, possiblyApplied: true, unknown: true}
 	}
 	return vars, err
@@ -758,8 +761,14 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 	if _, ok := ownJobCommandErr(err, job); ok {
 		return err
 	}
-	tc, ok := trace.FailedWith(job.key, err)
+	tc, ok := trace.FailedWithActivation(job.key, job.leaseToken, err)
 	if !ok {
+		if _, other := trace.FailedWith(job.key, err); other {
+			// A command the trace recorded for another activation of the
+			// job: an ordinary handler error for this one. The URL fallback
+			// must not reattribute it.
+			return err
+		}
 		marked := c.markUntracedJobCommandErr(err, job)
 		// An error the trace could not attribute exactly (a raw
 		// generated-client error carries no response to attach) still belongs
@@ -780,7 +789,7 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 	}
 	// The worker logs this error itself (logOwnJobCommandErr); claim it so no
 	// other path logs the same command's outcome again.
-	return &jobCommandError{command: jobCommandName(tc.Kind), jobKey: job.key, err: err,
+	return &jobCommandError{command: jobCommandName(tc.Kind), jobKey: job.key, leaseToken: job.leaseToken, err: err,
 		attempts: tc.Result.Attempts, unknown: tc.Result.Unknown, logged: !trace.ClaimLog(job.key, err)}
 }
 
@@ -845,7 +854,7 @@ func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 		return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, activation: job.ledger,
 			leaseToken: job.leaseToken, err: err, logged: true, possiblyApplied: true}
 	}
-	return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, err: err,
+	return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, leaseToken: job.leaseToken, err: err,
 		attempts: 1, unknown: classifyRESTJobCommandErr(err) == jobCommandUnknown}
 }
 
