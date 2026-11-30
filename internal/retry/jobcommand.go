@@ -251,6 +251,16 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		return true
 	}
 
+	if prior != nil && !fenced && req.Body != nil && req.Body != http.NoBody &&
+		(policy.superseded() || (leaseBound && !policy.Now().Before(stopAt))) {
+		// Every hop of an unfenced command re-checks the lease cutoff and the
+		// activation before it is sent: once a newer activation exists (or the
+		// lease cutoff has passed) the stale command could act on it, whatever
+		// the earlier hops' outcome. Nothing is sent.
+		closeRequestBody(req)
+		return nil, errHopStaleActivation
+	}
+
 	if prior != nil && prior.unknown && !retryUnknown && req.Body != nil && req.Body != http.NoBody && (pastCutoff() || !canRetryUnknown(0)) {
 		// An unfenced failure/error whose earlier hop had an unknown outcome
 		// may not be resent: it could land on a newer activation.
@@ -1240,6 +1250,11 @@ var errHopActivationMismatch = refusal("redirect hop targets another activation 
 // errHopAfterUnknown refuses a redirect hop of an unfenced failure/error after
 // an earlier hop's unknown outcome, where no resend is allowed. Nothing is sent.
 var errHopAfterUnknown = refusal("redirect hop would resend an unfenced command after an unknown outcome")
+
+// errHopStaleActivation refuses a redirect hop of an unfenced command once a
+// newer activation of the job exists or the lease cutoff has passed. Nothing
+// is sent.
+var errHopStaleActivation = refusal("redirect hop would send an unfenced command after the job was re-activated or its lease cutoff passed")
 
 // refusal is an ErrTerminalCommandRefused with a reason; it is pre-send.
 func refusal(reason string) error { return &refusedErr{reason: reason} }

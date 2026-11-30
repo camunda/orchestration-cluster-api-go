@@ -188,3 +188,67 @@ func TestUnknownOutcomeReportedOnceAcrossClients(t *testing.T) {
 		})
 	}
 }
+
+// A redirect of an unfenced fail/error that arrives after the job was
+// re-activated (or after the lease cutoff) is never followed: each hop
+// re-checks the activation and the cutoff before it is sent, even when the
+// earlier hop's outcome was known (camunda/orchestration-cluster-api-go#279).
+func TestRedirectHopAfterReactivationNotSent(t *testing.T) {
+	cases := []struct {
+		name       string
+		reactivate bool
+		pastLease  bool
+		wantTarget int32
+	}{
+		{"307 after re-activation", true, false, 0},
+		{"307 after lease cutoff", false, true, 0},
+		{"307 within lease, same activation", false, false, 1},
+	}
+	for _, tc := range cases {
+		for _, traced := range []bool{true, false} {
+			t.Run(tc.name, func(t *testing.T) {
+				var target atomic.Int32
+				var superseded, expired atomic.Bool
+				deadline := time.Now().Add(time.Hour)
+				now := func() time.Time {
+					if expired.Load() {
+						return deadline
+					}
+					return time.Now()
+				}
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.URL.Path == "/v2/jobs/5/failure" {
+						superseded.Store(tc.reactivate)
+						expired.Store(tc.pastLease)
+						w.Header().Set("Location", "/moved")
+						w.WriteHeader(http.StatusTemporaryRedirect)
+						return
+					}
+					target.Add(1)
+					w.WriteHeader(http.StatusNoContent)
+				}))
+				defer srv.Close()
+				ctx := context.Background()
+				if traced {
+					ctx = WithCommandTrace(ctx, &CommandTrace{Scope: 11})
+				}
+				ctx = WithJobCommandPolicy(ctx, JobCommandPolicy{UnfencedWithinLease: true,
+					Deadline: deadline, Now: now, Superseded: superseded.Load, Result: &JobCommandResult{}})
+				req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/v2/jobs/5/failure", strings.NewReader(`{}`))
+				resp, err := redirectClient(11).Do(req)
+				if err == nil {
+					finish(resp)
+				}
+				if n := target.Load(); n != tc.wantTarget {
+					t.Fatalf("redirect target sent %d times, want %d", n, tc.wantTarget)
+				}
+				if tc.wantTarget == 0 && !errors.Is(err, ErrTerminalCommandRefused) {
+					t.Fatalf("err %v, want a refusal", err)
+				}
+				if tc.wantTarget == 1 && err != nil {
+					t.Fatalf("unexpected err %v", err)
+				}
+			})
+		}
+	}
+}
