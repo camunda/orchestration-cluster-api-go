@@ -802,14 +802,33 @@ func (t *TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if base == nil {
 		base = http.DefaultTransport
 	}
-	tr, _ := req.Context().Value(traceKey{}).(*CommandTrace)
-	if tr == nil || t.IsJobCommand == nil || !t.IsJobCommand(req) {
+	if t.IsJobCommand == nil || !t.IsJobCommand(req) {
 		return base.RoundTrip(req)
+	}
+	tr, _ := req.Context().Value(traceKey{}).(*CommandTrace)
+	if tr == nil {
+		// Untraced job command: still bound the body, so an oversized
+		// response is never read in full and accepted (a nested retry
+		// layer's own limit is the same, so double-wrapping is harmless).
+		resp, err := base.RoundTrip(req)
+		if resp != nil && resp.Body != nil && resp.Body != http.NoBody {
+			resp.Body = LimitJobCommandBody(resp.Body, resp.StatusCode)
+		}
+		return resp, err
 	}
 	inv := invocations.Add(1)
 	req = req.WithContext(context.WithValue(req.Context(), invocationKey{}, inv))
+	token := leaseToken(req)
+	// Reserve before sending, so the worker sees this command as in flight
+	// even when no inner retry layer reserves it (WithHTTPClient).
+	release := reserveJobCommand(req, token)
 	resp, err := base.RoundTrip(req)
-	if !tr.hasInvocation(inv) {
+	hasBody := resp != nil && resp.Body != nil && resp.Body != http.NoBody
+	if tr.hasInvocation(inv) {
+		// The inner retry layer recorded it and holds its own reservation
+		// until the body is consumed.
+		release()
+	} else {
 		// No inner retry layer recorded it (e.g. WithHTTPClient): classify
 		// the single attempt the same way the retry layer would, without
 		// retrying, so an uncertain outcome is never treated as not applied.
@@ -820,9 +839,25 @@ func (t *TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if resp != nil && resp.StatusCode >= 500 && !IsNotAppliedStatus(resp.StatusCode) {
 			result.Unknown = true
 		}
-		traceJobCommand(req, leaseToken(req), result, resp, err)
+		id := traceJobCommand(req, token, result, resp, err)
+		if !hasBody {
+			release()
+		} else {
+			// Bound the body and hold the reservation until it is
+			// consumed, fails to read (outcome unknown) or is closed.
+			var once sync.Once
+			resp.Body = &trackedBody{limitedBody: LimitJobCommandBody(resp.Body, resp.StatusCode).(*limitedBody),
+				done: func(rerr error) {
+					once.Do(func() {
+						if rerr != nil {
+							tr.markReadFailed(id, rerr)
+						}
+						release()
+					})
+				}}
+		}
 	}
-	if resp != nil && resp.Body != nil && resp.Body != http.NoBody {
+	if hasBody {
 		resp.Body = &tracedBody{ReadCloser: resp.Body, trace: tr, resp: resp}
 	}
 	return resp, err

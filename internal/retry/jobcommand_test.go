@@ -613,3 +613,66 @@ func TestTraceTransportRecordsBodyReadFailure(t *testing.T) {
 		t.Fatal("clean end of body recorded as a command failure")
 	}
 }
+
+// Without an inner retry layer (WithHTTPClient), the command must be reserved
+// before it is sent and stay reserved until its body is consumed, so the worker
+// never sends its own terminal command alongside it.
+func TestTraceTransportReservesCustomClientCommand(t *testing.T) {
+	tr := &CommandTrace{}
+	sending := make(chan struct{})
+	unblock := make(chan struct{})
+	base := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		close(sending)
+		<-unblock
+		return &http.Response{StatusCode: 204, Body: io.NopCloser(strings.NewReader("x")), Request: r}, nil
+	})
+	done := make(chan *http.Response)
+	go func() {
+		resp, _ := traceOnly(base).RoundTrip(jobReq(t, WithCommandTrace(context.Background(), tr), "1"))
+		done <- resp
+	}()
+	<-sending
+	if !tr.InFlight("1", "") {
+		t.Fatal("command not reserved while the custom transport is sending")
+	}
+	close(unblock)
+	resp := <-done
+	if !tr.InFlight("1", "") {
+		t.Fatal("reservation released before the body was consumed")
+	}
+	_, _ = io.ReadAll(resp.Body)
+	if tr.InFlight("1", "") {
+		t.Fatal("reservation not released after the body was consumed")
+	}
+}
+
+// Both custom-client paths (traced and untraced) must bound the body: an
+// oversized 200 or 400 is a body-read error, not a success or a rejection.
+func TestTraceTransportBoundsCustomClientBody(t *testing.T) {
+	for _, status := range []int{200, 400} {
+		for _, traced := range []bool{true, false} {
+			base := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				big := strings.NewReader(strings.Repeat("a", MaxJobCommandBody+10))
+				return &http.Response{StatusCode: status, Body: io.NopCloser(big), Request: r}, nil
+			})
+			ctx := context.Background()
+			tr := &CommandTrace{}
+			if traced {
+				ctx = WithCommandTrace(ctx, tr)
+			}
+			resp, err := traceOnly(base).RoundTrip(jobReq(t, ctx, "1"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, rerr := io.ReadAll(resp.Body); rerr == nil {
+				t.Errorf("status %d traced=%v: oversized body read without error", status, traced)
+			}
+			_ = resp.Body.Close()
+			if traced {
+				if _, ok := tr.PossiblyApplied("1"); !ok {
+					t.Errorf("status %d: oversized body not recorded as unknown", status)
+				}
+			}
+		}
+	}
+}
