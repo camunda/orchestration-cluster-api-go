@@ -561,8 +561,9 @@ func (c *CamundaClient) runActivatedJobCommand(ctx context.Context, command stri
 		outcome = aggregateOutcome(classifyRESTJobCommandErr(err), policy.Result.Unknown)
 	}
 	if !recorded.Load() {
-		// The transport chain did not record it (a client built with
-		// WithHTTPClient bypasses the SDK chain): record the attempt here.
+		// The transport chain did not record it (the request failed before
+		// it reached the transport, or the IsJobCommand filter did not match
+		// it): record the attempt here.
 		ledger.RecordHelper(job.key, jobCommandSegment(command), *policy.Result,
 			err != nil && outcome == jobCommandUnknown, err)
 	}
