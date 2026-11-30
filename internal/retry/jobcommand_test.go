@@ -634,3 +634,108 @@ func TestInFlightCapturedContextIsReserved(t *testing.T) {
 		}
 	}
 }
+
+// sliceBody is a request body of a non-comparable dynamic type.
+type sliceBody []byte
+
+func (sliceBody) Read([]byte) (int, error) { return 0, io.EOF }
+func (sliceBody) Close() error             { return nil }
+
+// wrappedBody is comparable by type but holds a non-comparable value.
+type wrappedBody struct{ io.ReadCloser }
+
+// Nested layers forward empty and non-comparable bodies without refusing or
+// panicking, and record the command once.
+func TestNestedJobCommandLayersForwardAnyBody(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body io.ReadCloser
+	}{
+		{"nil", nil},
+		{"NoBody", http.NoBody},
+		{"slice", sliceBody("{}")},
+		{"wrapped slice", wrappedBody{sliceBody("{}")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			trace := &CommandTrace{}
+			ctx := WithCommandTrace(context.Background(), trace)
+			base := &echoRT{}
+			outer := strictTransport(strictTransport(strictTransport(base)))
+			req := jobCmd(t, "completion", ``, ctx)
+			req.Body, req.GetBody = tc.body, nil
+			resp, err := outer.RoundTrip(req)
+			if err != nil {
+				t.Fatalf("nested command refused: %v", err)
+			}
+			resp.Body.Close()
+			if base.sent != 1 || len(trace.commands) != 1 {
+				t.Fatalf("sent %d, recorded %d; want 1 and 1", base.sent, len(trace.commands))
+			}
+		})
+	}
+}
+
+// reqGateRT captures the first request it forwards and blocks it until
+// released.
+type reqGateRT struct {
+	mu       sync.Mutex
+	sent     int
+	captured chan *http.Request
+	release  chan struct{}
+}
+
+func (g *reqGateRT) RoundTrip(req *http.Request) (*http.Response, error) {
+	g.mu.Lock()
+	g.sent++
+	first := g.sent == 1
+	g.mu.Unlock()
+	if first {
+		// Send the body first, as net/http does before awaiting a response.
+		if req.Body != nil {
+			_, _ = io.Copy(io.Discard, req.Body)
+		}
+		g.captured <- req
+		<-g.release
+	}
+	return &http.Response{StatusCode: 204, Header: http.Header{}, Body: http.NoBody, Request: req}, nil
+}
+
+// A clone of the in-flight forwarded request (same context and body) must
+// not reuse the owner's forwarding slot, before or after the seal.
+func TestClonedInFlightRequestIsReserved(t *testing.T) {
+	for _, seal := range []bool{false, true} {
+		trace := &CommandTrace{}
+		ctx := WithCommandTrace(context.Background(), trace)
+		base := &reqGateRT{captured: make(chan *http.Request, 1), release: make(chan struct{})}
+		inner := strictTransport(base)
+		outer := strictTransport(inner)
+		done := make(chan error, 1)
+		go func() {
+			r, err := outer.RoundTrip(jobCmd(t, "completion", `{}`, ctx))
+			if r != nil {
+				r.Body.Close()
+			}
+			done <- err
+		}()
+		captured := <-base.captured
+		if seal {
+			trace.Seal("7")
+		}
+		for _, rt := range []http.RoundTripper{inner, outer} {
+			r, err := rt.RoundTrip(captured.Clone(captured.Context()))
+			if r != nil {
+				r.Body.Close()
+			}
+			if !errors.Is(err, ErrTerminalCommandRefused) {
+				t.Errorf("seal=%v cloned request: err = %v, want refusal", seal, err)
+			}
+		}
+		close(base.release)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if base.sent != 1 {
+			t.Fatalf("seal=%v: sent %d, want 1", seal, base.sent)
+		}
+	}
+}

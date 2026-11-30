@@ -172,7 +172,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		owned = owner
 		defer func() {
 			owner.active.Store(false)
-			owner.forward(nil)
+			owner.disarm()
 			traceJobCommand(orig, result, resp, err)
 		}()
 		req = req.WithContext(context.WithValue(ctx, traceOwnedKey{}, owner))
@@ -236,12 +236,16 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 
 		result.Attempts = attempt + 1
 		if owned != nil {
-			// Bind ownership to this attempt's forwarded body only.
+			// Arm a single-use slot bound to this attempt's forwarded body,
+			// wrapped so the slot closes once the body starts being sent.
+			if !isEmptyBody(req.Body) {
+				req.Body = &fwdBody{rc: req.Body, o: owned}
+			}
 			owned.forward(req.Body)
 		}
 		resp, err := t.base().RoundTrip(req)
 		if owned != nil {
-			owned.forward(nil)
+			owned.disarm()
 		}
 		last := attempt == max-1
 		if err != nil {
@@ -415,13 +419,16 @@ type traceKey struct{}
 type traceOwnedKey struct{}
 
 // ownedCommand is the reservation an outer job-command layer holds for one
-// in-flight request. It is bound to the owning layer's forwarding path: a
-// nested layer may skip reservation only for the same job command (method and
-// path) and only for the request body the owner is forwarding right now
-// (middleware clones keep it). A new request built with a context reused from
-// that request or its response, while the owner is in flight or after it
-// returns, carries a different body and is reserved and recorded afresh, so
-// the trace refuses it. A request without a body is never treated as owned.
+// in-flight request. It is bound to the owning layer's forwarding path: for
+// each attempt the owner arms a single-use forwarding slot, and a nested layer
+// may skip reservation only by claiming that slot, for the same job command
+// (method and path) and the body being forwarded (middleware clones keep it).
+// A claim consumes the slot, so a clone of the request, or a new request
+// built with a context reused from it or its response, cannot ride on the
+// owner's reservation (concurrently or after the owner returns): it is
+// reserved and recorded afresh, and the trace refuses it. Forwarded bodies are
+// wrapped in an SDK-owned *fwdBody, so matching never compares caller types;
+// empty bodies (nil or http.NoBody) match as empty.
 type ownedCommand struct {
 	result *JobCommandResult
 	jobKey string
@@ -429,34 +436,83 @@ type ownedCommand struct {
 	path   string
 	active atomic.Bool
 	mu     sync.Mutex
+	armed  bool
 	fwd    io.ReadCloser
 }
 
-// forward sets the body currently forwarded on the owning path (nil: none).
+// forward arms a fresh single-use forwarding slot for body.
 func (o *ownedCommand) forward(body io.ReadCloser) {
 	o.mu.Lock()
-	o.fwd = body
+	o.armed, o.fwd = true, body
 	o.mu.Unlock()
 }
 
-func (o *ownedCommand) forwarding(body io.ReadCloser) bool {
-	if body == nil || body == http.NoBody {
-		return false
-	}
+// disarm withdraws any unclaimed forwarding slot.
+func (o *ownedCommand) disarm() {
 	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.fwd == body
+	o.armed, o.fwd = false, nil
+	o.mu.Unlock()
 }
 
-// ownedFrom returns the live reservation an outer layer holds for req's job,
-// or nil when there is none (or it has already completed).
+// claim consumes the armed slot when body is the one being forwarded.
+func (o *ownedCommand) claim(body io.ReadCloser) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if !o.armed || !sameBody(o.fwd, body) {
+		return false
+	}
+	o.armed, o.fwd = false, nil
+	return true
+}
+
+func isEmptyBody(b io.ReadCloser) bool { return b == nil || b == http.NoBody }
+
+// sameBody reports whether b is the armed body fwd. fwd is always empty or an
+// SDK-owned *fwdBody, so the comparison never panics, whatever b's type.
+func sameBody(fwd, b io.ReadCloser) bool {
+	if isEmptyBody(fwd) || isEmptyBody(b) {
+		return isEmptyBody(fwd) && isEmptyBody(b)
+	}
+	return fwd == b
+}
+
+// fwdBody is the SDK-owned wrapper of a body the owning path forwards. The
+// first Read or Close (the request being sent) withdraws the forwarding slot,
+// so a clone sharing the body cannot claim it once the body is on its way.
+type fwdBody struct {
+	rc io.ReadCloser
+	o  *ownedCommand
+}
+
+func (f *fwdBody) Read(p []byte) (int, error) {
+	f.o.disarmFor(f)
+	return f.rc.Read(p)
+}
+
+func (f *fwdBody) Close() error {
+	f.o.disarmFor(f)
+	return f.rc.Close()
+}
+
+// disarmFor withdraws the slot if it is still armed for body.
+func (o *ownedCommand) disarmFor(body io.ReadCloser) {
+	o.mu.Lock()
+	if o.armed && o.fwd == body {
+		o.armed, o.fwd = false, nil
+	}
+	o.mu.Unlock()
+}
+
+// ownedFrom claims the live reservation an outer layer holds for req's job,
+// or returns nil when there is none, it has completed, or its current
+// forwarding slot is not req's (already claimed, or another request).
 func ownedFrom(ctx context.Context, req *http.Request) *ownedCommand {
 	o, _ := ctx.Value(traceOwnedKey{}).(*ownedCommand)
 	if o == nil || !o.active.Load() || o.jobKey != jobKeyOf(req) ||
 		o.method != req.Method || o.path != req.URL.Path {
 		return nil
 	}
-	if !o.forwarding(req.Body) {
+	if !o.claim(req.Body) {
 		return nil
 	}
 	return o
