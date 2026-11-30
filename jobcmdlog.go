@@ -179,6 +179,20 @@ func (c *CamundaClient) resolveJobCommandRetry(override *JobCommandRetryConfig) 
 	return jc
 }
 
+// validateJobCommandRetry rejects a job-command retry configuration the SDK
+// cannot honour, with an ErrConfig error.
+func validateJobCommandRetry(jc JobCommandRetryConfig) error {
+	switch jc.UnfencedFailAndError {
+	case "", UnfencedRetryOff, UnfencedRetryWithinLease:
+	default:
+		return configErrorf("unknown job command unfenced retry mode %q (expected off/within-lease)", jc.UnfencedFailAndError)
+	}
+	if jc.LeaseMargin < 0 {
+		return configErrorf("job command lease margin must be >= 0, got %s", jc.LeaseMargin)
+	}
+	return nil
+}
+
 // jobCommandPolicy builds the retry policy for a command on job.
 func (c *CamundaClient) jobCommandPolicy(job *Job, jc JobCommandRetryConfig) retry.JobCommandPolicy {
 	return retry.JobCommandPolicy{
@@ -187,6 +201,7 @@ func (c *CamundaClient) jobCommandPolicy(job *Job, jc JobCommandRetryConfig) ret
 		Margin:              jc.LeaseMargin,
 		Now:                 c.clock.Now,
 		Result:              &retry.JobCommandResult{},
+		Fenced:              job.leaseToken != "",
 	}
 }
 

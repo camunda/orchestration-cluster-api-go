@@ -593,13 +593,8 @@ func (c *Config) Validate() error {
 	if c.Retry.MaxAttempts < 1 {
 		return configErrorf("retry max attempts must be >= 1, got %d", c.Retry.MaxAttempts)
 	}
-	switch c.JobCommandRetry.UnfencedFailAndError {
-	case "", UnfencedRetryOff, UnfencedRetryWithinLease:
-	default:
-		return configErrorf("unknown job command unfenced retry mode %q (expected off/within-lease)", c.JobCommandRetry.UnfencedFailAndError)
-	}
-	if c.JobCommandRetry.LeaseMargin < 0 {
-		return configErrorf("job command lease margin must be >= 0, got %s", c.JobCommandRetry.LeaseMargin)
+	if err := validateJobCommandRetry(c.JobCommandRetry); err != nil {
+		return err
 	}
 	if c.Transport != nil && isNilUnderlyingValue(c.Transport) {
 		return configErrorf("HTTP transport must not be a typed-nil value")

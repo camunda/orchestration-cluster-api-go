@@ -230,7 +230,8 @@ func WithStreamTenantIDs(ids ...string) StreamWorkerOption {
 
 // WithStreamJobCommandRetry sets this worker's job-command retry configuration,
 // overriding the client's (WithJobCommandRetry, then the environment). An empty
-// mode or a non-positive margin keeps the client's value for that field.
+// mode or a non-positive margin keeps the client's value for that field. An
+// unsupported mode makes Run return an ErrConfig error.
 func WithStreamJobCommandRetry(jc JobCommandRetryConfig) StreamWorkerOption {
 	return func(w *StreamJobWorker) { w.jobCommandRetry = &jc }
 }
@@ -350,6 +351,9 @@ func (c *CamundaClient) NewStreamJobWorker(jobType string, handler JobHandler, o
 // A worker configured with a startup jitter (CAMUNDA_WORKER_STARTUP_JITTER_MAX_SECONDS)
 // first waits out its delay on the client's clock.
 func (w *StreamJobWorker) Run(ctx context.Context) error {
+	if err := validateJobCommandRetry(w.jobCmd); err != nil {
+		return err
+	}
 	if w.maxLifetime > 0 && w.inactivityTimeout > 0 && w.inactivityTimeout >= w.maxLifetime {
 		return configErrorf("stream inactivity timeout (%s) must be less than the max stream lifetime (%s)",
 			w.inactivityTimeout, w.maxLifetime)

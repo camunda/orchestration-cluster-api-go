@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -382,5 +383,51 @@ func TestJobCommandTransportDeadlineRetried(t *testing.T) {
 	_, _ = strictTransport(rt).RoundTrip(jobCmd(t, "completion", `{}`, ctx))
 	if rt.n.Load() != 1 {
 		t.Fatalf("attempts after cancel = %d, want 1", rt.n.Load())
+	}
+}
+
+// Fencing follows the lease token, not the body size: a leased command whose
+// body exceeds 8 MiB is still retried after a 504, whether the token is found
+// in the body or declared by the policy.
+func TestFencedLargeBodyRetriedAfterUnknown(t *testing.T) {
+	big := `{"variables":{"blob":"` + strings.Repeat("x", 9<<20) + `"},"jobLeaseToken":"tok"}`
+	for name, tc := range map[string]struct {
+		body   string
+		policy JobCommandPolicy
+	}{
+		"token in large body": {body: big},
+		"policy fenced":       {body: `{"variables":{"blob":"` + strings.Repeat("x", 9<<20) + `"}}`, policy: JobCommandPolicy{Fenced: true}},
+	} {
+		stub := &stubRT{statuses: []int{http.StatusGatewayTimeout, http.StatusNoContent}}
+		ctx := WithJobCommandPolicy(context.Background(), tc.policy)
+		r, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://example/v2/jobs/1/failure", strings.NewReader(tc.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := strictTransport(stub).RoundTrip(r)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		_ = resp.Body.Close()
+		if stub.calls != 2 {
+			t.Errorf("%s: calls = %d, want 2", name, stub.calls)
+		}
+	}
+}
+
+// An empty or absent token, or a non-object body, is unfenced.
+func TestHasLeaseTokenShapes(t *testing.T) {
+	for body, want := range map[string]bool{
+		`{"jobLeaseToken":"t"}`:                 true,
+		`{"a":{"jobLeaseToken":"t"}}`:           false,
+		`{"jobLeaseToken":""}`:                  false,
+		`{"jobLeaseToken":null}`:                false,
+		`[]`:                                    false,
+		`{"a":[1,{"b":2}],"jobLeaseToken":"t"}`: true,
+	} {
+		r, _ := http.NewRequest(http.MethodPost, "http://x", strings.NewReader(body))
+		if got := hasLeaseToken(r); got != want {
+			t.Errorf("%s: got %v, want %v", body, got, want)
+		}
 	}
 }

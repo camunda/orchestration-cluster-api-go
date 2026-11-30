@@ -101,7 +101,8 @@ func WithJobLease(enabled bool) WorkerOption {
 
 // WithWorkerJobCommandRetry sets this worker's job-command retry configuration,
 // overriding the client's (WithJobCommandRetry, then the environment). An empty
-// mode or a non-positive margin keeps the client's value for that field.
+// mode or a non-positive margin keeps the client's value for that field. An
+// unsupported mode makes Run return an ErrConfig error.
 func WithWorkerJobCommandRetry(jc JobCommandRetryConfig) WorkerOption {
 	return func(w *JobWorker) { w.jobCommandRetry = &jc }
 }
@@ -170,6 +171,9 @@ func waitStartup(ctx context.Context, clock Clock, d time.Duration) error {
 // REST long-polling. If the subscription cannot be established (e.g. a proxy
 // blocks WebSockets) the worker transparently falls back to REST polling.
 func (w *JobWorker) Run(ctx context.Context) error {
+	if err := validateJobCommandRetry(w.jobCmd); err != nil {
+		return err
+	}
 	if err := waitStartup(ctx, w.client.clock, w.startupDelay); err != nil {
 		return err
 	}

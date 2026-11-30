@@ -40,6 +40,10 @@ type JobCommandPolicy struct {
 	Now func() time.Time
 	// Result, if non-nil, receives what happened to the command.
 	Result *JobCommandResult
+	// Fenced marks the command as carrying a jobLeaseToken. Callers that know
+	// the job's lease (the SDK's own acks) set it, so fencing never depends on
+	// inspecting the request body. When unset the body is scanned instead.
+	Fenced bool
 }
 
 // JobCommandResult records the attempts of one job command.
@@ -81,12 +85,14 @@ func jobCommandKind(req *http.Request) string {
 	return path.Base(strings.TrimSuffix(req.URL.Path, "/"))
 }
 
-// maxBodySniff bounds how much of a job-command body is read to find its token.
+// maxBodySniff bounds how much of a response body is buffered for inspection.
 const maxBodySniff = 8 << 20
 
-// hasLeaseToken reports whether the request body carries a non-empty
+// hasLeaseToken reports whether the request body carries a non-empty top-level
 // jobLeaseToken. The body is read from a fresh GetBody copy, so the request
-// itself is left untouched; a body that cannot be re-read counts as unfenced.
+// itself is left untouched, and it is decoded as a stream: the answer does not
+// depend on the body's size. A body that cannot be re-read or decoded counts
+// as unfenced.
 func hasLeaseToken(req *http.Request) bool {
 	if req.GetBody == nil {
 		return false
@@ -96,17 +102,28 @@ func hasLeaseToken(req *http.Request) bool {
 		return false
 	}
 	defer func() { _ = body.Close() }()
-	data, err := io.ReadAll(io.LimitReader(body, maxBodySniff))
-	if err != nil || !bytes.Contains(data, []byte(`"jobLeaseToken"`)) {
+	dec := json.NewDecoder(body)
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
 		return false
 	}
-	var b struct {
-		JobLeaseToken *string `json:"jobLeaseToken"`
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		if k, _ := key.(string); k == "jobLeaseToken" {
+			var v *string
+			if dec.Decode(&v) != nil || v == nil {
+				return false
+			}
+			return *v != ""
+		}
+		var skip json.RawMessage
+		if dec.Decode(&skip) != nil {
+			return false
+		}
 	}
-	if json.Unmarshal(data, &b) != nil || b.JobLeaseToken == nil {
-		return false
-	}
-	return *b.JobLeaseToken != ""
+	return false
 }
 
 // settledResponse replaces a 404/409 received on a retry: the command was
@@ -130,7 +147,7 @@ func settledResponse(req *http.Request) *http.Response {
 func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.Response, err error) {
 	ctx := req.Context()
 	policy := policyFrom(ctx)
-	fenced := hasLeaseToken(req)
+	fenced := policy.Fenced || hasLeaseToken(req)
 	kind := jobCommandKind(req)
 	retryUnknown := fenced || kind == "completion"
 	stopAt, withinLease := policy.leaseDeadline()
