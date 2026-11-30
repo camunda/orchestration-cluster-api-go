@@ -570,3 +570,67 @@ func TestReusedResponseContextIsReservedAndRecorded(t *testing.T) {
 		})
 	}
 }
+
+// gateRT captures the first request's context and blocks it until released,
+// so a test can reuse that context while the owning RoundTrip is in flight.
+type gateRT struct {
+	mu       sync.Mutex
+	sent     int
+	captured chan context.Context
+	release  chan struct{}
+}
+
+func (g *gateRT) RoundTrip(req *http.Request) (*http.Response, error) {
+	g.mu.Lock()
+	g.sent++
+	first := g.sent == 1
+	g.mu.Unlock()
+	if first {
+		g.captured <- req.Context()
+		<-g.release
+	}
+	return &http.Response{StatusCode: 204, Header: http.Header{}, Body: http.NoBody, Request: req}, nil
+}
+
+// A context captured by a supplied transport while the owning command is
+// still in flight must not let a second command skip reservation, before or
+// after the job is sealed, through any layer and for any command kind.
+func TestInFlightCapturedContextIsReserved(t *testing.T) {
+	for _, seal := range []bool{false, true} {
+		trace := &CommandTrace{}
+		ctx := WithCommandTrace(context.Background(), trace)
+		base := &gateRT{captured: make(chan context.Context, 1), release: make(chan struct{})}
+		inner := strictTransport(base)
+		outer := strictTransport(inner)
+		done := make(chan error, 1)
+		go func() {
+			r, err := outer.RoundTrip(jobCmd(t, "completion", `{}`, ctx))
+			if r != nil {
+				r.Body.Close()
+			}
+			done <- err
+		}()
+		captured := <-base.captured
+		if seal {
+			trace.Seal("7")
+		}
+		for _, rt := range []http.RoundTripper{outer, inner} {
+			for _, kind := range []string{"completion", "failure", "error"} {
+				r, err := rt.RoundTrip(jobCmd(t, kind, `{}`, captured))
+				if r != nil {
+					r.Body.Close()
+				}
+				if !errors.Is(err, ErrTerminalCommandRefused) {
+					t.Errorf("seal=%v %s with in-flight context: err = %v, want refusal", seal, kind, err)
+				}
+			}
+		}
+		close(base.release)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if base.sent != 1 {
+			t.Fatalf("seal=%v: sent %d commands, want 1", seal, base.sent)
+		}
+	}
+}

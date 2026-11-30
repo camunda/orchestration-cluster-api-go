@@ -136,10 +136,13 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	retryUnknown := fenced || kind == "completion"
 	stopAt, withinLease := policy.leaseDeadline()
 	result := policy.Result
+	// A nested layer claims the forwarding slot of the outer layer's current
+	// attempt exactly once; a reused context (concurrent or later) cannot.
+	owned := ownedFrom(ctx, req)
 	if result == nil {
 		// A nested layer shares the owning layer's result, so an unknown
 		// outcome seen only by the inner layer still reaches the trace.
-		if owned := ownedFrom(ctx, req); owned != nil {
+		if owned != nil {
 			result = owned.result
 		} else {
 			result = &JobCommandResult{}
@@ -155,7 +158,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	// request or response context reused for a later command (after success
 	// or after the job is sealed) carries a stale marker and is reserved and
 	// recorded afresh, so the trace refuses it.
-	if trace := traceFrom(ctx); trace != nil && ownedFrom(ctx, req) == nil {
+	if trace := traceFrom(ctx); trace != nil && owned == nil {
 		if berr := trace.begin(jobKeyOf(req)); berr != nil {
 			// A RoundTripper must close the request body even on error.
 			if req.Body != nil {
@@ -164,10 +167,12 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			return nil, berr
 		}
 		orig := req
-		owner := &ownedCommand{result: result, jobKey: jobKeyOf(req)}
+		owner := &ownedCommand{result: result, jobKey: jobKeyOf(req), method: req.Method, path: req.URL.Path}
 		owner.active.Store(true)
+		owned = owner
 		defer func() {
 			owner.active.Store(false)
+			owner.forward(nil)
 			traceJobCommand(orig, result, resp, err)
 		}()
 		req = req.WithContext(context.WithValue(ctx, traceOwnedKey{}, owner))
@@ -230,7 +235,14 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		}
 
 		result.Attempts = attempt + 1
+		if owned != nil {
+			// Bind ownership to this attempt's forwarded body only.
+			owned.forward(req.Body)
+		}
 		resp, err := t.base().RoundTrip(req)
+		if owned != nil {
+			owned.forward(nil)
+		}
 		last := attempt == max-1
 		if err != nil {
 			lastErr, lastResp = err, nil
@@ -403,20 +415,48 @@ type traceKey struct{}
 type traceOwnedKey struct{}
 
 // ownedCommand is the reservation an outer job-command layer holds for one
-// in-flight request. Nested layers record into result while active is set;
-// once the owning RoundTrip returns the marker is stale, so a context reused
-// from that request or its response cannot skip reservation and recording.
+// in-flight request. It is bound to the owning layer's forwarding path: a
+// nested layer may skip reservation only for the same job command (method and
+// path) and only for the request body the owner is forwarding right now
+// (middleware clones keep it). A new request built with a context reused from
+// that request or its response, while the owner is in flight or after it
+// returns, carries a different body and is reserved and recorded afresh, so
+// the trace refuses it. A request without a body is never treated as owned.
 type ownedCommand struct {
 	result *JobCommandResult
 	jobKey string
+	method string
+	path   string
 	active atomic.Bool
+	mu     sync.Mutex
+	fwd    io.ReadCloser
+}
+
+// forward sets the body currently forwarded on the owning path (nil: none).
+func (o *ownedCommand) forward(body io.ReadCloser) {
+	o.mu.Lock()
+	o.fwd = body
+	o.mu.Unlock()
+}
+
+func (o *ownedCommand) forwarding(body io.ReadCloser) bool {
+	if body == nil || body == http.NoBody {
+		return false
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.fwd == body
 }
 
 // ownedFrom returns the live reservation an outer layer holds for req's job,
 // or nil when there is none (or it has already completed).
 func ownedFrom(ctx context.Context, req *http.Request) *ownedCommand {
 	o, _ := ctx.Value(traceOwnedKey{}).(*ownedCommand)
-	if o == nil || !o.active.Load() || o.jobKey != jobKeyOf(req) {
+	if o == nil || !o.active.Load() || o.jobKey != jobKeyOf(req) ||
+		o.method != req.Method || o.path != req.URL.Path {
+		return nil
+	}
+	if !o.forwarding(req.Body) {
 		return nil
 	}
 	return o
