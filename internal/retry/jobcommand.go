@@ -143,13 +143,27 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	}
 	// Reserve the command for its job and activation while it is in flight,
 	// so the worker does not send its own terminal command alongside it.
+	// The reservation is held until the response body is consumed or closed:
+	// the caller reads the body after this returns, and a read failure there
+	// still makes the outcome unknown (see trackedBody).
 	release := reserveJobCommand(req, token)
 	defer func() {
-		if resp != nil {
-			resp.Body = LimitJobCommandBody(resp.Body, resp.StatusCode)
+		id := traceJobCommand(req, token, result, resp, err)
+		if resp == nil || resp.Body == nil || resp.Body == http.NoBody {
+			release()
+			return
 		}
-		traceJobCommand(req, token, result, resp, err)
-		release()
+		t := FromContext(req.Context())
+		var once sync.Once
+		resp.Body = &trackedBody{limitedBody: LimitJobCommandBody(resp.Body, resp.StatusCode).(*limitedBody),
+			done: func(rerr error) {
+				once.Do(func() {
+					if rerr != nil {
+						t.markReadFailed(id, rerr)
+					}
+					release()
+				})
+			}}
 	}()
 
 	// canRetryUnknown reports whether an unknown outcome may be retried now,
@@ -258,7 +272,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		// A body that cannot be read in full (or exceeds the limit) leaves the
 		// response's meaning unknown: keep the read error on the replayed body,
 		// so the caller's read reports it, and stop retrying.
-		data, rerr := ReadBody(resp.Body, resp.StatusCode, maxBodySniff)
+		data, rerr := ReadBody(resp.Body, resp.StatusCode, MaxJobCommandBody)
 		_ = resp.Body.Close()
 		if rerr != nil {
 			result.Unknown = true
@@ -313,6 +327,9 @@ type TracedCommand struct {
 	// mapped is the error the SDK built from resp (see AttachResponseError).
 	mapped error
 }
+
+// ID identifies the command within its trace (0 when it was not recorded).
+func (c TracedCommand) ID() uint64 { return c.id }
 
 // produced reports whether err is, or wraps, the error this command produced.
 func (c *TracedCommand) produced(err error) bool {
@@ -394,6 +411,49 @@ func (t *CommandTrace) InFlight(jobKey, token string) bool {
 		}
 	}
 	return false
+}
+
+// AckBlocker reports, from one snapshot taken under the trace's lock, whether
+// the worker must not send its own terminal command for jobKey under the
+// activation holding token: the most recent possibly-applied command (ok set),
+// or a command still in flight (inFlight set). Checking both at once closes
+// the window in which a command completes between two separate lookups.
+func (t *CommandTrace) AckBlocker(jobKey, token string) (tc TracedCommand, ok, inFlight bool) {
+	if t == nil {
+		return TracedCommand{}, false, false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := len(t.commands) - 1; i >= 0; i-- {
+		if c := &t.commands[i]; c.of(jobKey, token) && c.possiblyApplied() {
+			return *c, true, false
+		}
+	}
+	for r, n := range t.inflight {
+		if n > 0 && r.jobKey == jobKey && (r.token == "" || token == "" || r.token == token) {
+			return TracedCommand{}, false, true
+		}
+	}
+	return TracedCommand{}, false, false
+}
+
+// markReadFailed records that the response body of command id failed to read
+// in full: the command failed and its outcome is unknown.
+func (t *CommandTrace) markReadFailed(id uint64, err error) {
+	if t == nil || id == 0 {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := range t.commands {
+		if c := &t.commands[i]; c.id == id {
+			c.Failed = true
+			c.Result.Unknown = true
+			if c.err == nil {
+				c.err = err
+			}
+		}
+	}
 }
 
 // FailedWith returns the most recent failed command for jobKey whose error err
@@ -601,10 +661,10 @@ func reserveJobCommand(req *http.Request, token string) func() {
 }
 
 // traceJobCommand records the command sent with req in the context's trace.
-func traceJobCommand(req *http.Request, token string, result *JobCommandResult, resp *http.Response, err error) {
+func traceJobCommand(req *http.Request, token string, result *JobCommandResult, resp *http.Response, err error) uint64 {
 	t, _ := req.Context().Value(traceKey{}).(*CommandTrace)
 	if t == nil {
-		return
+		return 0
 	}
 	id := t.record(TracedCommand{
 		JobKey:     jobKeyOf(req),
@@ -618,4 +678,5 @@ func traceJobCommand(req *http.Request, token string, result *JobCommandResult, 
 	if p, _ := req.Context().Value(recordProbeKey{}).(*RecordProbe); p != nil {
 		p.id.CompareAndSwap(0, id)
 	}
+	return id
 }

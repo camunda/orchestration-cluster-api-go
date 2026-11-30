@@ -2,6 +2,7 @@ package transport
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -129,3 +130,20 @@ func (testClock) Sleep(ctx context.Context, d time.Duration) error { return ctx.
 type fixedRandom float64
 
 func (f fixedRandom) Float64() float64 { return float64(f) }
+
+// The 500/503 sniff must hand the caller the body it would have seen: a read
+// error is replayed, and a body past the sniff limit keeps its unread rest.
+func TestDrainAndRestorePreservesReadErrorAndOverflow(t *testing.T) {
+	boom := errors.New("reset mid-body")
+	resp := &http.Response{StatusCode: 503, Body: io.NopCloser(io.MultiReader(strings.NewReader("abc"), errReader{boom}))}
+	drainAndRestore(resp)
+	if data, err := io.ReadAll(resp.Body); !errors.Is(err, boom) || string(data) != "abc" {
+		t.Fatalf("read error lost: %q %v", data, err)
+	}
+	big := strings.Repeat("x", sniffLimit+10)
+	resp = &http.Response{StatusCode: 503, Body: io.NopCloser(strings.NewReader(big))}
+	drainAndRestore(resp)
+	if data, err := io.ReadAll(resp.Body); err != nil || len(data) != len(big) {
+		t.Fatalf("oversized body truncated: %d %v", len(data), err)
+	}
+}

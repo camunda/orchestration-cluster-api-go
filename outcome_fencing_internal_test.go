@@ -181,3 +181,31 @@ func TestGRPCAndRESTClassifyAlike(t *testing.T) {
 		t.Fatal("ResponseBodyError does not unwrap")
 	}
 }
+
+// A handler that discards an unknown-outcome command's error and returns the
+// error of a second command on the same activation still gets a warning for
+// the discarded command, and the returned command is warned about once.
+func TestEarlyReturnWarnsDiscardedUnknownCommand(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		if strings.HasSuffix(r.URL.Path, "/completion") {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	t.Cleanup(srv.Close)
+	c, buf := newAckClient(t, srv.URL)
+	jc := c.resolveJobCommandRetry(nil)
+	job := &Job{key: "7", retries: 3}
+	h := func(ctx context.Context, job *Job) (map[string]any, error) {
+		_ = c.CompleteJob(ctx, JobKey("7"), JobCompletionRequest{})
+		return nil, c.FailJob(ctx, JobKey("7"), JobFailRequest{})
+	}
+	vars, herr := c.invokeHandler(context.Background(), h, job, &jc)
+	c.restAck(context.Background(), job, vars, herr, jc)
+	out := buf.String()
+	if got := countLines(out, "outcome unknown"); got != 1 {
+		t.Fatalf("unknown-outcome warnings = %d, want 1\n%s", got, out)
+	}
+}

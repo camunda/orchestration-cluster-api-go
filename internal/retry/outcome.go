@@ -191,3 +191,27 @@ func LimitJobCommandBody(body io.ReadCloser, status int) io.ReadCloser {
 	}
 	return &limitedBody{rc: body, left: MaxJobCommandBody, status: status}
 }
+
+// trackedBody is a job-command response body that reports, exactly once, when
+// it has been consumed (EOF), failed to read (the error), or been closed.
+type trackedBody struct {
+	*limitedBody
+	done func(error)
+}
+
+func (b *trackedBody) Read(p []byte) (int, error) {
+	n, err := b.limitedBody.Read(p)
+	switch {
+	case err == io.EOF:
+		b.done(nil)
+	case err != nil:
+		b.done(err)
+	}
+	return n, err
+}
+
+func (b *trackedBody) Close() error {
+	err := b.limitedBody.Close()
+	b.done(nil)
+	return err
+}

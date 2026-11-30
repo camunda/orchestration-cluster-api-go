@@ -2,8 +2,10 @@ package retry
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
+	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -114,5 +116,57 @@ func TestClaimUnloggedUnknownOncePerCommand(t *testing.T) {
 	wg.Wait()
 	if got := claimed.Load(); got != 10 {
 		t.Fatalf("claims = %d, want 10 (one per command)", got)
+	}
+}
+
+// An intermediate retryable response past MaxJobCommandBody stops the retries
+// and reports the size limit, even though it is under the old sniff bound.
+func TestJobCommandRetryBufferHonoursBodyLimit(t *testing.T) {
+	calls := 0
+	tr := strictTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		return &http.Response{StatusCode: 503, Header: http.Header{}, Request: r,
+			Body: io.NopCloser(strings.NewReader(strings.Repeat("x", MaxJobCommandBody+1)))}, nil
+	}))
+	resp, err := tr.RoundTrip(jobCmd(t, "completion", `{}`, context.Background()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = io.ReadAll(resp.Body)
+	if !errors.Is(err, ErrBodyTooLarge) || calls != 1 {
+		t.Fatalf("calls=%d err=%v", calls, err)
+	}
+}
+
+// The reservation is held until the body is consumed or closed, and a body
+// read failure after RoundTrip makes the traced command unknown.
+func TestJobCommandReservationHeldUntilBodyConsumed(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		body    io.Reader
+		unknown bool
+	}{
+		{"read fails", io.MultiReader(strings.NewReader("{"), errReader{io.ErrUnexpectedEOF}), true},
+		{"too large", strings.NewReader(strings.Repeat("x", MaxJobCommandBody+1)), true},
+		{"complete", strings.NewReader("{}"), false},
+	} {
+		trace := &CommandTrace{}
+		ctx := WithCommandTrace(context.Background(), trace)
+		tr := strictTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 400, Header: http.Header{}, Request: r, Body: io.NopCloser(tc.body)}, nil
+		}))
+		resp, err := tr.RoundTrip(jobCmd(t, "completion", `{}`, ctx))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok, inFlight := trace.AckBlocker("7", ""); ok || !inFlight {
+			t.Fatalf("%s: before read ok=%v inFlight=%v", tc.name, ok, inFlight)
+		}
+		_, _ = io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		_, ok, inFlight := trace.AckBlocker("7", "")
+		if inFlight || ok != tc.unknown {
+			t.Fatalf("%s: after read ok=%v inFlight=%v", tc.name, ok, inFlight)
+		}
 	}
 }

@@ -115,14 +115,37 @@ func (t *BackpressureTransport) observe(resp *http.Response) {
 	}
 }
 
-// drainAndRestore reads resp.Body (capped) and replaces it with an equivalent
-// readable reader, returning the read contents.
+// sniffLimit bounds how much of a 500/503 body observe inspects.
+const sniffLimit = 1 << 20
+
+// drainAndRestore reads up to sniffLimit bytes of resp.Body and replaces it
+// with an equivalent reader, returning the bytes read. The caller sees exactly
+// the body it would have seen without the sniff: a read error is replayed after
+// the buffered bytes, and a body longer than sniffLimit keeps its unread rest
+// (so a downstream size limit still sees the whole body).
 func drainAndRestore(resp *http.Response) string {
-	if resp.Body == nil {
+	if resp.Body == nil || resp.Body == http.NoBody {
 		return ""
 	}
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	_ = resp.Body.Close()
-	resp.Body = io.NopCloser(bytes.NewReader(data))
+	orig := resp.Body
+	data, err := io.ReadAll(io.LimitReader(orig, sniffLimit))
+	switch {
+	case err != nil:
+		_ = orig.Close()
+		resp.Body = io.NopCloser(io.MultiReader(bytes.NewReader(data), errReader{err}))
+	case len(data) == sniffLimit:
+		resp.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(bytes.NewReader(data), orig), orig}
+	default:
+		_ = orig.Close()
+		resp.Body = io.NopCloser(bytes.NewReader(data))
+	}
 	return string(data)
 }
+
+// errReader yields err on every read.
+type errReader struct{ err error }
+
+func (e errReader) Read([]byte) (int, error) { return 0, e.err }

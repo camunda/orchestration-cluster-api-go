@@ -478,7 +478,17 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 	}
 	vars, err = h(retry.WithCommandTrace(ctx, trace), job)
 	if err = markTracedJobCommandErr(err, job, trace); err != nil {
-		if _, ok := ownJobCommandErr(err, job); ok {
+		if jce, ok := ownJobCommandErr(err, job); ok {
+			// The returned command is logged by the ack path; every other
+			// unknown command on this activation that nobody logged still
+			// gets its warning here.
+			for _, tc := range trace.ClaimUnloggedUnknown(job.key, job.leaseToken) {
+				if jce.recordID != 0 && tc.ID() == jce.recordID {
+					continue
+				}
+				c.logJobCommandFailure(jobCommandName(tc.Kind), job.key, jobCommandUnknown, tc.Result.Attempts,
+					errors.New("the handler discarded the command error"))
+			}
 			return vars, err
 		}
 	}
@@ -501,7 +511,8 @@ func (c *CamundaClient) checkHandlerLedger(job *Job, trace *retry.CommandTrace, 
 		c.logJobCommandFailure(jobCommandName(tc.Kind), job.key, jobCommandUnknown, tc.Result.Attempts,
 			errors.New("the handler discarded the command error"))
 	}
-	if tc, ok := trace.PossiblyAppliedFor(job.key, job.leaseToken); ok {
+	tc, ok, inFlight := trace.AckBlocker(job.key, job.leaseToken)
+	if ok {
 		cause := err
 		if cause == nil {
 			cause = errHandlerAcknowledged
@@ -513,7 +524,7 @@ func (c *CamundaClient) checkHandlerLedger(job *Job, trace *retry.CommandTrace, 
 	// goroutine the handler left running) may yet be applied: send nothing.
 	// Commands on other jobs, or on other activations of this job, do not
 	// hold this acknowledgement back.
-	if trace.InFlight(job.key, job.leaseToken) {
+	if inFlight {
 		c.logger.Warn("the handler returned while its job command was still in flight; not acknowledging the job",
 			"job", job.key)
 		cause := err
@@ -624,6 +635,8 @@ type jobCommandError struct {
 	unknown  bool
 	// logged is set when the failure was already logged where it happened.
 	logged bool
+	// recordID is the command's record in the activation's trace, when known.
+	recordID uint64
 	// possiblyApplied is set when the handler's command may have been applied
 	// (it succeeded, or its outcome is unknown).
 	possiblyApplied bool
@@ -708,7 +721,7 @@ func markTracedJobCommandErr(err error, job *Job, trace *retry.CommandTrace) err
 		return err
 	}
 	return &jobCommandError{command: jobCommandName(tc.Kind), jobKey: job.key, err: err,
-		attempts: tc.Result.Attempts, unknown: tc.Result.Unknown}
+		attempts: tc.Result.Attempts, unknown: tc.Result.Unknown, recordID: tc.ID()}
 }
 
 // ownJobCommandErr reports whether err came from a job command the handler sent
