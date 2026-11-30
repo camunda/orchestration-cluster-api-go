@@ -545,7 +545,7 @@ func (t *TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if err != nil && !IsPreSendError(err) {
 			result.Unknown = true
 		}
-		if resp != nil && (resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusGatewayTimeout) {
+		if resp != nil && resp.StatusCode >= 500 && !IsNotAppliedStatus(resp.StatusCode) {
 			result.Unknown = true
 		}
 		traceJobCommand(req, result, resp, err)

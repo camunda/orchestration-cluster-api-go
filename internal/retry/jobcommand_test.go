@@ -441,7 +441,7 @@ func jobReq(t *testing.T, ctx context.Context, key string) *http.Request {
 }
 
 // Without an inner retry layer, a single attempt with an uncertain outcome
-// (502, 504, a transport error after send) must be recorded as unknown so a
+// (any 5xx except the not-applied 503, a transport error after send) must be recorded as unknown so a
 // swallowed command error is not mistaken for "not applied".
 func TestTraceTransportClassifiesSingleAttemptUnknown(t *testing.T) {
 	sentErr := errors.New("connection reset after send")
@@ -451,6 +451,12 @@ func TestTraceTransportClassifiesSingleAttemptUnknown(t *testing.T) {
 		},
 		"504": func(r *http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: 504, Body: http.NoBody, Request: r}, nil
+		},
+		"500": func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 500, Body: http.NoBody, Request: r}, nil
+		},
+		"501": func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 501, Body: http.NoBody, Request: r}, nil
 		},
 		"post-send error": func(*http.Request) (*http.Response, error) { return nil, sentErr },
 	}
