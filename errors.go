@@ -77,6 +77,30 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("camunda: API error: HTTP %d — %s", e.Status, e.Body)
 }
 
+// ResponseBodyError is returned when the server answered with an error status
+// but its response body could not be read (for example a truncated or reset
+// connection). It matches *APIError for that status through errors.As, and
+// wraps the read error.
+//
+// For a job command (complete, fail, throw error) the outcome is unknown: the
+// job worker attributes the error to the command, never to the handler, so it
+// does not send failJob or use up the job's retries because of it.
+type ResponseBodyError struct {
+	// Status is the HTTP status code.
+	Status int
+	// Err is the error reading the body.
+	Err error
+}
+
+func (e *ResponseBodyError) Error() string {
+	return fmt.Sprintf("camunda: API error: HTTP %d (reading the response body: %v)", e.Status, e.Err)
+}
+
+// Unwrap returns an *APIError for Status (without a body) and the read error.
+func (e *ResponseBodyError) Unwrap() []error {
+	return []error{&APIError{Status: e.Status}, e.Err}
+}
+
 // StatusCode returns the HTTP status code carried by err if it is (or wraps) an
 // *APIError, and ok reports whether it was found.
 func StatusCode(err error) (status int, ok bool) {
