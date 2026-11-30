@@ -64,7 +64,7 @@ them here:
 | `tools/apicompat/` | Stable-branch API compatibility checker (separate module, so its `golang.org/x/exp` dependency never reaches SDK consumers). |
 | `scripts/generate.sh` | Pipeline orchestrator: bundle → fetch-proto → normalize-spec → openapi-generator → buf → post-process → gofmt → build. |
 | `scripts/bundle-spec.sh`, `scripts/fetch-proto.sh` | Fetch the OpenAPI spec and `gateway.proto` (pinned to `$SPEC_REF`). |
-| `scripts/postprocess.py`, `scripts/hooks/` | Numbered post-processing hooks: Domain Type System, semantic field types, generator-quirk fixes, version-skew tolerance, clearable date fields (`x-clearable`, see `scripts/normalize-spec.py`), credential redaction in the `Debug` request/response dumps, then the facade (delegates to `cmd/facadegen`). Primary edit surface for fixing generated output. |
+| `scripts/postprocess.py`, `scripts/hooks/` | Numbered post-processing hooks: Domain Type System, semantic field types, generator-quirk fixes, version-skew tolerance, clearable date fields (`x-clearable`, see `scripts/normalize-spec.py`), credential redaction and body omission in the `Debug` request/response dumps, then the facade (delegates to `cmd/facadegen`). Primary edit surface for fixing generated output. |
 | `external-spec/bundled/` | Bundled spec (`rest-api.bundle.json`) + `spec-metadata.json`. Generator inputs. |
 | `scripts/normalize-spec.py` | Rewrites properties typed by an `x-clearable` schema (`ClearableDateTime`) to a nullable `date-time` marked `x-clearable`, so they generate as `time.Time`; hook 09 then adds `Clear<Field>`. Writes the generator input `external-spec/generator/rest-api.json` (gitignored). |
 | `external-spec/proto/` | Fetched `gateway.proto`. Generator input. |
