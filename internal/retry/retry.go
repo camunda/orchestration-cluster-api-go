@@ -60,11 +60,13 @@ type Transport struct {
 	// 409 on a fenced command) and was treated as done after attempts requests.
 	OnSettled func(req *http.Request, status, attempts int)
 
-	// TraceLookup, if set, returns the CommandTrace of the handler working on
-	// jobKey (or nil). A job command whose context carries no trace is recorded
-	// in that trace, so a handler's command sent with an unrelated context is
-	// still seen by its worker.
-	TraceLookup func(jobKey string) *CommandTrace
+	// TraceLookup, if set, returns the CommandTraces of the handlers working
+	// on jobKey. A job command whose context carries no trace is recorded in
+	// the only one, so a handler's command sent with an unrelated context is
+	// still seen by its worker. With more than one (overlapping activations of
+	// the job) the command cannot be attributed, so every one of them records
+	// it and none sends a terminal command after it.
+	TraceLookup func(jobKey string) []*CommandTrace
 }
 
 // IsNotAppliedStatus reports whether a status code means the server did not

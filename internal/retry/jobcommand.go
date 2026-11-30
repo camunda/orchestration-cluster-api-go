@@ -129,14 +129,22 @@ func settledResponse(req *http.Request) *http.Response {
 // jobCommandRoundTrip applies the job-command retry rule.
 func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.Response, err error) {
 	ctx := req.Context()
+	// observers are the traces of every handler running for this job key when
+	// there is more than one: the command cannot be attributed to one of them,
+	// so each records it (see observe).
+	var observers []*CommandTrace
 	if traceFrom(ctx) == nil && t.TraceLookup != nil {
 		// A command sent outside a handler's context (context.Background(),
 		// the raw client) for a job a worker handler is working on is still
 		// that handler's command: record it in the handler's trace, so its
 		// outcome is known to the worker however the caller reports it.
-		if tr := t.TraceLookup(jobKeyOf(req)); tr != nil {
-			req = req.WithContext(WithCommandTrace(ctx, tr))
+		switch trs := t.TraceLookup(jobKeyOf(req)); len(trs) {
+		case 0:
+		case 1:
+			req = req.WithContext(WithCommandTrace(ctx, trs[0]))
 			ctx = req.Context()
+		default:
+			observers = trs
 		}
 	}
 	policy, ok := policyFrom(ctx)
@@ -167,7 +175,13 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			return nil, berr
 		}
 	}
-	defer func() { traceJobCommand(req, result, resp, err) }()
+	for _, o := range observers {
+		o.observe(jobKeyOf(req))
+	}
+	defer func() {
+		traceJobCommand(req, result, resp, err)
+		observeJobCommand(observers, req, result, resp, err)
+	}()
 
 	// canRetryUnknown reports whether an unknown outcome may be retried now,
 	// after waiting delay.
@@ -553,6 +567,11 @@ func AttachResponseError(resp *http.Response, mapped error) {
 		return
 	}
 	t, _ := resp.Request.Context().Value(traceKey{}).(*CommandTrace)
+	t.attachResponseError(resp, mapped)
+}
+
+// attachResponseError is [AttachResponseError] for a trace held directly.
+func (t *CommandTrace) attachResponseError(resp *http.Response, mapped error) {
 	if t == nil {
 		return
 	}
@@ -586,7 +605,7 @@ func AttachResponseError(resp *http.Response, mapped error) {
 
 func (t *CommandTrace) record(c TracedCommand) {
 	t.mu.Lock()
-	late := t.sealed[c.JobKey] && c.Failed && c.Result.Unknown && c.Result.Settled == 0 && t.onLateUnknown != nil
+	late := t.sealed[c.JobKey] && !c.Logged && c.Failed && c.Result.Unknown && c.Result.Settled == 0 && t.onLateUnknown != nil
 	if late {
 		// The worker has already decided the job; nobody else reconciles
 		// this outcome, so claim its warning here.
@@ -618,7 +637,7 @@ func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Res
 		// A caller that reads the body itself (the raw generated client)
 		// returns a read error without mapping it: reconcile it here, so a
 		// truncated success response is an unknown outcome however it is read.
-		resp.Body = &tracedBody{ReadCloser: resp.Body, resp: resp}
+		resp.Body = &tracedBody{ReadCloser: resp.Body, onErr: func(err error) { AttachResponseError(resp, err) }}
 	}
 	p := strings.TrimSuffix(req.URL.Path, "/")
 	t.record(TracedCommand{
@@ -638,14 +657,62 @@ func TraceFrom(ctx context.Context) *CommandTrace { return traceFrom(ctx) }
 // trace, so the command's outcome becomes unknown.
 type tracedBody struct {
 	io.ReadCloser
-	resp *http.Response
-	once sync.Once
+	onErr func(error)
+	once  sync.Once
 }
 
 func (b *tracedBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
 	if err != nil && err != io.EOF {
-		b.once.Do(func() { AttachResponseError(b.resp, err) })
+		b.once.Do(func() { b.onErr(err) })
 	}
 	return n, err
+}
+
+// observe counts a command on jobKey, sent while handlers for more than one
+// activation of the job were running, as in flight in t. Unlike begin it never
+// refuses: the command belongs to one of those activations, not necessarily
+// to t's, but until it ends t's worker must not send its own terminal command.
+func (t *CommandTrace) observe(jobKey string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.inFlight == nil {
+		t.inFlight = map[string]int{}
+	}
+	t.inFlight[jobKey]++
+}
+
+// observeJobCommand records a command that could not be attributed to one
+// handler in every observer's trace, so none of those activations gets a
+// second terminal command after one that may have been applied, and none is
+// failed (decrementing its retries) after an unknown outcome. Only the first
+// observer may warn about an unknown outcome, so it is warned about once.
+func observeJobCommand(observers []*CommandTrace, req *http.Request, result *JobCommandResult, resp *http.Response, err error) {
+	if len(observers) == 0 {
+		return
+	}
+	if resp != nil && resp.Request == nil {
+		resp.Request = req
+	}
+	if resp != nil && resp.StatusCode < 300 && resp.Body != nil && resp.Body != http.NoBody {
+		// The raw client reads the body itself: a failed read makes the
+		// command's outcome unknown in every observer.
+		resp.Body = &tracedBody{ReadCloser: resp.Body, onErr: func(rerr error) {
+			for _, o := range observers {
+				o.attachResponseError(resp, rerr)
+			}
+		}}
+	}
+	p := strings.TrimSuffix(req.URL.Path, "/")
+	for i, o := range observers {
+		o.record(TracedCommand{
+			JobKey: path.Base(path.Dir(p)),
+			Kind:   path.Base(p),
+			Result: *result,
+			Failed: err != nil || resp == nil || resp.StatusCode >= 300,
+			Logged: i > 0,
+			err:    err,
+			resp:   resp,
+		})
+	}
 }

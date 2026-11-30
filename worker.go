@@ -484,7 +484,10 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 	// example context.Background() through the raw client, whose errors carry
 	// no request URL) is still recorded in this trace while the handler runs.
 	// While another activation of the same job key also has a handler
-	// running, the lookup by key is ambiguous and returns no trace.
+	// running, the command cannot be attributed to one of them, so it is
+	// recorded in both: neither worker then sends a terminal command after
+	// one that may have been applied, nor fails the job after an unknown
+	// outcome.
 	c.handlerTraces.add(job, trace)
 	defer c.handlerTraces.remove(job)
 	// The panic is recovered inside callHandler, so the one-terminal-command
@@ -558,12 +561,10 @@ func (c *CamundaClient) callHandler(ctx context.Context, h JobHandler, job *Job)
 	return h(ctx, job)
 }
 
-// handlerTrace returns the CommandTrace of the handler running for jobKey, or
-// nil when none is or when handlers for more than one activation of the job
-// are running (the command cannot be attributed to one of them).
-func (c *CamundaClient) handlerTrace(jobKey string) *retry.CommandTrace {
-	_, tr := c.handlerTraces.lookup(jobKey)
-	return tr
+// handlerTracesFor returns the CommandTraces of the handlers running for jobKey:
+// one per running activation of the job.
+func (c *CamundaClient) handlerTracesFor(jobKey string) []*retry.CommandTrace {
+	return c.handlerTraces.lookup(jobKey)
 }
 
 // activationTrace returns the CommandTrace of the handler running for this
@@ -621,15 +622,19 @@ func (r *handlerTraceRegistry) forJob(job *Job) *retry.CommandTrace {
 	return nil
 }
 
-// lookup returns the only running activation for jobKey and its trace, or
-// nils when there is none or more than one.
-func (r *handlerTraceRegistry) lookup(jobKey string) (*Job, *retry.CommandTrace) {
+// lookup returns the traces of every running activation for jobKey.
+func (r *handlerTraceRegistry) lookup(jobKey string) []*retry.CommandTrace {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if es := r.m[jobKey]; len(es) == 1 {
-		return es[0].job, es[0].trace
+	es := r.m[jobKey]
+	if len(es) == 0 {
+		return nil
 	}
-	return nil, nil
+	trs := make([]*retry.CommandTrace, len(es))
+	for i, e := range es {
+		trs[i] = e.trace
+	}
+	return trs
 }
 
 // errHandlerAcknowledged stands in for a nil handler error when the handler
