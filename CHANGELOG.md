@@ -1,3 +1,10 @@
+# [11.0.0-alpha.32](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.31...v11.0.0-alpha.32) (2026-11-30)
+
+
+### Bug Fixes
+
+* attribute job command body-read errors to the command; stop unfenced retries on a newer activation ([#270](https://github.com/camunda/orchestration-cluster-api-go/issues/270)) ([036b153](https://github.com/camunda/orchestration-cluster-api-go/commit/036b15390ef7afcbc32e8b6373685b7f560b505c)), closes [#269](https://github.com/camunda/orchestration-cluster-api-go/issues/269)
+
 # [11.0.0-alpha.31](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.30...v11.0.0-alpha.31) (2026-11-30)
 
 

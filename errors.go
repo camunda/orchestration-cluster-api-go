@@ -62,12 +62,6 @@ var (
 	ErrLeaseNotHonored = errors.New("camunda: activation requested a job lease but the server returned no lease token")
 )
 
-// ResponseBodyError reports a response whose body could not be read in full
-// (connection reset, deadline, or the SDK's size limit). Its Status is the
-// response status. For a job command it means the outcome is unknown: the
-// command may have been applied, so the worker sends no follow-up command.
-type ResponseBodyError = retry.BodyReadError
-
 // ErrResponseBodyTooLarge is wrapped by a *ResponseBodyError whose body
 // exceeded the SDK's read limit.
 var ErrResponseBodyTooLarge = retry.ErrBodyTooLarge
@@ -86,6 +80,45 @@ func (e *APIError) Error() string {
 		return fmt.Sprintf("camunda: API error: HTTP %d", e.Status)
 	}
 	return fmt.Sprintf("camunda: API error: HTTP %d — %s", e.Status, e.Body)
+}
+
+// ResponseBodyError is returned when a response body could not be read in full
+// (a truncated or reset connection, a deadline, or the SDK's size limit, see
+// ErrResponseBodyTooLarge). For an error status it matches *APIError for that
+// status through errors.As, and it wraps the read error.
+//
+// For a job command (complete, fail, throw error) the outcome is unknown: the
+// job worker attributes the error to the command, never to the handler, so it
+// does not send failJob or use up the job's retries because of it.
+type ResponseBodyError struct {
+	// Status is the HTTP status code.
+	Status int
+	// Err is the error reading the body.
+	Err error
+}
+
+func (e *ResponseBodyError) Error() string {
+	return fmt.Sprintf("camunda: API error: HTTP %d (reading the response body: %v)", e.Status, e.Err)
+}
+
+// Unwrap returns an *APIError for Status (without a body) and the read error.
+func (e *ResponseBodyError) Unwrap() []error {
+	return []error{&APIError{Status: e.Status}, e.Err}
+}
+
+// newResponseBodyError wraps err, a failure reading the body of a response
+// with status, as a *ResponseBodyError. Its Err is a *retry.BodyReadError, so
+// the shared outcome classifier (retry.Classify) reads it as unknown.
+func newResponseBodyError(status int, err error) *ResponseBodyError {
+	var rbe *ResponseBodyError
+	if errors.As(err, &rbe) {
+		return rbe
+	}
+	var bre *retry.BodyReadError
+	if !errors.As(err, &bre) {
+		bre = &retry.BodyReadError{Status: status, Err: err}
+	}
+	return &ResponseBodyError{Status: status, Err: bre}
 }
 
 // StatusCode returns the HTTP status code carried by err if it is (or wraps) an

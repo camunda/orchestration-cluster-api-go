@@ -448,3 +448,168 @@ func TestCommandTraceLateUnknownReportedOnce(t *testing.T) {
 		t.Fatalf("reported commands claimed again: %v", c)
 	}
 }
+
+// truncated429RT answers a 429 whose body fails mid-read, then 204.
+type truncated429RT struct{ calls int }
+
+func (b *truncated429RT) RoundTrip(req *http.Request) (*http.Response, error) {
+	b.calls++
+	if b.calls > 1 {
+		return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody, Header: make(http.Header), Request: req}, nil
+	}
+	body := io.MultiReader(bytes.NewReader([]byte(`{"ti`)), errReader{io.ErrUnexpectedEOF})
+	return &http.Response{StatusCode: http.StatusTooManyRequests, Body: io.NopCloser(body), Header: make(http.Header), Request: req}, nil
+}
+
+// A response whose body cannot be read leaves the outcome unknown, so an
+// unfenced fail/error is not retried after it, and the read error survives.
+func TestJobCommandTruncatedBodyIsUnknownOutcome(t *testing.T) {
+	for _, tc := range []struct {
+		kind, body string
+		calls      int
+	}{
+		{"completion", `{}`, 2},
+		{"failure", `{"retries":1}`, 1},
+		{"error", `{"errorCode":"E"}`, 1},
+		{"failure", leased, 2},
+	} {
+		stub := &truncated429RT{}
+		resp, err := strictTransport(stub).RoundTrip(jobCmd(t, tc.kind, tc.body, context.Background()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stub.calls != tc.calls {
+			t.Errorf("%s %s: calls = %d, want %d", tc.kind, tc.body, stub.calls, tc.calls)
+		}
+		if tc.calls == 1 {
+			if _, rerr := io.ReadAll(resp.Body); !errors.Is(rerr, io.ErrUnexpectedEOF) {
+				t.Errorf("%s: read error lost: %v", tc.kind, rerr)
+			}
+		}
+		_ = resp.Body.Close()
+	}
+}
+
+func traceOnly(base roundTripFunc) *TraceTransport {
+	return &TraceTransport{Base: base, IsJobCommand: func(*http.Request) bool { return true }}
+}
+
+func jobReq(t *testing.T, ctx context.Context, key string) *http.Request {
+	t.Helper()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://x/v2/jobs/"+key+"/completion", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return req
+}
+
+// Without an inner retry layer, a single attempt with an uncertain outcome
+// (any 5xx except the not-applied 503, a transport error after send) must be recorded as unknown so a
+// swallowed command error is not mistaken for "not applied".
+func TestTraceTransportClassifiesSingleAttemptUnknown(t *testing.T) {
+	sentErr := errors.New("connection reset after send")
+	cases := map[string]roundTripFunc{
+		"502": func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 502, Body: http.NoBody, Request: r}, nil
+		},
+		"504": func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 504, Body: http.NoBody, Request: r}, nil
+		},
+		"500": func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 500, Body: http.NoBody, Request: r}, nil
+		},
+		"501": func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 501, Body: http.NoBody, Request: r}, nil
+		},
+		"post-send error": func(*http.Request) (*http.Response, error) { return nil, sentErr },
+	}
+	for name, base := range cases {
+		t.Run(name, func(t *testing.T) {
+			tr := &CommandTrace{}
+			_, _ = traceOnly(base).RoundTrip(jobReq(t, WithCommandTrace(context.Background(), tr), "1"))
+			if _, ok := tr.PossiblyApplied("1"); !ok {
+				t.Fatalf("command with unknown outcome not reported as possibly applied")
+			}
+		})
+	}
+}
+
+// Two commands returning the same error value must both be recorded: the
+// outer layer deduplicates by invocation, not error equality.
+func TestTraceTransportDedupesByInvocation(t *testing.T) {
+	shared := errors.New("same sentinel")
+	tr := &CommandTrace{}
+	ctx := WithCommandTrace(context.Background(), tr)
+	tt := traceOnly(func(*http.Request) (*http.Response, error) { return nil, shared })
+	_, _ = tt.RoundTrip(jobReq(t, ctx, "1"))
+	_, _ = tt.RoundTrip(jobReq(t, ctx, "2"))
+	if _, ok := tr.FailedWith("2", shared); !ok {
+		t.Fatalf("second command with an equal error was not recorded")
+	}
+}
+
+// An uncomparable error value must not panic the deduplication.
+type sliceErr []string
+
+func (e sliceErr) Error() string { return "slice" }
+
+func TestTraceTransportUncomparableError(t *testing.T) {
+	tr := &CommandTrace{}
+	ctx := WithCommandTrace(context.Background(), tr)
+	tt := traceOnly(func(*http.Request) (*http.Response, error) { return nil, sliceErr{"a"} })
+	_, _ = tt.RoundTrip(jobReq(t, ctx, "1"))
+	_, _ = tt.RoundTrip(jobReq(t, ctx, "2"))
+}
+
+type idleCloserRT struct{ closed int }
+
+func (r *idleCloserRT) RoundTrip(*http.Request) (*http.Response, error) { return nil, nil }
+func (r *idleCloserRT) CloseIdleConnections()                           { r.closed++ }
+
+func TestTraceTransportForwardsCloseIdleConnections(t *testing.T) {
+	base := &idleCloserRT{}
+	(&http.Client{Transport: &TraceTransport{Base: base}}).CloseIdleConnections()
+	if base.closed != 1 {
+		t.Fatalf("CloseIdleConnections not forwarded: %d", base.closed)
+	}
+}
+
+// A body read that fails, including with a wrapped io.EOF, records the command
+// as a failure with an unknown outcome; only a bare io.EOF is a clean end.
+func TestTraceTransportRecordsBodyReadFailure(t *testing.T) {
+	for name, readErr := range map[string]error{
+		"unexpected EOF": io.ErrUnexpectedEOF,
+		"wrapped EOF":    fmt.Errorf("read body: %w", io.EOF),
+	} {
+		t.Run(name, func(t *testing.T) {
+			tr := &CommandTrace{}
+			base := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				body := io.MultiReader(strings.NewReader(`{"ti`), errReader{readErr})
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(body), Request: r}, nil
+			})
+			resp, err := traceOnly(base).RoundTrip(jobReq(t, WithCommandTrace(context.Background(), tr), "1"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, rerr := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if _, ok := tr.FailedWith("1", rerr); !ok {
+				t.Fatalf("body read error %v not recorded as command failure", rerr)
+			}
+			if _, ok := tr.PossiblyApplied("1"); !ok {
+				t.Fatal("command with truncated body not reported as possibly applied")
+			}
+		})
+	}
+
+	tr := &CommandTrace{}
+	base := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{}`)), Request: r}, nil
+	})
+	resp, _ := traceOnly(base).RoundTrip(jobReq(t, WithCommandTrace(context.Background(), tr), "1"))
+	_, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if _, ok := tr.FailedWith("1", io.EOF); ok {
+		t.Fatal("clean end of body recorded as a command failure")
+	}
+}

@@ -104,8 +104,9 @@ func (c *CamundaClient) postJobAck(ctx context.Context, op, jobKey, suffix strin
 		// rejection or a not-applied status.
 		b, rerr := retry.ReadBody(resp.Body, resp.StatusCode, maxErrorBody)
 		if rerr != nil {
-			retry.AttachResponseError(resp, rerr)
-			return rerr
+			rbe := newResponseBodyError(resp.StatusCode, rerr)
+			retry.AttachResponseReadError(resp, rbe)
+			return rbe
 		}
 		return &APIError{Status: resp.StatusCode, Body: string(b)}
 	}
@@ -114,8 +115,9 @@ func (c *CamundaClient) postJobAck(ctx context.Context, op, jobKey, suffix strin
 		// limit is an unknown outcome. The limit applies here too: a client
 		// built with WithHTTPClient bypasses the retry transport's limiter.
 		if rerr := retry.DrainBody(resp.Body, resp.StatusCode, maxErrorBody); rerr != nil {
-			retry.AttachResponseError(resp, rerr)
-			return rerr
+			rbe := newResponseBodyError(resp.StatusCode, rerr)
+			retry.AttachResponseReadError(resp, rbe)
+			return rbe
 		}
 	}
 	return nil

@@ -40,6 +40,10 @@ type JobCommandPolicy struct {
 	Margin time.Duration
 	// Now reports the current time. Required when UnfencedWithinLease is set.
 	Now func() time.Time
+	// Superseded, if non-nil, reports whether a newer activation of the job is
+	// known. After an unknown outcome an unfenced failure/error is not retried
+	// while it reports true: the retry could land on the newer activation.
+	Superseded func() bool
 	// Result, if non-nil, receives what happened to the command.
 	Result *JobCommandResult
 }
@@ -75,6 +79,11 @@ func (p JobCommandPolicy) leaseDeadline() (time.Time, bool) {
 		return time.Time{}, false
 	}
 	return p.Deadline.Add(-p.Margin), true
+}
+
+// superseded reports whether a newer activation of the job is known.
+func (p JobCommandPolicy) superseded() bool {
+	return p.Superseded != nil && p.Superseded()
 }
 
 // jobCommandKind returns the final path segment of a job command
@@ -172,7 +181,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		if retryUnknown {
 			return true
 		}
-		return withinLease && policy.Now().Add(delay).Before(stopAt)
+		return withinLease && !policy.superseded() && policy.Now().Add(delay).Before(stopAt)
 	}
 
 	// pastCutoff reports whether an unfenced fail/error retry may no longer be
@@ -184,7 +193,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	leaseBound := !retryUnknown && withinLease
 	pastCutoff := func() bool {
 		if leaseBound {
-			return !policy.Now().Before(stopAt)
+			return !policy.Now().Before(stopAt) || (result.Unknown && policy.superseded())
 		}
 		if retryUnknown || !result.Unknown {
 			return false
@@ -278,18 +287,26 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		}
 		// Buffer the body so the retained response is still readable if the
 		// loop ends without another send (cutoff reached, body not re-readable).
-		// A body that cannot be read in full (or exceeds the limit) leaves the
-		// response's meaning unknown: keep the read error on the replayed body,
-		// so the caller's read reports it, and stop retrying.
+		// A body that cannot be read in full (or exceeds the limit) is kept
+		// with its read error: whoever reads the retained body gets it, so a
+		// truncated response is not mistaken for a complete one.
 		data, rerr := ReadBody(resp.Body, resp.StatusCode, MaxJobCommandBody)
 		_ = resp.Body.Close()
+		var body io.Reader = bytes.NewReader(data)
 		if rerr != nil {
-			result.Unknown = true
-			resp.Body = io.NopCloser(io.MultiReader(bytes.NewReader(data), errReader{rerr}))
-			return resp, nil
+			body = io.MultiReader(body, errReader{rerr})
 		}
-		resp.Body = io.NopCloser(bytes.NewReader(data))
+		resp.Body = io.NopCloser(body)
 		lastResp, lastErr = resp, nil
+		if rerr != nil {
+			// A truncated response leaves the outcome uncertain: record it so a
+			// later response cannot erase it, and retry only where an unknown
+			// outcome may be retried.
+			result.Unknown = true
+			if !canRetryUnknown(t.peekBackoff(attempt)) {
+				return resp, nil
+			}
+		}
 	}
 	if lastErr != nil {
 		return nil, lastErr
@@ -335,6 +352,10 @@ type TracedCommand struct {
 	resp *http.Response
 	// mapped is the error the SDK built from resp (see AttachResponseError).
 	mapped error
+	// invocation identifies the TraceTransport call that sent the command (0
+	// when none did), so the outer layer recognises a command an inner retry
+	// layer already recorded without comparing error values.
+	invocation uint64
 }
 
 // ID identifies the command within its trace (0 when it was not recorded).
@@ -667,6 +688,29 @@ func (t *CommandTrace) RecordHelperFor(jobKey, token, kind string, result JobCom
 		Failed: err != nil, Logged: err != nil, err: err})
 }
 
+// AttachResponseReadError records err, an error reading the body of resp, as
+// the error the traced command that ended in resp produced. The command's
+// outcome becomes unknown: the caller cannot tell what the server answered, so
+// the error must be attributed to the command, never to a job handler.
+func AttachResponseReadError(resp *http.Response, err error) {
+	if resp == nil || resp.Request == nil || err == nil {
+		return
+	}
+	t, _ := resp.Request.Context().Value(traceKey{}).(*CommandTrace)
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := range t.commands {
+		if t.commands[i].resp == resp {
+			t.commands[i].mapped = err
+			t.commands[i].Failed = true
+			t.commands[i].Result.Unknown = true
+		}
+	}
+}
+
 func (t *CommandTrace) record(c TracedCommand) uint64 {
 	t.mu.Lock()
 	t.nextID++
@@ -716,6 +760,7 @@ func traceJobCommand(req *http.Request, token string, result *JobCommandResult, 
 	if t == nil {
 		return 0
 	}
+	inv, _ := req.Context().Value(invocationKey{}).(uint64)
 	id := t.record(TracedCommand{
 		JobKey:     jobKeyOf(req),
 		LeaseToken: token,
@@ -724,9 +769,116 @@ func traceJobCommand(req *http.Request, token string, result *JobCommandResult, 
 		Failed:     err != nil || resp == nil || resp.StatusCode >= 300,
 		err:        err,
 		resp:       resp,
+		invocation: inv,
 	})
 	if p, _ := req.Context().Value(recordProbeKey{}).(*RecordProbe); p != nil {
 		p.id.CompareAndSwap(0, id)
 	}
 	return id
+}
+
+// TraceTransport records job commands in the request context's CommandTrace
+// and observes body-read failures at the response-body boundary. It is the
+// outermost layer of every SDK HTTP client, including one supplied with
+// WithHTTPClient, so a command is attributed whichever path sent it (the
+// facade, the raw client, or a custom transport) and a truncated body marks
+// the command's outcome unknown even when no SDK error mapping runs.
+type TraceTransport struct {
+	// Base sends the request; nil means http.DefaultTransport.
+	Base http.RoundTripper
+	// IsJobCommand selects the requests to trace.
+	IsJobCommand func(*http.Request) bool
+}
+
+// invocationKey carries the TraceTransport invocation a request belongs to.
+type invocationKey struct{}
+
+// invocations numbers TraceTransport calls; 0 is never issued.
+var invocations atomic.Uint64
+
+// RoundTrip implements http.RoundTripper.
+func (t *TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	base := t.Base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	tr, _ := req.Context().Value(traceKey{}).(*CommandTrace)
+	if tr == nil || t.IsJobCommand == nil || !t.IsJobCommand(req) {
+		return base.RoundTrip(req)
+	}
+	inv := invocations.Add(1)
+	req = req.WithContext(context.WithValue(req.Context(), invocationKey{}, inv))
+	resp, err := base.RoundTrip(req)
+	if !tr.hasInvocation(inv) {
+		// No inner retry layer recorded it (e.g. WithHTTPClient): classify
+		// the single attempt the same way the retry layer would, without
+		// retrying, so an uncertain outcome is never treated as not applied.
+		result := &JobCommandResult{Attempts: 1}
+		if err != nil && !IsPreSendError(err) {
+			result.Unknown = true
+		}
+		if resp != nil && resp.StatusCode >= 500 && !IsNotAppliedStatus(resp.StatusCode) {
+			result.Unknown = true
+		}
+		traceJobCommand(req, leaseToken(req), result, resp, err)
+	}
+	if resp != nil && resp.Body != nil && resp.Body != http.NoBody {
+		resp.Body = &tracedBody{ReadCloser: resp.Body, trace: tr, resp: resp}
+	}
+	return resp, err
+}
+
+// CloseIdleConnections forwards to Base so http.Client.CloseIdleConnections
+// still reaches the underlying transport through this wrapper.
+func (t *TraceTransport) CloseIdleConnections() {
+	base := t.Base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	if c, ok := base.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
+}
+
+// hasInvocation reports whether a command sent by TraceTransport call inv is recorded.
+func (t *CommandTrace) hasInvocation(inv uint64) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := range t.commands {
+		if t.commands[i].invocation == inv {
+			return true
+		}
+	}
+	return false
+}
+
+// tracedBody marks the traced command that ended in resp unknown when reading
+// its body fails.
+type tracedBody struct {
+	io.ReadCloser
+	trace *CommandTrace
+	resp  *http.Response
+	once  sync.Once
+}
+
+func (b *tracedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	// Only a bare io.EOF is a clean end of body (the io.Reader contract); a
+	// wrapped EOF or io.ErrUnexpectedEOF means the body was cut short.
+	if err != nil && err != io.EOF { //nolint:errorlint // bare io.EOF is the clean-end sentinel
+		b.once.Do(func() { b.trace.attachReadError(b.resp, err) })
+	}
+	return n, err
+}
+
+func (t *CommandTrace) attachReadError(resp *http.Response, err error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := range t.commands {
+		if c := &t.commands[i]; c.resp == resp {
+			c.mapped = err
+			c.Failed = true
+			c.Result.Unknown = true
+		}
+	}
 }
