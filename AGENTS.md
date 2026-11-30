@@ -133,6 +133,12 @@ pkg.go.dev indexes the tag. Never push a release tag by hand.
   whose major disagrees with the module path. A `BREAKING CHANGE:` footer would cause
   exactly that, so CI's `breaking-change-guard` rejects it unless the PR carries the
   `breaking-change-approved` label.
+- The `security-gate` job (camunda/sdk-infra's shared `sdk-security-gate.yml`) checks the
+  branch being released for open code scanning, Dependabot and secret scanning alerts,
+  and the release job needs it. It runs in `mode: report` during rollout, so findings
+  are only warnings. For a hotfix release once it enforces, set the
+  `SECURITY_GATE_OVERRIDE_REASON` and `SECURITY_GATE_OVERRIDE_EXPIRES` (`YYYY-MM-DD`, at
+  most 30 days ahead) repo variables, and delete them afterwards.
 
 ### API compatibility on stable branches
 
