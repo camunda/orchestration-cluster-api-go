@@ -205,11 +205,16 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		return true
 	}
 
+	// An empty body is forwarded as an SDK-owned wrapper too, so a nested
+	// handoff is bound to this exact attempt even without a payload.
+	emptyBody := isEmptyBody(req.Body)
 	var lastResp *http.Response
 	var lastErr error
 	for attempt := 0; attempt < max; attempt++ {
 		if attempt > 0 {
-			if req.Body != nil {
+			if emptyBody {
+				req.Body = http.NoBody
+			} else if req.Body != nil {
 				if req.GetBody == nil {
 					break
 				}
@@ -238,10 +243,15 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		if owned != nil {
 			// Arm a single-use slot bound to this attempt's forwarded body,
 			// wrapped so the slot closes once the body starts being sent.
-			if !isEmptyBody(req.Body) {
-				req.Body = &fwdBody{rc: req.Body, o: owned}
+			// An empty body becomes a wrapped http.NoBody: net/http probes a
+			// zero-length body with one Read, which closes the slot.
+			body := req.Body
+			if body == nil {
+				body = http.NoBody
 			}
-			owned.forward(req.Body)
+			fb := &fwdBody{rc: body, o: owned}
+			req.Body = fb
+			owned.forward(fb)
 		}
 		resp, err := t.base().RoundTrip(req)
 		if owned != nil {
@@ -437,11 +447,11 @@ type ownedCommand struct {
 	active atomic.Bool
 	mu     sync.Mutex
 	armed  bool
-	fwd    io.ReadCloser
+	fwd    *fwdBody
 }
 
 // forward arms a fresh single-use forwarding slot for body.
-func (o *ownedCommand) forward(body io.ReadCloser) {
+func (o *ownedCommand) forward(body *fwdBody) {
 	o.mu.Lock()
 	o.armed, o.fwd = true, body
 	o.mu.Unlock()
@@ -458,7 +468,7 @@ func (o *ownedCommand) disarm() {
 func (o *ownedCommand) claim(body io.ReadCloser) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if !o.armed || !sameBody(o.fwd, body) {
+	if !o.armed || o.fwd == nil || !sameBody(o.fwd, body) {
 		return false
 	}
 	o.armed, o.fwd = false, nil
@@ -467,11 +477,12 @@ func (o *ownedCommand) claim(body io.ReadCloser) bool {
 
 func isEmptyBody(b io.ReadCloser) bool { return b == nil || b == http.NoBody }
 
-// sameBody reports whether b is the armed body fwd. fwd is always empty or an
-// SDK-owned *fwdBody, so the comparison never panics, whatever b's type.
+// sameBody reports whether b is the armed body fwd. fwd is always an
+// SDK-owned *fwdBody, so the comparison never panics, whatever b's type, and
+// an empty body (nil or http.NoBody) never matches.
 func sameBody(fwd, b io.ReadCloser) bool {
-	if isEmptyBody(fwd) || isEmptyBody(b) {
-		return isEmptyBody(fwd) && isEmptyBody(b)
+	if fwd == nil || isEmptyBody(b) {
+		return false
 	}
 	return fwd == b
 }

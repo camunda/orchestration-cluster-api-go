@@ -595,42 +595,58 @@ func (g *gateRT) RoundTrip(req *http.Request) (*http.Response, error) {
 // A context captured by a supplied transport while the owning command is
 // still in flight must not let a second command skip reservation, before or
 // after the job is sealed, through any layer and for any command kind.
+// bodyForms are the request-body forms tested beside a JSON payload.
+var bodyForms = []struct {
+	name string
+	set  func(*http.Request)
+}{
+	{"json", func(*http.Request) {}},
+	{"nil", func(r *http.Request) { r.Body, r.GetBody, r.ContentLength = nil, nil, 0 }},
+	{"NoBody", func(r *http.Request) { r.Body, r.GetBody, r.ContentLength = http.NoBody, nil, 0 }},
+}
+
+func withBody(r *http.Request, set func(*http.Request)) *http.Request { set(r); return r }
+
 func TestInFlightCapturedContextIsReserved(t *testing.T) {
-	for _, seal := range []bool{false, true} {
-		trace := &CommandTrace{}
-		ctx := WithCommandTrace(context.Background(), trace)
-		base := &gateRT{captured: make(chan context.Context, 1), release: make(chan struct{})}
-		inner := strictTransport(base)
-		outer := strictTransport(inner)
-		done := make(chan error, 1)
-		go func() {
-			r, err := outer.RoundTrip(jobCmd(t, "completion", `{}`, ctx))
-			if r != nil {
-				r.Body.Close()
-			}
-			done <- err
-		}()
-		captured := <-base.captured
-		if seal {
-			trace.Seal("7")
-		}
-		for _, rt := range []http.RoundTripper{outer, inner} {
-			for _, kind := range []string{"completion", "failure", "error"} {
-				r, err := rt.RoundTrip(jobCmd(t, kind, `{}`, captured))
+	for _, form := range bodyForms {
+		for _, seal := range []bool{false, true} {
+			trace := &CommandTrace{}
+			ctx := WithCommandTrace(context.Background(), trace)
+			base := &gateRT{captured: make(chan context.Context, 1), release: make(chan struct{})}
+			inner := strictTransport(base)
+			outer := strictTransport(inner)
+			done := make(chan error, 1)
+			go func() {
+				r, err := outer.RoundTrip(withBody(jobCmd(t, "completion", `{}`, ctx), form.set))
 				if r != nil {
 					r.Body.Close()
 				}
-				if !errors.Is(err, ErrTerminalCommandRefused) {
-					t.Errorf("seal=%v %s with in-flight context: err = %v, want refusal", seal, kind, err)
+				done <- err
+			}()
+			captured := <-base.captured
+			if seal {
+				trace.Seal("7")
+			}
+			for _, rt := range []http.RoundTripper{outer, inner} {
+				for _, kind := range []string{"completion", "failure", "error"} {
+					for _, reuse := range bodyForms {
+						r, err := rt.RoundTrip(withBody(jobCmd(t, kind, `{}`, captured), reuse.set))
+						if r != nil {
+							r.Body.Close()
+						}
+						if !errors.Is(err, ErrTerminalCommandRefused) {
+							t.Errorf("%s seal=%v %s/%s with in-flight context: err = %v, want refusal", form.name, seal, kind, reuse.name, err)
+						}
+					}
 				}
 			}
-		}
-		close(base.release)
-		if err := <-done; err != nil {
-			t.Fatal(err)
-		}
-		if base.sent != 1 {
-			t.Fatalf("seal=%v: sent %d commands, want 1", seal, base.sent)
+			close(base.release)
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			if base.sent != 1 {
+				t.Fatalf("%s seal=%v: sent %d commands, want 1", form.name, seal, base.sent)
+			}
 		}
 	}
 }
@@ -703,39 +719,41 @@ func (g *reqGateRT) RoundTrip(req *http.Request) (*http.Response, error) {
 // A clone of the in-flight forwarded request (same context and body) must
 // not reuse the owner's forwarding slot, before or after the seal.
 func TestClonedInFlightRequestIsReserved(t *testing.T) {
-	for _, seal := range []bool{false, true} {
-		trace := &CommandTrace{}
-		ctx := WithCommandTrace(context.Background(), trace)
-		base := &reqGateRT{captured: make(chan *http.Request, 1), release: make(chan struct{})}
-		inner := strictTransport(base)
-		outer := strictTransport(inner)
-		done := make(chan error, 1)
-		go func() {
-			r, err := outer.RoundTrip(jobCmd(t, "completion", `{}`, ctx))
-			if r != nil {
-				r.Body.Close()
+	for _, form := range bodyForms {
+		for _, seal := range []bool{false, true} {
+			trace := &CommandTrace{}
+			ctx := WithCommandTrace(context.Background(), trace)
+			base := &reqGateRT{captured: make(chan *http.Request, 1), release: make(chan struct{})}
+			inner := strictTransport(base)
+			outer := strictTransport(inner)
+			done := make(chan error, 1)
+			go func() {
+				r, err := outer.RoundTrip(withBody(jobCmd(t, "completion", `{}`, ctx), form.set))
+				if r != nil {
+					r.Body.Close()
+				}
+				done <- err
+			}()
+			captured := <-base.captured
+			if seal {
+				trace.Seal("7")
 			}
-			done <- err
-		}()
-		captured := <-base.captured
-		if seal {
-			trace.Seal("7")
-		}
-		for _, rt := range []http.RoundTripper{inner, outer} {
-			r, err := rt.RoundTrip(captured.Clone(captured.Context()))
-			if r != nil {
-				r.Body.Close()
+			for _, rt := range []http.RoundTripper{inner, outer} {
+				r, err := rt.RoundTrip(captured.Clone(captured.Context()))
+				if r != nil {
+					r.Body.Close()
+				}
+				if !errors.Is(err, ErrTerminalCommandRefused) {
+					t.Errorf("%s seal=%v cloned request: err = %v, want refusal", form.name, seal, err)
+				}
 			}
-			if !errors.Is(err, ErrTerminalCommandRefused) {
-				t.Errorf("seal=%v cloned request: err = %v, want refusal", seal, err)
+			close(base.release)
+			if err := <-done; err != nil {
+				t.Fatal(err)
 			}
-		}
-		close(base.release)
-		if err := <-done; err != nil {
-			t.Fatal(err)
-		}
-		if base.sent != 1 {
-			t.Fatalf("seal=%v: sent %d, want 1", seal, base.sent)
+			if base.sent != 1 {
+				t.Fatalf("%s seal=%v: sent %d, want 1", form.name, seal, base.sent)
+			}
 		}
 	}
 }
