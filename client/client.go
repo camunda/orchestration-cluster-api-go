@@ -402,37 +402,51 @@ func debugDumpBodySize(contentLength int64, known bool) string {
 // the credential headers redacted, followed by the body's size. The body is never
 // logged. The request that is sent is unchanged.
 func redactedDumpRequestOut(request *http.Request) ([]byte, error) {
-	dumpReq := request.Clone(request.Context())
-	dumpReq.Header = redactDebugDumpHeaders(request.Header)
-	noBody := request.Body == nil || request.Body == http.NoBody
-	// The copy gets an empty stand-in for the body, so the dump never touches the
-	// real one. DumpRequestOut(..., false) swaps it for a dummy of ContentLength
-	// bytes, which keeps the Content-Length / Transfer-Encoding headers accurate.
-	dumpReq.GetBody = nil
-	if !noBody {
-		dumpReq.Body = io.NopCloser(strings.NewReader(""))
-	}
-	dump, err := httputil.DumpRequestOut(dumpReq, false)
+	dump, err := httputil.DumpRequestOut(redactedDebugDumpRequest(request), false)
 	if err != nil {
 		return nil, err
 	}
 	// For a client request a ContentLength of 0 with a body means "unknown".
+	noBody := request.Body == nil || request.Body == http.NoBody
 	size := debugDumpBodySize(request.ContentLength, noBody || request.ContentLength > 0)
 	return append(dump, size...), nil
+}
+
+// redactedDebugDumpRequest returns the copy of request that a Debug dump prints:
+// credential headers redacted, and an empty stand-in for the body, so the dump
+// never touches the real one. DumpRequestOut(..., false) swaps the stand-in for a
+// dummy of ContentLength bytes, which keeps the Content-Length / Transfer-Encoding
+// headers accurate. It returns a single value and its name contains "redact": that
+// is what makes CodeQL's go/clear-text-logging treat the dump as sanitized.
+func redactedDebugDumpRequest(request *http.Request) *http.Request {
+	dumpReq := request.Clone(request.Context())
+	dumpReq.Header = redactDebugDumpHeaders(request.Header)
+	dumpReq.GetBody = nil
+	if request.Body != nil && request.Body != http.NoBody {
+		dumpReq.Body = io.NopCloser(strings.NewReader(""))
+	}
+	return dumpReq
 }
 
 // redactedDumpResponse is httputil.DumpResponse of the response's headers, with the
 // credential headers redacted, followed by the body's size. The body is never
 // logged. The response handed back to the caller is unchanged.
 func redactedDumpResponse(resp *http.Response) ([]byte, error) {
-	dumpResp := *resp
-	dumpResp.Header = redactDebugDumpHeaders(resp.Header)
-	dumpResp.Body = http.NoBody
-	dump, err := httputil.DumpResponse(&dumpResp, false)
+	dump, err := httputil.DumpResponse(redactedDebugDumpResponse(resp), false)
 	if err != nil {
 		return nil, err
 	}
 	return append(dump, debugDumpBodySize(resp.ContentLength, resp.ContentLength >= 0)...), nil
+}
+
+// redactedDebugDumpResponse returns the copy of resp that a Debug dump prints:
+// credential headers redacted, no body. Like redactedDebugDumpRequest, it returns
+// a single value and its name contains "redact" for CodeQL's go/clear-text-logging.
+func redactedDebugDumpResponse(resp *http.Response) *http.Response {
+	dumpResp := *resp
+	dumpResp.Header = redactDebugDumpHeaders(resp.Header)
+	dumpResp.Body = http.NoBody
+	return &dumpResp
 }
 
 // preSendError marks an error raised before the request was sent. Its PreSend
