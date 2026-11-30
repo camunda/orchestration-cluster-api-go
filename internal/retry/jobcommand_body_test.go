@@ -179,3 +179,38 @@ func TestLateActivationSeesTruncatedSuccessBody(t *testing.T) {
 		t.Fatalf("unknown-outcome warnings = %d, want 1", len(warned))
 	}
 }
+
+// A copied error body equal to two of the job's own failed commands is
+// ambiguous between them, but it is a command error for the job either way;
+// one equal to another job's failed command is not.
+func TestFailedWithBodyOwnJobOnly(t *testing.T) {
+	trace := &CommandTrace{}
+	ctx := WithCommandTrace(context.Background(), trace)
+	tr := strictTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusBadRequest, Body: io.NopCloser(strings.NewReader(`{"title":"bad"}`)), Request: r}, nil
+	}))
+	read := func(key string) []byte {
+		resp, err := tr.RoundTrip(keyedReq(t, ctx, key))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		return b
+	}
+	_ = read("1")
+	b := append([]byte(nil), read("1")...)
+	if trace.AttachRawError("1", b, errors.New("copy")) {
+		t.Fatal("ambiguous copy attributed to one command")
+	}
+	if _, ok := trace.FailedWithBody("1", b); !ok {
+		t.Fatal("own job's command error not recognised as a command error")
+	}
+	_ = read("2")
+	if _, ok := trace.FailedWithBody("1", b); ok {
+		t.Fatal("body shared with another job's command taken as the job's own")
+	}
+	if _, ok := trace.FailedWithBody("1", []byte(`{"title":"other"}`)); ok {
+		t.Fatal("unrelated body taken as a command error")
+	}
+}

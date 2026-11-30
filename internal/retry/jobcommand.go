@@ -942,3 +942,42 @@ func (t *CommandTrace) AttachRawError(jobKey string, body []byte, err error) boo
 	match.mapped = err
 	return true
 }
+
+// FailedWithBody returns a failed command for jobKey whose error response body
+// equals body, for an error [CommandTrace.AttachRawError] could not attribute
+// to exactly one command (two of the job's commands answered with the same
+// body). A matching command for another job makes it report false. The
+// error is then known to come from one of the job's commands, just not which:
+// it must never be taken for a handler failure, which would fail the job and
+// consume a retry after a command error. Among several matches it prefers one
+// whose outcome is unknown, so the caller stays conservative.
+func (t *CommandTrace) FailedWithBody(jobKey string, body []byte) (TracedCommand, bool) {
+	if t == nil {
+		return TracedCommand{}, false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var match *TracedCommand
+	for i := len(t.commands) - 1; i >= 0; i-- {
+		c := &t.commands[i]
+		if !c.Failed || c.resp == nil || c.body == nil {
+			continue
+		}
+		data, ok := c.body.bytes()
+		if !ok || !bytes.Equal(data, body) {
+			continue
+		}
+		if c.JobKey != jobKey {
+			// The error may be another job's command failing: the
+			// handler's own failure, as far as this job goes.
+			return TracedCommand{}, false
+		}
+		if match == nil || (c.Result.Unknown && !match.Result.Unknown) {
+			match = c
+		}
+	}
+	if match == nil {
+		return TracedCommand{}, false
+	}
+	return *match, true
+}

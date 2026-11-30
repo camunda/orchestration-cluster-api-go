@@ -120,3 +120,42 @@ func TestWorkerJobCommandRetryModeValidated(t *testing.T) {
 		}
 	}
 }
+
+// A raw command error whose body matches several of the job's failed commands
+// cannot be attributed to one of them, but it is still a command error: the
+// worker must not take it for a handler failure and fail the job (consuming a
+// retry). A plain handler error still fails the job.
+func TestAmbiguousRawCommandErrorIsNotAHandlerFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		handlerError bool
+		wantFailures int32
+	}{
+		{"command request error", false, 2},
+		{"handler error", true, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newAckServer(t, http.StatusBadRequest, http.StatusBadRequest, http.StatusNoContent)
+			c, _ := newAckClient(t, srv.URL)
+			job := &Job{key: "9", retries: 3}
+			vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+				if tc.handlerError {
+					return nil, errors.New("business failure")
+				}
+				var last error
+				for i := 0; i < 2; i++ {
+					_, last = c.Raw().JobAPI.FailJob(ctx, camundaapi.JobKey(j.key)).
+						JobFailRequest(*camundaapi.NewJobFailRequest()).Execute()
+					if last == nil {
+						t.Fatal("FailJob succeeded, want a 400")
+					}
+				}
+				return nil, last
+			}, job, c.resolveJobCommandRetry(nil))
+			c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+			if got := srv.failures.Load(); got != tc.wantFailures {
+				t.Fatalf("failure requests = %d, want %d", got, tc.wantFailures)
+			}
+		})
+	}
+}

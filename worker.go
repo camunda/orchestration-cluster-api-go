@@ -851,8 +851,17 @@ func markTracedJobCommandErr(err error, job *Job, trace *retry.CommandTrace) err
 		// the request URL nor the response: match it to the command by the
 		// response body, as the client read it.
 		var gerr *camundaapi.GenericOpenAPIError
-		if errors.As(err, &gerr) && trace.AttachRawError(job.key, gerr.Body(), err) {
-			tc, ok = trace.FailedWith(job.key, err)
+		if errors.As(err, &gerr) {
+			if trace.AttachRawError(job.key, gerr.Body(), err) {
+				tc, ok = trace.FailedWith(job.key, err)
+			} else if tc, ok = trace.FailedWithBody(job.key, gerr.Body()); ok {
+				// The body matches several of the job's failed commands: the
+				// error is one of them, so it is a command error, never a
+				// handler failure. Which one is unknown, so nobody has
+				// logged it for sure: the worker logs it.
+				return &jobCommandError{command: jobCommandName(tc.Kind), jobKey: job.key, err: err,
+					attempts: tc.Result.Attempts, unknown: tc.Result.Unknown}
+			}
 		}
 	}
 	if !ok {
