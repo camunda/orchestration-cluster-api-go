@@ -76,7 +76,7 @@ func (a *ResourceAPIService) CreateDeploymentExecute(r ApiCreateDeploymentReques
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ResourceAPIService.CreateDeployment")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/deployments"
@@ -255,7 +255,7 @@ func (a *ResourceAPIService) DeleteResourceExecute(r ApiDeleteResourceRequest) (
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ResourceAPIService.DeleteResource")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/resources/{resourceKey}/deletion"
@@ -420,7 +420,7 @@ func (a *ResourceAPIService) GetResourceExecute(r ApiGetResourceRequest) (*Resou
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ResourceAPIService.GetResource")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/resources/{resourceKey}"
@@ -556,7 +556,7 @@ func (a *ResourceAPIService) GetResourceContentExecute(r ApiGetResourceContentRe
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ResourceAPIService.GetResourceContent")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/resources/{resourceKey}/content"
@@ -697,7 +697,7 @@ func (a *ResourceAPIService) GetResourceContentBinaryExecute(r ApiGetResourceCon
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ResourceAPIService.GetResourceContentBinary")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/resources/{resourceKey}/content/binary"
@@ -830,7 +830,7 @@ func (a *ResourceAPIService) SearchResourcesExecute(r ApiSearchResourcesRequest)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ResourceAPIService.SearchResources")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/resources/search"

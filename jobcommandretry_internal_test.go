@@ -13,7 +13,9 @@ import (
 	"testing"
 	"time"
 
+	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/diag"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -546,33 +548,54 @@ func TestHandlerPossiblyAppliedCommandIsNotAckedAgain(t *testing.T) {
 		send     func(ctx context.Context, c *CamundaClient, j *Job) error
 		ret      error
 		warns    int
+		panics   bool
 	}{
 		{"completed then nil", []int{http.StatusNoContent},
-			func(ctx context.Context, c *CamundaClient, j *Job) error { return c.CompleteActivatedJob(ctx, j, nil) }, nil, 0},
+			func(ctx context.Context, c *CamundaClient, j *Job) error { return c.CompleteActivatedJob(ctx, j, nil) }, nil, 0, false},
 		{"completed then unrelated error", []int{http.StatusNoContent},
 			func(ctx context.Context, c *CamundaClient, j *Job) error {
 				return c.CompleteJob(ctx, JobKey(j.key), JobCompletionRequest{})
-			}, errors.New("late failure"), 0},
+			}, errors.New("late failure"), 0, false},
 		{"unknown fail swallowed, unrelated error", []int{http.StatusGatewayTimeout},
 			func(ctx context.Context, c *CamundaClient, j *Job) error {
 				return c.FailActivatedJob(ctx, j, errors.New("boom"))
-			}, errors.New("other"), 1},
+			}, errors.New("other"), 1, false},
 		{"unknown fail swallowed, nil", []int{http.StatusGatewayTimeout},
 			func(ctx context.Context, c *CamundaClient, j *Job) error {
 				return c.FailJob(ctx, JobKey(j.key), JobFailRequest{})
-			}, nil, 1},
+			}, nil, 1, false},
 		{"unknown complete swallowed, nil", []int{http.StatusGatewayTimeout},
 			func(ctx context.Context, c *CamundaClient, j *Job) error {
 				return c.CompleteJob(ctx, JobKey(j.key), JobCompletionRequest{})
-			}, nil, 1},
+			}, nil, 1, false},
 		{"unknown generated error swallowed, nil", []int{http.StatusGatewayTimeout},
 			func(ctx context.Context, c *CamundaClient, j *Job) error {
 				return c.ThrowJobError(ctx, JobKey(j.key), JobErrorRequest{ErrorCode: "E"})
-			}, nil, 1},
+			}, nil, 1, false},
+		{"500 fail swallowed, nil", []int{http.StatusInternalServerError},
+			func(ctx context.Context, c *CamundaClient, j *Job) error {
+				return c.FailActivatedJob(ctx, j, errors.New("boom"))
+			}, nil, 1, false},
+		{"502 fail swallowed, unrelated error", []int{http.StatusBadGateway},
+			func(ctx context.Context, c *CamundaClient, j *Job) error {
+				return c.FailActivatedJob(ctx, j, errors.New("boom"))
+			}, errors.New("other"), 1, false},
+		{"500 complete swallowed, nil", []int{http.StatusInternalServerError},
+			func(ctx context.Context, c *CamundaClient, j *Job) error {
+				return c.CompleteJob(ctx, JobKey(j.key), JobCompletionRequest{})
+			}, nil, 1, false},
+		{"500 fail then panic", []int{http.StatusInternalServerError},
+			func(ctx context.Context, c *CamundaClient, j *Job) error {
+				return c.FailActivatedJob(ctx, j, errors.New("boom"))
+			}, nil, 1, true},
+		{"502 fail then panic", []int{http.StatusBadGateway},
+			func(ctx context.Context, c *CamundaClient, j *Job) error {
+				return c.FailActivatedJob(ctx, j, errors.New("boom"))
+			}, nil, 1, true},
 		{"unknown error swallowed, bpmn error", []int{http.StatusGatewayTimeout},
 			func(ctx context.Context, c *CamundaClient, j *Job) error {
 				return c.ThrowActivatedJobError(ctx, j, &BpmnError{Code: "E"})
-			}, &BpmnError{Code: "E2"}, 1},
+			}, &BpmnError{Code: "E2"}, 1, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newAckServer(t, tc.statuses...)
@@ -580,6 +603,9 @@ func TestHandlerPossiblyAppliedCommandIsNotAckedAgain(t *testing.T) {
 			job := &Job{key: "9", retries: 3}
 			vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
 				_ = tc.send(ctx, c, j)
+				if tc.panics {
+					panic("after command")
+				}
 				return nil, tc.ret
 			}, job, nil)
 			before := srv.completions.Load() + srv.failures.Load() + srv.errorsN.Load()
@@ -682,5 +708,191 @@ func TestJobCommandConfigIsCopiedPerWorker(t *testing.T) {
 	}
 	if late := c.NewJobWorker("c", nil); late.jobCmd != a.jobCmd {
 		t.Fatalf("worker c = %+v, want %+v", late.jobCmd, a.jobCmd)
+	}
+}
+
+// The worker consults the per-activation command ledger before any automatic
+// terminal command: a handler that already sent complete, fail or throwError for
+// its job gets no automatic complete when it returns normally, and no automatic
+// failJob when it then returns an error or panics. Exactly one command reaches
+// the server, and the skip is logged at debug level.
+func TestHandlerTerminalCommandSkipsAutomaticAck(t *testing.T) {
+	type sendFn func(ctx context.Context, c *CamundaClient, j *Job) error
+	fail := func(ctx context.Context, c *CamundaClient, j *Job) error {
+		return c.FailActivatedJob(ctx, j, errors.New("boom"))
+	}
+	throw := func(ctx context.Context, c *CamundaClient, j *Job) error {
+		return c.ThrowActivatedJobError(ctx, j, &BpmnError{Code: "E"})
+	}
+	complete := func(ctx context.Context, c *CamundaClient, j *Job) error {
+		return c.CompleteActivatedJob(ctx, j, nil)
+	}
+	for _, tc := range []struct {
+		name                    string
+		send                    sendFn
+		after                   string // "return", "error" or "panic"
+		completes, fails, errsN int32
+	}{
+		{"fail then return", fail, "return", 0, 1, 0},
+		{"throwError then return", throw, "return", 0, 0, 1},
+		{"complete then return", complete, "return", 1, 0, 0},
+		{"fail then error", fail, "error", 0, 1, 0},
+		{"fail then panic", fail, "panic", 0, 1, 0},
+		{"throwError then panic", throw, "panic", 0, 0, 1},
+		{"complete then panic", complete, "panic", 1, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newAckServer(t, http.StatusNoContent)
+			c, buf := newAckClient(t, srv.URL)
+			job := &Job{key: "9", retries: 3}
+			vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+				if err := tc.send(ctx, c, j); err != nil {
+					t.Fatalf("handler command: %v", err)
+				}
+				switch tc.after {
+				case "error":
+					return nil, errors.New("late failure")
+				case "panic":
+					panic("late panic")
+				}
+				return map[string]any{"x": 1}, nil
+			}, job, nil)
+			c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+			if got := srv.completions.Load(); got != tc.completes {
+				t.Errorf("completeJob requests = %d, want %d", got, tc.completes)
+			}
+			if got := srv.failures.Load(); got != tc.fails {
+				t.Errorf("failJob requests = %d, want %d", got, tc.fails)
+			}
+			if got := srv.errorsN.Load(); got != tc.errsN {
+				t.Errorf("throwError requests = %d, want %d", got, tc.errsN)
+			}
+			if !strings.Contains(buf.String(), "skipping the automatic job command") {
+				t.Errorf("no debug record of the skip:\n%s", buf.String())
+			}
+		})
+	}
+}
+
+// An *ActivatedJob helper records its command in the job's own ledger whatever
+// context the handler passes, so a terminal command sent with a fresh context
+// (context.Background()) still suppresses the automatic follow-up, while an
+// unrelated handler error with no traced terminal command still fails the job.
+func TestActivatedJobHelperTracedWithFreshContext(t *testing.T) {
+	fresh := context.Background()
+	for _, tc := range []struct {
+		name                    string
+		statuses                []int
+		send                    func(c *CamundaClient, j *Job) error
+		after                   string // "return", "error", "helper-error" or "panic"
+		httpClient              bool
+		completes, fails, errsN int32
+	}{
+		{"complete then unrelated error", []int{http.StatusNoContent},
+			func(c *CamundaClient, j *Job) error { return c.CompleteActivatedJob(fresh, j, nil) }, "error", false, 1, 0, 0},
+		{"fail then panic", []int{http.StatusNoContent},
+			func(c *CamundaClient, j *Job) error { return c.FailActivatedJob(fresh, j, errors.New("boom")) }, "panic", false, 0, 1, 0},
+		{"throwError then unrelated error", []int{http.StatusNoContent},
+			func(c *CamundaClient, j *Job) error {
+				return c.ThrowActivatedJobError(fresh, j, &BpmnError{Code: "E"})
+			}, "error", false, 0, 0, 1},
+		{"complete via WithHTTPClient then unrelated error", []int{http.StatusNoContent},
+			func(c *CamundaClient, j *Job) error { return c.CompleteActivatedJob(fresh, j, nil) }, "error", true, 1, 0, 0},
+		{"helper error returned", []int{http.StatusBadRequest},
+			func(c *CamundaClient, j *Job) error { return c.CompleteActivatedJob(fresh, j, nil) }, "helper-error", false, 1, 0, 0},
+		{"rejected helper swallowed, unrelated error fails", []int{http.StatusBadRequest, http.StatusNoContent},
+			func(c *CamundaClient, j *Job) error { return c.CompleteActivatedJob(fresh, j, nil) }, "error", false, 1, 1, 0},
+		{"no helper, unrelated error fails", []int{http.StatusNoContent},
+			func(*CamundaClient, *Job) error { return nil }, "error", false, 0, 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newAckServer(t, tc.statuses...)
+			var opts []Option
+			if tc.httpClient {
+				opts = append(opts, WithHTTPClient(&http.Client{}))
+			}
+			c, _ := newAckClient(t, srv.URL, opts...)
+			job := &Job{key: "9", retries: 3}
+			vars, err := c.invokeHandler(context.Background(), func(_ context.Context, j *Job) (map[string]any, error) {
+				herr := tc.send(c, j)
+				switch tc.after {
+				case "error":
+					return nil, errors.New("unrelated")
+				case "helper-error":
+					return nil, herr
+				case "panic":
+					panic("late panic")
+				}
+				return nil, nil
+			}, job, nil)
+			c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+			if got := srv.completions.Load(); got != tc.completes {
+				t.Errorf("completeJob requests = %d, want %d", got, tc.completes)
+			}
+			if got := srv.failures.Load(); got != tc.fails {
+				t.Errorf("failJob requests = %d, want %d", got, tc.fails)
+			}
+			if got := srv.errorsN.Load(); got != tc.errsN {
+				t.Errorf("throwError requests = %d, want %d", got, tc.errsN)
+			}
+		})
+	}
+}
+
+// Each helper invocation records its own outcome when the transport chain does
+// not: a rejected command recorded by a concurrent helper must not hide a
+// successful one, or an unrelated handler error would fail a completed job.
+func TestActivatedJobHelperConcurrentRecordsEachOutcome(t *testing.T) {
+	c, _ := newAckClient(t, "http://127.0.0.1:1")
+	job := &Job{key: "9", retries: 3, ledger: &retry.CommandTrace{}}
+	started, rejected := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- c.runActivatedJobCommand(context.Background(), "completeJob", job, func(context.Context) error {
+			close(started)
+			<-rejected // finish after the rejected command was recorded
+			return nil
+		})
+	}()
+	<-started
+	_ = c.runActivatedJobCommand(context.Background(), "completeJob", job, func(context.Context) error {
+		return &APIError{Status: http.StatusBadRequest}
+	})
+	close(rejected)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := job.ledger.PossiblyApplied(job.key); !ok {
+		t.Fatal("the successful completion was not recorded")
+	}
+}
+
+// A helper that fails before sending (here an out-of-range server index) is
+// recorded as not applied, so a swallowed failure followed by an unrelated
+// handler error still fails the job.
+func TestActivatedJobHelperPreSendFailureStillFailsJob(t *testing.T) {
+	// Debug routes the helpers through the generated client, whose
+	// server-selection error must be marked pre-send too.
+	for _, debug := range []bool{false, true} {
+		t.Run(fmt.Sprintf("debug=%t", debug), func(t *testing.T) {
+			srv := newAckServer(t, http.StatusNoContent)
+			c, _ := newAckClient(t, srv.URL)
+			c.raw.GetConfig().Debug = debug
+			job := &Job{key: "9", retries: 3}
+			ctx := context.WithValue(context.Background(), camundaapi.ContextServerIndex, 99)
+			vars, err := c.invokeHandler(context.Background(), func(_ context.Context, j *Job) (map[string]any, error) {
+				if herr := c.CompleteActivatedJob(ctx, j, nil); herr == nil {
+					t.Error("expected the out-of-range server index to fail")
+				}
+				return nil, errors.New("unrelated")
+			}, job, nil)
+			c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+			if got := srv.completions.Load(); got != 0 {
+				t.Errorf("completeJob requests = %d, want 0", got)
+			}
+			if got := srv.failures.Load(); got != 1 {
+				t.Errorf("failJob requests = %d, want 1", got)
+			}
+		})
 	}
 }

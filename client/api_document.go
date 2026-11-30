@@ -88,7 +88,7 @@ func (a *DocumentAPIService) CreateDocumentExecute(r ApiCreateDocumentRequest) (
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DocumentAPIService.CreateDocument")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/documents"
@@ -265,7 +265,7 @@ func (a *DocumentAPIService) CreateDocumentLinkExecute(r ApiCreateDocumentLinkRe
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DocumentAPIService.CreateDocumentLink")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/documents/{documentId}/links"
@@ -422,7 +422,7 @@ func (a *DocumentAPIService) CreateDocumentsExecute(r ApiCreateDocumentsRequest)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DocumentAPIService.CreateDocuments")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/documents/batch"
@@ -582,7 +582,7 @@ func (a *DocumentAPIService) DeleteDocumentExecute(r ApiDeleteDocumentRequest) (
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DocumentAPIService.DeleteDocument")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/documents/{documentId}"
@@ -717,7 +717,7 @@ func (a *DocumentAPIService) GetDocumentExecute(r ApiGetDocumentRequest) (*os.Fi
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DocumentAPIService.GetDocument")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/documents/{documentId}"

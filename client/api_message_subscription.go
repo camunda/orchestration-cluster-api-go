@@ -64,7 +64,7 @@ func (a *MessageSubscriptionAPIService) SearchCorrelatedMessageSubscriptionsExec
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "MessageSubscriptionAPIService.SearchCorrelatedMessageSubscriptions")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/correlated-message-subscriptions/search"
@@ -230,7 +230,7 @@ func (a *MessageSubscriptionAPIService) SearchMessageSubscriptionsExecute(r ApiS
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "MessageSubscriptionAPIService.SearchMessageSubscriptions")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/message-subscriptions/search"

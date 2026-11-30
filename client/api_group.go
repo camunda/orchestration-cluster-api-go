@@ -63,7 +63,7 @@ func (a *GroupAPIService) AssignClientToGroupExecute(r ApiAssignClientToGroupReq
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GroupAPIService.AssignClientToGroup")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/groups/{groupId}/clients/{clientId}"
@@ -236,7 +236,7 @@ func (a *GroupAPIService) AssignMappingRuleToGroupExecute(r ApiAssignMappingRule
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GroupAPIService.AssignMappingRuleToGroup")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/groups/{groupId}/mapping-rules/{mappingRuleId}"
@@ -410,7 +410,7 @@ func (a *GroupAPIService) AssignUserToGroupExecute(r ApiAssignUserToGroupRequest
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GroupAPIService.AssignUserToGroup")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/groups/{groupId}/users/{username}"
@@ -601,7 +601,7 @@ func (a *GroupAPIService) CreateGroupExecute(r ApiCreateGroupRequest) (*GroupCre
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GroupAPIService.CreateGroup")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/groups"
@@ -768,7 +768,7 @@ func (a *GroupAPIService) DeleteGroupExecute(r ApiDeleteGroupRequest) (*http.Res
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GroupAPIService.DeleteGroup")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/groups/{groupId}"
@@ -912,7 +912,7 @@ func (a *GroupAPIService) GetGroupExecute(r ApiGetGroupRequest) (*GroupResult, *
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GroupAPIService.GetGroup")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/groups/{groupId}"
@@ -1071,7 +1071,7 @@ func (a *GroupAPIService) SearchClientsForGroupExecute(r ApiSearchClientsForGrou
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GroupAPIService.SearchClientsForGroup")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/groups/{groupId}/clients/search"
@@ -1240,7 +1240,7 @@ func (a *GroupAPIService) SearchGroupsExecute(r ApiSearchGroupsRequest) (*GroupS
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GroupAPIService.SearchGroups")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/groups/search"
@@ -1394,7 +1394,7 @@ func (a *GroupAPIService) SearchMappingRulesForGroupExecute(r ApiSearchMappingRu
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GroupAPIService.SearchMappingRulesForGroup")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/groups/{groupId}/mapping-rules/search"
@@ -1566,7 +1566,7 @@ func (a *GroupAPIService) SearchRolesForGroupExecute(r ApiSearchRolesForGroupReq
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GroupAPIService.SearchRolesForGroup")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/groups/{groupId}/roles/search"
@@ -1738,7 +1738,7 @@ func (a *GroupAPIService) SearchUsersForGroupExecute(r ApiSearchUsersForGroupReq
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GroupAPIService.SearchUsersForGroup")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/groups/{groupId}/users/search"
@@ -1905,7 +1905,7 @@ func (a *GroupAPIService) UnassignClientFromGroupExecute(r ApiUnassignClientFrom
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GroupAPIService.UnassignClientFromGroup")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/groups/{groupId}/clients/{clientId}"
@@ -2067,7 +2067,7 @@ func (a *GroupAPIService) UnassignMappingRuleFromGroupExecute(r ApiUnassignMappi
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GroupAPIService.UnassignMappingRuleFromGroup")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/groups/{groupId}/mapping-rules/{mappingRuleId}"
@@ -2230,7 +2230,7 @@ func (a *GroupAPIService) UnassignUserFromGroupExecute(r ApiUnassignUserFromGrou
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GroupAPIService.UnassignUserFromGroup")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/groups/{groupId}/users/{username}"
@@ -2398,7 +2398,7 @@ func (a *GroupAPIService) UpdateGroupExecute(r ApiUpdateGroupRequest) (*GroupUpd
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GroupAPIService.UpdateGroup")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/groups/{groupId}"

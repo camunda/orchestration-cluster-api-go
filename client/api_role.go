@@ -62,7 +62,7 @@ func (a *RoleAPIService) AssignRoleToClientExecute(r ApiAssignRoleToClientReques
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RoleAPIService.AssignRoleToClient")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/roles/{roleId}/clients/{clientId}"
@@ -235,7 +235,7 @@ func (a *RoleAPIService) AssignRoleToGroupExecute(r ApiAssignRoleToGroupRequest)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RoleAPIService.AssignRoleToGroup")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/roles/{roleId}/groups/{groupId}"
@@ -408,7 +408,7 @@ func (a *RoleAPIService) AssignRoleToMappingRuleExecute(r ApiAssignRoleToMapping
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RoleAPIService.AssignRoleToMappingRule")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/roles/{roleId}/mapping-rules/{mappingRuleId}"
@@ -581,7 +581,7 @@ func (a *RoleAPIService) AssignRoleToUserExecute(r ApiAssignRoleToUserRequest) (
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RoleAPIService.AssignRoleToUser")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/roles/{roleId}/users/{username}"
@@ -757,7 +757,7 @@ func (a *RoleAPIService) CreateRoleExecute(r ApiCreateRoleRequest) (*RoleCreateR
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RoleAPIService.CreateRole")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/roles"
@@ -924,7 +924,7 @@ func (a *RoleAPIService) DeleteRoleExecute(r ApiDeleteRoleRequest) (*http.Respon
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RoleAPIService.DeleteRole")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/roles/{roleId}"
@@ -1068,7 +1068,7 @@ func (a *RoleAPIService) GetRoleExecute(r ApiGetRoleRequest) (*RoleResult, *http
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RoleAPIService.GetRole")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/roles/{roleId}"
@@ -1227,7 +1227,7 @@ func (a *RoleAPIService) SearchClientsForRoleExecute(r ApiSearchClientsForRoleRe
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RoleAPIService.SearchClientsForRole")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/roles/{roleId}/clients/search"
@@ -1399,7 +1399,7 @@ func (a *RoleAPIService) SearchGroupsForRoleExecute(r ApiSearchGroupsForRoleRequ
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RoleAPIService.SearchGroupsForRole")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/roles/{roleId}/groups/search"
@@ -1571,7 +1571,7 @@ func (a *RoleAPIService) SearchMappingRulesForRoleExecute(r ApiSearchMappingRule
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RoleAPIService.SearchMappingRulesForRole")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/roles/{roleId}/mapping-rules/search"
@@ -1740,7 +1740,7 @@ func (a *RoleAPIService) SearchRolesExecute(r ApiSearchRolesRequest) (*RoleSearc
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RoleAPIService.SearchRoles")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/roles/search"
@@ -1894,7 +1894,7 @@ func (a *RoleAPIService) SearchUsersForRoleExecute(r ApiSearchUsersForRoleReques
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RoleAPIService.SearchUsersForRole")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/roles/{roleId}/users/search"
@@ -2060,7 +2060,7 @@ func (a *RoleAPIService) UnassignRoleFromClientExecute(r ApiUnassignRoleFromClie
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RoleAPIService.UnassignRoleFromClient")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/roles/{roleId}/clients/{clientId}"
@@ -2222,7 +2222,7 @@ func (a *RoleAPIService) UnassignRoleFromGroupExecute(r ApiUnassignRoleFromGroup
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RoleAPIService.UnassignRoleFromGroup")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/roles/{roleId}/groups/{groupId}"
@@ -2384,7 +2384,7 @@ func (a *RoleAPIService) UnassignRoleFromMappingRuleExecute(r ApiUnassignRoleFro
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RoleAPIService.UnassignRoleFromMappingRule")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/roles/{roleId}/mapping-rules/{mappingRuleId}"
@@ -2546,7 +2546,7 @@ func (a *RoleAPIService) UnassignRoleFromUserExecute(r ApiUnassignRoleFromUserRe
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RoleAPIService.UnassignRoleFromUser")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/roles/{roleId}/users/{username}"
@@ -2714,7 +2714,7 @@ func (a *RoleAPIService) UpdateRoleExecute(r ApiUpdateRoleRequest) (*RoleUpdateR
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RoleAPIService.UpdateRole")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/roles/{roleId}"

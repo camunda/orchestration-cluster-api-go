@@ -65,7 +65,7 @@ func (a *MappingRuleAPIService) CreateMappingRuleExecute(r ApiCreateMappingRuleR
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "MappingRuleAPIService.CreateMappingRule")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/mapping-rules"
@@ -221,7 +221,7 @@ func (a *MappingRuleAPIService) DeleteMappingRuleExecute(r ApiDeleteMappingRuleR
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "MappingRuleAPIService.DeleteMappingRule")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/mapping-rules/{mappingRuleId}"
@@ -365,7 +365,7 @@ func (a *MappingRuleAPIService) GetMappingRuleExecute(r ApiGetMappingRuleRequest
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "MappingRuleAPIService.GetMappingRule")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/mapping-rules/{mappingRuleId}"
@@ -510,7 +510,7 @@ func (a *MappingRuleAPIService) SearchMappingRuleExecute(r ApiSearchMappingRuleR
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "MappingRuleAPIService.SearchMappingRule")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/mapping-rules/search"
@@ -664,7 +664,7 @@ func (a *MappingRuleAPIService) UpdateMappingRuleExecute(r ApiUpdateMappingRuleR
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "MappingRuleAPIService.UpdateMappingRule")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/mapping-rules/{mappingRuleId}"

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
 	"github.com/camunda/orchestration-cluster-api-go/v11/pb"
 )
 
@@ -70,6 +71,10 @@ type Job struct {
 	clock              Clock
 	// result is the job result a CompletionHandler returned, sent on completion.
 	result *JobResult
+	// ledger is the per-activation command ledger the worker set for the
+	// running handler. The *ActivatedJob helpers record into it whatever
+	// context they are called with, so their commands are always traced.
+	ledger *retry.CommandTrace
 }
 
 // Key returns the job key.

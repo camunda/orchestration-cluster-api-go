@@ -62,7 +62,7 @@ func (a *BackupAPIService) DeleteHistoryBackupExecute(r ApiDeleteHistoryBackupRe
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.DeleteHistoryBackup")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/backups/history/{backupId}"
@@ -222,7 +222,7 @@ func (a *BackupAPIService) DeleteHistoryBackupAsClusterAdminExecute(r ApiDeleteH
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.DeleteHistoryBackupAsClusterAdmin")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/backups/history/{backupId}"
@@ -385,7 +385,7 @@ func (a *BackupAPIService) DeleteRuntimeBackupExecute(r ApiDeleteRuntimeBackupRe
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.DeleteRuntimeBackup")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/backups/runtime/{backupId}"
@@ -534,7 +534,7 @@ func (a *BackupAPIService) DeleteRuntimeBackupAsClusterAdminExecute(r ApiDeleteR
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.DeleteRuntimeBackupAsClusterAdmin")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/backups/runtime/{backupId}"
@@ -685,7 +685,7 @@ func (a *BackupAPIService) DeleteRuntimeBackupStateExecute(r ApiDeleteRuntimeBac
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.DeleteRuntimeBackupState")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/backups/runtime/state"
@@ -827,7 +827,7 @@ func (a *BackupAPIService) DeleteRuntimeBackupStateAsClusterAdminExecute(r ApiDe
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.DeleteRuntimeBackupStateAsClusterAdmin")
 	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/backups/runtime/state"
@@ -969,7 +969,7 @@ func (a *BackupAPIService) GetHistoryBackupExecute(r ApiGetHistoryBackupRequest)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.GetHistoryBackup")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/backups/history/{backupId}"
@@ -1141,7 +1141,7 @@ func (a *BackupAPIService) GetHistoryBackupAsClusterAdminExecute(r ApiGetHistory
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.GetHistoryBackupAsClusterAdmin")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/backups/history/{backupId}"
@@ -1316,7 +1316,7 @@ func (a *BackupAPIService) GetRuntimeBackupExecute(r ApiGetRuntimeBackupRequest)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.GetRuntimeBackup")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/backups/runtime/{backupId}"
@@ -1488,7 +1488,7 @@ func (a *BackupAPIService) GetRuntimeBackupAsClusterAdminExecute(r ApiGetRuntime
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.GetRuntimeBackupAsClusterAdmin")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/backups/runtime/{backupId}"
@@ -1652,7 +1652,7 @@ func (a *BackupAPIService) GetRuntimeBackupStateExecute(r ApiGetRuntimeBackupSta
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.GetRuntimeBackupState")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/backups/runtime/state"
@@ -1806,7 +1806,7 @@ func (a *BackupAPIService) GetRuntimeBackupStateAsClusterAdminExecute(r ApiGetRu
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.GetRuntimeBackupStateAsClusterAdmin")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/backups/runtime/state"
@@ -1969,7 +1969,7 @@ func (a *BackupAPIService) ListHistoryBackupsExecute(r ApiListHistoryBackupsRequ
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.ListHistoryBackups")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/backups/history"
@@ -2158,7 +2158,7 @@ func (a *BackupAPIService) ListHistoryBackupsAsClusterAdminExecute(r ApiListHist
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.ListHistoryBackupsAsClusterAdmin")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/backups/history"
@@ -2344,7 +2344,7 @@ func (a *BackupAPIService) ListRuntimeBackupsExecute(r ApiListRuntimeBackupsRequ
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.ListRuntimeBackups")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/backups/runtime"
@@ -2519,7 +2519,7 @@ func (a *BackupAPIService) ListRuntimeBackupsAsClusterAdminExecute(r ApiListRunt
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.ListRuntimeBackupsAsClusterAdmin")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/backups/runtime"
@@ -2681,7 +2681,7 @@ func (a *BackupAPIService) SyncRuntimeBackupStateExecute(r ApiSyncRuntimeBackupS
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.SyncRuntimeBackupState")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/backups/runtime/state/sync"
@@ -2846,7 +2846,7 @@ func (a *BackupAPIService) SyncRuntimeBackupStateAsClusterAdminExecute(r ApiSync
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.SyncRuntimeBackupStateAsClusterAdmin")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/backups/runtime/state/sync"
@@ -3015,7 +3015,7 @@ func (a *BackupAPIService) TakeHistoryBackupExecute(r ApiTakeHistoryBackupReques
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.TakeHistoryBackup")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/backups/history"
@@ -3202,7 +3202,7 @@ func (a *BackupAPIService) TakeHistoryBackupAsClusterAdminExecute(r ApiTakeHisto
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.TakeHistoryBackupAsClusterAdmin")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/backups/history"
@@ -3396,7 +3396,7 @@ func (a *BackupAPIService) TakeRuntimeBackupExecute(r ApiTakeRuntimeBackupReques
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.TakeRuntimeBackup")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/backups/runtime"
@@ -3593,7 +3593,7 @@ func (a *BackupAPIService) TakeRuntimeBackupAsClusterAdminExecute(r ApiTakeRunti
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.TakeRuntimeBackupAsClusterAdmin")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/backups/runtime"

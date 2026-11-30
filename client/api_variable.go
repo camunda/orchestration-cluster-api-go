@@ -66,7 +66,7 @@ func (a *VariableAPIService) GetVariableExecute(r ApiGetVariableRequest) (*Varia
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "VariableAPIService.GetVariable")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/variables/{variableKey}"
@@ -246,7 +246,7 @@ func (a *VariableAPIService) SearchVariableHistoryExecute(r ApiSearchVariableHis
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "VariableAPIService.SearchVariableHistory")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/variables/history/search"
@@ -419,7 +419,7 @@ func (a *VariableAPIService) SearchVariablesExecute(r ApiSearchVariablesRequest)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "VariableAPIService.SearchVariables")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
 	}
 
 	localVarPath := localBasePath + "/variables/search"
