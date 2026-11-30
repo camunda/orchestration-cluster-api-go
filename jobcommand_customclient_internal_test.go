@@ -145,3 +145,28 @@ func TestJobCommandBodyLimitWithHTTPClient(t *testing.T) {
 		t.Fatal("an oversized body must classify as unknown")
 	}
 }
+
+// A handler that swallows a generated command's unknown outcome and returns a
+// helper's own recognised error still gets the swallowed command reported.
+func TestUnknownCommandReportedWhenHandlerReturnsHelperError(t *testing.T) {
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if n.Add(1) == 1 {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	t.Cleanup(srv.Close)
+	c, buf := newAckClient(t, srv.URL)
+	job := &Job{key: "9", retries: 3}
+	vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+		_ = c.CompleteJob(ctx, JobKey(j.key), JobCompletionRequest{})
+		return nil, c.FailActivatedJob(ctx, j, errors.New("boom"))
+	}, job, nil)
+	c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+	out := buf.String()
+	if got := countLines(out, "completeJob outcome unknown"); got != 1 {
+		t.Fatalf("completeJob unknown warnings = %d, want 1; log = %q", got, out)
+	}
+}

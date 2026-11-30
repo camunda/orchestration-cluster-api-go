@@ -641,8 +641,11 @@ func TestJobCommandSettledBodyBounded(t *testing.T) {
 		})
 		ctx := WithJobCommandPolicy(context.Background(), JobCommandPolicy{Result: res})
 		resp, err := tr.RoundTrip(jobCmd(t, "completion", leased, ctx))
-		if !errors.Is(err, ErrResponseBodyTooLarge) || resp != nil {
-			t.Errorf("%d: got resp=%v err=%v, want size error", status, resp, err)
+		if err != nil || resp == nil || resp.StatusCode != status {
+			t.Fatalf("%d: got resp=%v err=%v, want the response with its status", status, resp, err)
+		}
+		if _, rerr := io.ReadAll(resp.Body); !errors.Is(rerr, ErrResponseBodyTooLarge) {
+			t.Errorf("%d: body read err = %v, want size error", status, rerr)
 		}
 		if !res.Unknown || res.Settled != 0 {
 			t.Errorf("%d: result = %+v", status, res)
@@ -661,5 +664,47 @@ func TestClaimUnloggedUnknownReportsAll(t *testing.T) {
 	}
 	if got := len(tr.ClaimUnloggedUnknown("1")); got != 0 {
 		t.Fatalf("reclaimed %d", got)
+	}
+}
+
+// A followed redirect is one logical command: the hop that redirected is
+// folded into the redirected hop's record, so only one record is reported.
+func TestRedirectHopsClaimedOnce(t *testing.T) {
+	tr := &CommandTrace{}
+	n := 0
+	tt := traceOnly(func(r *http.Request) (*http.Response, error) {
+		n++
+		if n == 1 {
+			h := http.Header{"Location": []string{"/v2/jobs/1/completion?hop=2"}}
+			return &http.Response{StatusCode: 307, Header: h, Body: io.NopCloser(errReader{io.ErrUnexpectedEOF}), Request: r}, nil
+		}
+		return &http.Response{StatusCode: 500, Body: http.NoBody, Request: r}, nil
+	})
+	cl := &http.Client{Transport: tt}
+	ctx := WithCommandTrace(context.Background(), tr)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://x/v2/jobs/1/completion", http.NoBody)
+	resp, err := cl.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if n != 2 {
+		t.Fatalf("hops = %d", n)
+	}
+	if got := len(tr.ClaimUnloggedUnknown("1")); got != 1 {
+		t.Fatalf("claimed %d records, want 1", got)
+	}
+}
+
+func TestClaimUnloggedUnknownExcept(t *testing.T) {
+	tr := &CommandTrace{}
+	a := tr.record(TracedCommand{JobKey: "1", Kind: "completion", Failed: true, Result: JobCommandResult{Unknown: true}})
+	tr.record(TracedCommand{JobKey: "1", Kind: "completion", Failed: true, Result: JobCommandResult{Unknown: true}})
+	got := tr.ClaimUnloggedUnknownExcept("1", a)
+	if len(got) != 1 || got[0].ID() == a {
+		t.Fatalf("claimed %+v", got)
+	}
+	if !tr.ClaimLoggedCommand(a) {
+		t.Fatal("excepted record was claimed")
 	}
 }

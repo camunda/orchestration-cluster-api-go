@@ -483,6 +483,13 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 	vars, err = h(retry.WithCommandTrace(ctx, trace), job)
 	if err = markTracedJobCommandErr(err, job, trace); err != nil {
 		if _, ok := ownJobCommandErr(err, job); ok {
+			// Report any other unknown-outcome command the handler discarded;
+			// the command behind err is logged by the ack path or its helper.
+			var except uint64
+			if tc, found := trace.FailedWith(job.key, err); found {
+				except = tc.ID()
+			}
+			c.logUnloggedUnknown(job, trace, except)
 			return vars, err
 		}
 	}
@@ -503,10 +510,7 @@ func (c *CamundaClient) checkHandlerLedger(job *Job, trace *retry.CommandTrace, 
 		// example the generated CompleteJob, whose error the handler swallowed)
 		// gets its aggregated warning here, once.
 		// Every such command is reported, not only the one selected above.
-		for _, u := range trace.ClaimUnloggedUnknown(job.key) {
-			c.logJobCommandFailure(jobCommandName(u.Kind), job.key, jobCommandUnknown, u.Result.Attempts,
-				errors.New("the handler discarded the command error"))
-		}
+		c.logUnloggedUnknown(job, trace, 0)
 		cause := err
 		if cause == nil {
 			cause = errHandlerAcknowledged
@@ -515,6 +519,15 @@ func (c *CamundaClient) checkHandlerLedger(job *Job, trace *retry.CommandTrace, 
 			attempts: tc.Result.Attempts, unknown: tc.Result.Unknown, logged: true, possiblyApplied: true}
 	}
 	return vars, err
+}
+
+// logUnloggedUnknown logs, once each, every unknown-outcome command for job
+// that no path has logged yet, except the record except.
+func (c *CamundaClient) logUnloggedUnknown(job *Job, trace *retry.CommandTrace, except uint64) {
+	for _, u := range trace.ClaimUnloggedUnknownExcept(job.key, except) {
+		c.logJobCommandFailure(jobCommandName(u.Kind), job.key, jobCommandUnknown, u.Result.Attempts,
+			errors.New("the handler discarded the command error"))
+	}
 }
 
 // errHandlerAcknowledged stands in for a nil handler error when the handler

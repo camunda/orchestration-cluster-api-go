@@ -234,8 +234,11 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 				rerr = ErrResponseBodyTooLarge
 			}
 			if rerr != nil {
+				// Keep the response so callers still see the HTTP status, with
+				// the read error replayed through its body.
 				result.Unknown = true
-				return nil, rerr
+				resp.Body = io.NopCloser(errReader{rerr})
+				return resp, nil
 			}
 			result.Settled = resp.StatusCode
 			if t.OnSettled != nil {
@@ -440,6 +443,12 @@ func (t *CommandTrace) ClaimLoggedCommand(id uint64) bool {
 // command for jobKey whose outcome is unknown (and not settled) and that no
 // caller has logged yet, returning them oldest first. Each is returned once.
 func (t *CommandTrace) ClaimUnloggedUnknown(jobKey string) []TracedCommand {
+	return t.ClaimUnloggedUnknownExcept(jobKey, 0)
+}
+
+// ClaimUnloggedUnknownExcept is ClaimUnloggedUnknown skipping record except
+// (whose failure another path logs).
+func (t *CommandTrace) ClaimUnloggedUnknownExcept(jobKey string, except uint64) []TracedCommand {
 	if t == nil {
 		return nil
 	}
@@ -448,7 +457,7 @@ func (t *CommandTrace) ClaimUnloggedUnknown(jobKey string) []TracedCommand {
 	var out []TracedCommand
 	for i := range t.commands {
 		c := &t.commands[i]
-		if c.JobKey == jobKey && c.Failed && c.Result.Unknown && c.Result.Settled == 0 && claim(c) {
+		if c.JobKey == jobKey && c.id != except && c.Failed && c.Result.Unknown && c.Result.Settled == 0 && claim(c) {
 			out = append(out, *c)
 		}
 	}
@@ -535,6 +544,20 @@ func AttachResponseReadError(resp *http.Response, err error) {
 	}
 }
 
+// mergeRedirectHop marks the record that ended in prev (a response the client
+// followed as a redirect) as logged, since its outcome is reported with the
+// redirected hop's record, and folds its unknown outcome into result.
+func (t *CommandTrace) mergeRedirectHop(prev *http.Response, result *JobCommandResult) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := range t.commands {
+		if c := &t.commands[i]; c.resp == prev {
+			c.Logged = true
+			result.Unknown = result.Unknown || c.Result.Unknown
+		}
+	}
+}
+
 func (t *CommandTrace) record(c TracedCommand) uint64 {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -563,6 +586,15 @@ func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Res
 	}
 	p := strings.TrimSuffix(req.URL.Path, "/")
 	inv, _ := req.Context().Value(invocationKey{}).(uint64)
+	// A redirect hop belongs to the same logical command as the hop that
+	// redirected it (http.Client sets req.Response to that hop's response):
+	// fold the earlier hop into this record, so one helper invocation yields
+	// one record to log and an earlier hop's unknown outcome stays sticky.
+	merged := *result
+	if req.Response != nil {
+		t.mergeRedirectHop(req.Response, &merged)
+	}
+	result = &merged
 	id := t.record(TracedCommand{
 		JobKey:     path.Base(path.Dir(p)),
 		Kind:       path.Base(p),
