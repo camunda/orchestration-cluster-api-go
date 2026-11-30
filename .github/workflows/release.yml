@@ -185,9 +185,34 @@ jobs:
           echo "::warning::Breaking API changes approved with the api-break-approved label on: ${approved}"
           exit 0
 
+  # Blocks the release while the branch being released has open code scanning,
+  # Dependabot or secret scanning alerts (camunda/sdk-infra#125). It has no `needs`, so
+  # its wait for CodeQL to analyse this commit overlaps the build/test gate. The ref and
+  # sha default to the pushed branch and commit, which is what the release tags.
+  security-gate:
+    name: Security gate
+    permissions:
+      contents: read
+      security-events: read
+      id-token: write # Vault login in the gate's read-only collect job
+    uses: camunda/sdk-infra/.github/workflows/sdk-security-gate.yml@v1
+    with:
+      # Report-only during rollout: findings and gate errors are warnings.
+      # Switch to enforce (remove this line) once existing alerts are triaged and the
+      # camunda-sdk-automation App has Dependabot/secret scanning read access.
+      mode: report
+      override-reason: ${{ vars.SECURITY_GATE_OVERRIDE_REASON }}
+      override-expires: ${{ vars.SECURITY_GATE_OVERRIDE_EXPIRES }}
+    secrets:
+      VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
+      VAULT_JWT_PATH: ${{ secrets.VAULT_JWT_PATH }}
+      VAULT_JWT_ROLE: ${{ secrets.VAULT_JWT_ROLE }}
+      VAULT_JWT_AUDIENCE: ${{ secrets.VAULT_JWT_AUDIENCE }}
+
   release:
     name: Version & release (${{ github.ref_name }})
-    needs: [gate, api-compat]
+    # semantic-release pushes the vX.Y.Z tag, which is the publish for a Go module.
+    needs: [gate, api-compat, security-gate]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
