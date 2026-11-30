@@ -605,3 +605,61 @@ func TestClaimLoggedKeyedOnCommand(t *testing.T) {
 		t.Fatal("an error no command produced must still be loggable")
 	}
 }
+
+// A redirect re-enters the trace layer with the result already populated by
+// the first hop; the 500 on the redirected hop must still be classified unknown.
+func TestTraceTransportClassifiesRedirectedAttempt(t *testing.T) {
+	res := &JobCommandResult{}
+	tr := &CommandTrace{}
+	ctx := WithCommandTrace(WithJobCommandPolicy(context.Background(), JobCommandPolicy{Result: res}), tr)
+	tt := traceOnly(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 500, Body: http.NoBody, Request: r}, nil
+	})
+	res.Attempts = 1 // left by the 307 hop
+	_, _ = tt.RoundTrip(jobReq(t, ctx, "1"))
+	if !res.Unknown {
+		t.Fatalf("redirected 500 not classified unknown")
+	}
+	if _, ok := tr.PossiblyApplied("1"); !ok {
+		t.Fatalf("redirected 500 not possibly applied")
+	}
+}
+
+// An oversized or unreadable settlement body is an unknown outcome, not success.
+func TestJobCommandSettledBodyBounded(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusConflict} {
+		n := 0
+		res := &JobCommandResult{}
+		tr := strictTransport(nil)
+		tr.Base = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			n++
+			if n == 1 {
+				return &http.Response{StatusCode: 504, Body: http.NoBody, Request: r}, nil
+			}
+			big := bytes.Repeat([]byte("x"), MaxJobCommandBody+10)
+			return &http.Response{StatusCode: status, Body: io.NopCloser(bytes.NewReader(big)), Request: r}, nil
+		})
+		ctx := WithJobCommandPolicy(context.Background(), JobCommandPolicy{Result: res})
+		resp, err := tr.RoundTrip(jobCmd(t, "completion", leased, ctx))
+		if !errors.Is(err, ErrResponseBodyTooLarge) || resp != nil {
+			t.Errorf("%d: got resp=%v err=%v, want size error", status, resp, err)
+		}
+		if !res.Unknown || res.Settled != 0 {
+			t.Errorf("%d: result = %+v", status, res)
+		}
+	}
+}
+
+func TestClaimUnloggedUnknownReportsAll(t *testing.T) {
+	tr := &CommandTrace{}
+	for i := 0; i < 2; i++ {
+		tr.record(TracedCommand{JobKey: "1", Kind: "completion", Failed: true, Result: JobCommandResult{Unknown: true}})
+	}
+	tr.record(TracedCommand{JobKey: "1", Kind: "failure", Failed: true, Result: JobCommandResult{Unknown: true}, Logged: true})
+	if got := len(tr.ClaimUnloggedUnknown("1")); got != 2 {
+		t.Fatalf("claimed %d, want 2", got)
+	}
+	if got := len(tr.ClaimUnloggedUnknown("1")); got != 0 {
+		t.Fatalf("reclaimed %d", got)
+	}
+}

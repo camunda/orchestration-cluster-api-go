@@ -502,8 +502,9 @@ func (c *CamundaClient) checkHandlerLedger(job *Job, trace *retry.CommandTrace, 
 		// A failed command with an unknown outcome that no helper logged (for
 		// example the generated CompleteJob, whose error the handler swallowed)
 		// gets its aggregated warning here, once.
-		if tc.Failed && tc.Result.Unknown && tc.Result.Settled == 0 && trace.ClaimLoggedCommand(tc.ID()) {
-			c.logJobCommandFailure(jobCommandName(tc.Kind), job.key, jobCommandUnknown, tc.Result.Attempts,
+		// Every such command is reported, not only the one selected above.
+		for _, u := range trace.ClaimUnloggedUnknown(job.key) {
+			c.logJobCommandFailure(jobCommandName(u.Kind), job.key, jobCommandUnknown, u.Result.Attempts,
 				errors.New("the handler discarded the command error"))
 		}
 		cause := err

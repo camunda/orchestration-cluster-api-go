@@ -226,8 +226,17 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		}
 
 		if attempt > 0 && (resp.StatusCode == http.StatusNotFound || (fenced && resp.StatusCode == http.StatusConflict)) {
-			_, _ = io.Copy(io.Discard, resp.Body)
+			// Bound the settlement read: an oversized or unreadable body leaves
+			// the outcome unknown rather than reporting success.
+			n, rerr := io.Copy(io.Discard, io.LimitReader(resp.Body, MaxJobCommandBody+1))
 			_ = resp.Body.Close()
+			if rerr == nil && n > MaxJobCommandBody {
+				rerr = ErrResponseBodyTooLarge
+			}
+			if rerr != nil {
+				result.Unknown = true
+				return nil, rerr
+			}
 			result.Settled = resp.StatusCode
 			if t.OnSettled != nil {
 				t.OnSettled(req, resp.StatusCode, attempt+1)
@@ -427,6 +436,25 @@ func (t *CommandTrace) ClaimLoggedCommand(id uint64) bool {
 	return true
 }
 
+// ClaimUnloggedUnknown atomically claims the failure log of every failed
+// command for jobKey whose outcome is unknown (and not settled) and that no
+// caller has logged yet, returning them oldest first. Each is returned once.
+func (t *CommandTrace) ClaimUnloggedUnknown(jobKey string) []TracedCommand {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var out []TracedCommand
+	for i := range t.commands {
+		c := &t.commands[i]
+		if c.JobKey == jobKey && c.Failed && c.Result.Unknown && c.Result.Settled == 0 && claim(c) {
+			out = append(out, *c)
+		}
+	}
+	return out
+}
+
 func claim(c *TracedCommand) bool {
 	if c.Logged {
 		return false
@@ -584,6 +612,13 @@ func (t *TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		inv = invocations.Add(1)
 		req = req.WithContext(context.WithValue(req.Context(), invocationKey{}, inv))
 	}
+	// Detect retry-layer participation per invocation: a redirect (or any
+	// earlier send) re-enters this layer with the result already populated, so
+	// reset the attempt count and see whether an inner retry layer sets it.
+	// Unknown stays sticky across invocations.
+	if policy.Result != nil {
+		policy.Result.Attempts = 0
+	}
 	resp, err := base.RoundTrip(req)
 	// No inner retry layer handled it when the policy result has no attempts
 	// (a client built with WithHTTPClient): classify the single attempt the
@@ -593,6 +628,7 @@ func (t *TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if result == nil || result.Attempts == 0 {
 		single := classifySingleAttempt(resp, err)
 		if result != nil {
+			single.Unknown = single.Unknown || result.Unknown
 			*result = single
 		}
 		result = &single
