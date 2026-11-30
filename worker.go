@@ -487,13 +487,7 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 			// unknown command on this activation that nobody logged still
 			// gets its warning here, or when it becomes unknown later.
 			c.warnLateUnknown(job, trace, jce.recordID)
-			for _, tc := range trace.ClaimUnloggedUnknown(job.key, job.leaseToken) {
-				if jce.recordID != 0 && tc.ID() == jce.recordID {
-					continue
-				}
-				c.logJobCommandFailure(jobCommandName(tc.Kind), job.key, jobCommandUnknown, tc.Result.Attempts,
-					errors.New("the handler discarded the command error"))
-			}
+			c.warnDiscardedUnknown(job, trace, jce.recordID)
 			return vars, err
 		}
 	}
@@ -514,10 +508,7 @@ func (c *CamundaClient) checkHandlerLedger(job *Job, trace *retry.CommandTrace, 
 	// swallowed) gets its aggregated warning here, exactly once; one that
 	// becomes unknown after this point gets it when it does.
 	c.warnLateUnknown(job, trace, 0)
-	for _, tc := range trace.ClaimUnloggedUnknown(job.key, job.leaseToken) {
-		c.logJobCommandFailure(jobCommandName(tc.Kind), job.key, jobCommandUnknown, tc.Result.Attempts,
-			errors.New("the handler discarded the command error"))
-	}
+	c.warnDiscardedUnknown(job, trace, 0)
 	tc, ok, inFlight := trace.AckBlocker(job.key, job.leaseToken)
 	if ok {
 		cause := err
@@ -564,6 +555,25 @@ func (c *CamundaClient) warnLateUnknown(job *Job, trace *retry.CommandTrace, ski
 		c.logJobCommandFailure(jobCommandName(tc.Kind), jobKey, jobCommandUnknown, tc.Result.Attempts,
 			errors.New("the command's outcome became unknown after the handler returned"))
 	})
+}
+
+// warnDiscardedUnknown claims every unknown-outcome command in trace that
+// nobody logged (on any job: a handler may send commands for other jobs) and
+// warns about each under the job it targeted, except the one with skipID,
+// which the ack path logs. Acknowledgement suppression stays scoped to job's
+// own activation (see AckBlocker).
+func (c *CamundaClient) warnDiscardedUnknown(job *Job, trace *retry.CommandTrace, skipID uint64) {
+	for _, tc := range trace.ClaimAllUnloggedUnknown() {
+		if skipID != 0 && tc.ID() == skipID {
+			continue
+		}
+		jobKey := tc.JobKey
+		if jobKey == "" {
+			jobKey = job.key
+		}
+		c.logJobCommandFailure(jobCommandName(tc.Kind), jobKey, jobCommandUnknown, tc.Result.Attempts,
+			errors.New("the handler discarded the command error"))
+	}
 }
 
 // errHandlerAcknowledged stands in for a nil handler error when the handler

@@ -274,3 +274,37 @@ func TestLateUnknownForOtherJobIsWarned(t *testing.T) {
 		t.Fatalf("late unknown warnings for job 8 = %d, want 1\n%s", got, out)
 	}
 }
+
+// A command for another job that finished UNKNOWN before the handler returned,
+// and whose error the handler discarded, is warned about under its own job
+// key, exactly once, on both the plain return path and the path where the
+// handler returns its own job command's error.
+func TestDiscardedUnknownForOtherJobIsWarned(t *testing.T) {
+	for _, ownErr := range []bool{false, true} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			if strings.Contains(r.URL.Path, "/8/") {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusBadRequest)
+		}))
+		c, buf := newAckClient(t, srv.URL)
+		jc := c.resolveJobCommandRetry(nil)
+		job := &Job{key: "7", retries: 3}
+		h := func(ctx context.Context, _ *Job) (map[string]any, error) {
+			_ = c.CompleteJob(ctx, JobKey("8"), JobCompletionRequest{})
+			if ownErr {
+				return nil, c.FailJob(ctx, JobKey("7"), JobFailRequest{})
+			}
+			return nil, nil
+		}
+		vars, herr := c.invokeHandler(context.Background(), h, job, &jc)
+		c.restAck(context.Background(), job, vars, herr, jc)
+		srv.Close()
+		out := buf.String()
+		if got := countLines(out, "job 8: completeJob outcome unknown"); got != 1 {
+			t.Fatalf("ownErr=%v: warnings for job 8 = %d, want 1\n%s", ownErr, got, out)
+		}
+	}
+}

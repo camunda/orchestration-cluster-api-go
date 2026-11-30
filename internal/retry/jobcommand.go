@@ -589,6 +589,27 @@ func (t *CommandTrace) ClaimUnloggedUnknown(jobKey, token string) []TracedComman
 	return out
 }
 
+// ClaimAllUnloggedUnknown is ClaimUnloggedUnknown for every job and
+// activation in the trace: a handler may send commands for other jobs (which
+// have no ledger of their own), and their discarded unknown outcomes must be
+// warned about too, each exactly once.
+func (t *CommandTrace) ClaimAllUnloggedUnknown() []TracedCommand {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var out []TracedCommand
+	for i := range t.commands {
+		c := &t.commands[i]
+		if c.Failed && c.Result.Unknown && c.Result.Settled == 0 && !c.Logged {
+			c.Logged = true
+			out = append(out, *c)
+		}
+	}
+	return out
+}
+
 // MarkLoggedID records that the command with id (see WithRecordProbe) had its
 // outcome logged by the caller. It reports whether the caller is the first to
 // claim it; only the first may log it.
