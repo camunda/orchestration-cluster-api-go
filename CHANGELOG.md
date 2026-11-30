@@ -1,3 +1,10 @@
+# [11.0.0-alpha.29](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.28...v11.0.0-alpha.29) (2026-11-30)
+
+
+### Bug Fixes
+
+* omit request and response bodies from debug dumps ([#264](https://github.com/camunda/orchestration-cluster-api-go/issues/264)) ([2ae11f4](https://github.com/camunda/orchestration-cluster-api-go/commit/2ae11f495ad72173addf5ff9728f09e80c413a73)), closes [#251](https://github.com/camunda/orchestration-cluster-api-go/issues/251) [#1](https://github.com/camunda/orchestration-cluster-api-go/issues/1)
+
 # [11.0.0-alpha.28](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.27...v11.0.0-alpha.28) (2026-11-29)
 
 
