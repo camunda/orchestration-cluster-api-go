@@ -682,9 +682,11 @@ func (b *tracedBody) Read(p []byte) (int, error) {
 }
 
 // observe counts a command on jobKey, sent while handlers for more than one
-// activation of the job were running, as in flight in t. Unlike begin it never
-// refuses: the command belongs to one of those activations, not necessarily
-// to t's, but until it ends t's worker must not send its own terminal command.
+// activation of the job were running, as in flight in t, and reports true. The
+// command belongs to one of those activations, not necessarily to t's, but
+// until it ends t's worker must not send its own terminal command. It reports
+// false, counting nothing, when t's trace for jobKey is already sealed; the
+// caller then refuses the command.
 func (t *CommandTrace) observe(jobKey string) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
