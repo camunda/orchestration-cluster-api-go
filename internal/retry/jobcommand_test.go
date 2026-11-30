@@ -411,7 +411,7 @@ func TestJobCommandRetrySettlementBodyMustReadInFull(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			if resp.StatusCode == http.StatusNoContent || settled || res.Settled != 0 {
 				t.Fatalf("settled on an incomplete body: status %d, settled %v/%d", resp.StatusCode, settled, res.Settled)
 			}

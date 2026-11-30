@@ -628,13 +628,21 @@ func TestWithinLeaseRetriesStopAtDeadline(t *testing.T) {
 			var mu sync.Mutex
 			var sent []time.Time
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				mu.Lock()
-				sent = append(sent, time.Now())
-				mu.Unlock()
 				w.WriteHeader(st)
 			}))
 			t.Cleanup(srv.Close)
+			// Record when the client sends each attempt, not when the server
+			// receives it: the cutoff bounds the send, and network latency
+			// could otherwise push a timely send past it.
+			base := http.DefaultTransport.(*http.Transport).Clone()
+			t.Cleanup(base.CloseIdleConnections)
 			c, _ := newAckClient(t, srv.URL,
+				WithTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					mu.Lock()
+					sent = append(sent, time.Now())
+					mu.Unlock()
+					return base.RoundTrip(r)
+				})),
 				WithRetry(RetryConfig{MaxAttempts: 50, BaseDelay: 10 * time.Millisecond, MaxDelay: 10 * time.Millisecond}),
 				WithJobCommandRetry(JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryWithinLease, LeaseMargin: 20 * time.Millisecond}))
 			deadline := time.Now().Add(80 * time.Millisecond)
