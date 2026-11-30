@@ -10,6 +10,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -421,11 +422,24 @@ func (t *CommandTrace) record(c TracedCommand) {
 	t.commands = append(t.commands, c)
 }
 
+type recordProbeKey struct{}
+
+// WithRecordProbe returns a context whose job command, when the transport
+// chain traces it, sets the returned flag. It tells one helper invocation
+// whether its own command was recorded, independently of concurrent ones.
+func WithRecordProbe(ctx context.Context) (context.Context, *atomic.Bool) {
+	f := new(atomic.Bool)
+	return context.WithValue(ctx, recordProbeKey{}, f), f
+}
+
 // traceJobCommand records the command sent with req in the context's trace.
 func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Response, err error) {
 	t, _ := req.Context().Value(traceKey{}).(*CommandTrace)
 	if t == nil {
 		return
+	}
+	if f, _ := req.Context().Value(recordProbeKey{}).(*atomic.Bool); f != nil {
+		f.Store(true)
 	}
 	p := strings.TrimSuffix(req.URL.Path, "/")
 	t.record(TracedCommand{
