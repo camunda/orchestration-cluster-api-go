@@ -703,11 +703,17 @@ returns: no automatic complete when it returns normally, and no automatic
 the per-activation command ledger before every automatic command and logs the
 skip at debug level.
 
-The ledger only sees commands sent with the handler's context (or one derived
-from it) through the SDK's transport chain. A command sent with a fresh context
-(`context.Background()`), or through a client built with `WithHTTPClient`, is not
-recorded, so a later error or panic still triggers the automatic `failJob`. To
-customise HTTP, use `WithTransport`, which keeps the SDK chain.
+The `*ActivatedJob` helpers (`CompleteActivatedJob`, `FailActivatedJob`,
+`ThrowActivatedJobError`) always record their command in the job's ledger,
+whatever context they are called with (`context.Background()` included) and
+whatever HTTP client the SDK uses. Only a recorded terminal command suppresses
+the automatic one: an unrelated handler error (or panic) with no recorded
+command that may have been applied still triggers the automatic `failJob`. The
+generated `CompleteJob` / `FailJob` / `ThrowJobError` are recorded only when sent
+with the handler's context (or one derived from it) through the SDK's transport
+chain; a fresh context or a client built with `WithHTTPClient` bypasses the
+ledger, so prefer the helpers. To customise HTTP, use `WithTransport`, which
+keeps the SDK chain.
 
 > **Behaviour change (11.0.0-alpha):** earlier versions sent the automatic
 > `failJob` when a handler panicked after sending its own terminal command. The

@@ -452,6 +452,7 @@ func (w *JobWorker) activate(ctx context.Context, maxJobs int) ([]camundaapi.Act
 func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Job,
 	jc *JobCommandRetryConfig) (vars map[string]any, err error) {
 	trace := &retry.CommandTrace{}
+	job.ledger = trace
 	defer func() {
 		r := recover()
 		if r == nil {
@@ -625,15 +626,45 @@ func (c *CamundaClient) runActivatedJobCommand(ctx context.Context, command stri
 	// A handler's helper commands follow its worker's override, if any.
 	override, _ := ctx.Value(workerJobCommandRetryKey{}).(*JobCommandRetryConfig)
 	policy := c.jobCommandPolicy(job, c.resolveJobCommandRetry(override))
+	// Record the command in the job's own ledger whatever context the handler
+	// passed (context.Background() included), so the worker can tell this
+	// helper's attempt from an unrelated handler error.
+	ledger := job.ledger
+	if ledger != nil && retry.FromContext(ctx) != ledger {
+		ctx = retry.WithCommandTrace(ctx, ledger)
+	}
+	before := ledger.Len()
 	err := send(retry.WithJobCommandPolicy(ctx, policy))
+	outcome := jobCommandFailed
+	if err != nil {
+		outcome = aggregateOutcome(classifyRESTJobCommandErr(err), policy.Result.Unknown)
+	}
+	if ledger.Len() == before {
+		// The transport chain did not record it (a client built with
+		// WithHTTPClient bypasses the SDK chain): record the attempt here.
+		ledger.RecordHelper(job.key, jobCommandSegment(command), *policy.Result,
+			err != nil && outcome == jobCommandUnknown, err)
+	}
 	if err == nil {
 		return nil
 	}
-	c.logJobCommandFailure(command, job.key,
-		aggregateOutcome(classifyRESTJobCommandErr(err), policy.Result.Unknown), policy.Result.Attempts, err)
+	c.logJobCommandFailure(command, job.key, outcome, policy.Result.Attempts, err)
 	retry.MarkLogged(ctx, job.key)
 	return &jobCommandError{command: command, jobKey: job.key, err: err,
 		attempts: policy.Result.Attempts, unknown: policy.Result.Unknown, logged: true}
+}
+
+// jobCommandSegment is the inverse of jobCommandName.
+func jobCommandSegment(command string) string {
+	switch command {
+	case "completeJob":
+		return "completion"
+	case "failJob":
+		return "failure"
+	case "throwError":
+		return "error"
+	}
+	return command
 }
 
 // markTracedJobCommandErr marks a handler error as the handler's own command

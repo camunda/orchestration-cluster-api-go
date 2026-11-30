@@ -386,6 +386,35 @@ func AttachResponseError(resp *http.Response, mapped error) {
 	}
 }
 
+// FromContext returns the CommandTrace attached to ctx, or nil.
+func FromContext(ctx context.Context) *CommandTrace {
+	t, _ := ctx.Value(traceKey{}).(*CommandTrace)
+	return t
+}
+
+// Len returns the number of commands recorded so far.
+func (t *CommandTrace) Len() int {
+	if t == nil {
+		return 0
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.commands)
+}
+
+// RecordHelper records a job command sent by an activated-job helper that the
+// transport chain did not record (for example a client built with a custom
+// HTTP client), so the helper's attempt is still in the ledger. err is the
+// error the helper returned (nil on success); unknown marks an outcome that
+// may have been applied.
+func (t *CommandTrace) RecordHelper(jobKey, kind string, result JobCommandResult, unknown bool, err error) {
+	if t == nil {
+		return
+	}
+	result.Unknown = result.Unknown || unknown
+	t.record(TracedCommand{JobKey: jobKey, Kind: kind, Result: result, Failed: err != nil, Logged: err != nil, err: err})
+}
+
 func (t *CommandTrace) record(c TracedCommand) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
