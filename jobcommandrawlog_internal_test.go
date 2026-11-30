@@ -2,7 +2,9 @@ package camunda
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 )
 
@@ -86,6 +88,40 @@ func TestRawCompleteJobRejectedIsNotUnknownOutcome(t *testing.T) {
 			c.restAck(context.Background(), job, vars, err, jc)
 			if n := countLines(buf.String(), "outcome unknown"); n != 0 {
 				t.Fatalf("unknown-outcome warnings = %d, want 0; log:\n%s", n, buf.String())
+			}
+		})
+	}
+}
+
+// A raw generated CompleteJob whose rejected response body is cut off was
+// never read in full: what the server answered is unknown, whatever the
+// status line said.
+func TestRawCompleteJobTruncatedRejectionIsUnknownOutcome(t *testing.T) {
+	for _, status := range []int{400, 404} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				hj, ok := w.(http.Hijacker)
+				if !ok {
+					t.Error("server does not support hijacking")
+					return
+				}
+				conn, rw, err := hj.Hijack()
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer conn.Close()
+				fmt.Fprintf(rw, "HTTP/1.1 %d %s\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"tit", status, http.StatusText(status))
+				_ = rw.Flush()
+			}))
+			t.Cleanup(srv.Close)
+			c, _ := newAckClient(t, srv.URL)
+			_, err := c.Raw().JobAPI.CompleteJob(context.Background(), JobKey("9")).JobCompletionRequest(JobCompletionRequest{}).Execute()
+			if err == nil {
+				t.Fatal("CompleteJob returned nil, want the body read error")
+			}
+			if got := classifyRESTJobCommandErr(err); got != jobCommandUnknown {
+				t.Fatalf("classified truncated %d response as %v, want unknown outcome (err: %v)", status, got, err)
 			}
 		})
 	}

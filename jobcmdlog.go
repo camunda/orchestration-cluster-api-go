@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/diag"
 
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
@@ -48,12 +49,18 @@ func classifyRESTJobCommandErr(err error) jobCommandOutcome {
 	}
 	// A raw generated-client error (for example a handler returning
 	// CompleteJob(...).Execute()'s error) carries no *APIError, but the
-	// generated client attributes it to the response status it got. The body
-	// of that response was read in full (an unreadable one is a
-	// *ResponseBodyError, handled above), so the status is what the server
-	// answered.
+	// generated client attributes it to the response status it got. That
+	// status is what the server answered only when the body was read in full,
+	// which the generated client signals with a *GenericOpenAPIError. A raw
+	// body-read failure (truncated or reset body) is returned bare, not as a
+	// *ResponseBodyError, so a status without a *GenericOpenAPIError is an
+	// unknown outcome.
 	var st interface{ SDKResponseStatus() int }
 	if errors.As(err, &st) && st.SDKResponseStatus() >= 400 {
+		var genErr *camundaapi.GenericOpenAPIError
+		if !errors.As(err, &genErr) {
+			return jobCommandUnknown
+		}
 		return classifyRESTJobCommandStatus(st.SDKResponseStatus())
 	}
 	// A request body that could not be serialized was never sent.
