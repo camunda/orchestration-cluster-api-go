@@ -241,26 +241,40 @@ func TestUntracedOwnJobCommandErrorNeverLeadsToFailJob(t *testing.T) {
 		wantWarn        bool
 		wantFail        bool
 		method          string // request method; empty means POST
+		base            string // request base URL; empty means the cluster's
 	}{
-		{"complete timeout", "completion", "9", context.DeadlineExceeded, 0, true, false, ""},
-		{"fail reset", "failure", "9", errors.New("connection reset by peer"), 0, true, false, ""},
-		{"throw timeout", "error", "9", context.DeadlineExceeded, 0, true, false, ""},
-		{"other job's command", "completion", "10", context.DeadlineExceeded, 0, false, true, ""},
-		{"not a job command", "variables", "9", context.DeadlineExceeded, 0, false, true, ""},
-		{"complete 500", "completion", "9", nil, 500, true, false, ""},
-		{"fail 502", "failure", "9", nil, 502, true, false, ""},
-		{"throw 500", "error", "9", nil, 500, true, false, ""},
-		{"complete 400", "completion", "9", nil, 400, false, false, ""},
-		{"other job's complete 500", "completion", "10", nil, 500, false, true, ""},
-		{"GET complete timeout", "completion", "9", context.DeadlineExceeded, 0, false, true, http.MethodGet},
-		{"GET complete 500", "completion", "9", nil, 500, false, true, http.MethodGet},
-		{"PUT fail reset", "failure", "9", errors.New("reset"), 0, false, true, http.MethodPut},
+		{"complete timeout", "completion", "9", context.DeadlineExceeded, 0, true, false, "", ""},
+		{"fail reset", "failure", "9", errors.New("connection reset by peer"), 0, true, false, "", ""},
+		{"throw timeout", "error", "9", context.DeadlineExceeded, 0, true, false, "", ""},
+		{"other job's command", "completion", "10", context.DeadlineExceeded, 0, false, true, "", ""},
+		{"not a job command", "variables", "9", context.DeadlineExceeded, 0, false, true, "", ""},
+		{"complete 500", "completion", "9", nil, 500, true, false, "", ""},
+		{"fail 502", "failure", "9", nil, 502, true, false, "", ""},
+		{"throw 500", "error", "9", nil, 500, true, false, "", ""},
+		{"complete 400", "completion", "9", nil, 400, false, false, "", ""},
+		{"other job's complete 500", "completion", "10", nil, 500, false, true, "", ""},
+		{"GET complete timeout", "completion", "9", context.DeadlineExceeded, 0, false, true, http.MethodGet, ""},
+		{"GET complete 500", "completion", "9", nil, 500, false, true, http.MethodGet, ""},
+		{"PUT fail reset", "failure", "9", errors.New("reset"), 0, false, true, http.MethodPut, ""},
+		{"other host complete timeout", "completion", "9", context.DeadlineExceeded, 0, false, true, "", "http://other.example:8080/v2"},
+		{"other host complete 500", "completion", "9", nil, 500, false, true, "", "http://other.example:8080/v2"},
+		{"other base path complete 500", "completion", "9", nil, 500, false, true, "", "/proxy/v2"},
+		{"other scheme complete 500", "completion", "9", nil, 500, false, true, "", "https://"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newAckServer(t, http.StatusNoContent)
 			c, buf := newAckClient(t, srv.URL)
 			job := &Job{key: "9", retries: 3}
-			reqURL := srv.URL + "/v2/jobs/" + tc.key + "/" + tc.kind
+			base := srv.URL + "/v2"
+			switch {
+			case strings.HasPrefix(tc.base, "http://"):
+				base = tc.base
+			case tc.base == "https://":
+				base = "https://" + strings.TrimPrefix(srv.URL, "http://") + "/v2"
+			case tc.base != "":
+				base = srv.URL + tc.base
+			}
+			reqURL := base + "/jobs/" + tc.key + "/" + tc.kind
 			method := tc.method
 			if method == "" {
 				method = http.MethodPost
@@ -293,5 +307,30 @@ func TestWrapErrorRecordsRequestURL(t *testing.T) {
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.requestURL != "http://h/v2/jobs/9/completion" || apiErr.requestMethod != http.MethodPost {
 		t.Fatalf("got %#v", err)
+	}
+}
+
+// A handler's HTTP call to another service that serves a job-command-like path
+// and fails is an ordinary handler failure: the worker fails the job.
+func TestOtherServiceJobCommandPathFailureFailsJob(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(other.Close)
+	srv := newAckServer(t, http.StatusNoContent)
+	c, _ := newAckClient(t, srv.URL)
+	job := &Job{key: "9", retries: 3}
+	vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, _ *Job) (map[string]any, error) {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, other.URL+"/v2/jobs/9/completion", nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		_ = resp.Body.Close()
+		return nil, &APIError{Status: resp.StatusCode, requestURL: req.URL.String(), requestMethod: req.Method}
+	}, job, c.resolveJobCommandRetry(nil))
+	c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+	if srv.failures.Load() != 1 {
+		t.Fatalf("failJob sent %d times, want 1", srv.failures.Load())
 	}
 }

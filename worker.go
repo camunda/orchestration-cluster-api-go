@@ -6,9 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
-	"path"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -470,7 +470,7 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 	// it left running) is refused from here on, and one already in flight
 	// means the worker must not send its own.
 	ackAllowed := trace.Seal(job.key)
-	if err = markTracedJobCommandErr(err, job, trace); err != nil {
+	if err = c.markTracedJobCommandErr(err, job, trace); err != nil {
 		if _, ok := ownJobCommandErr(err, job); ok {
 			// The returned command error may not be the one with an unknown
 			// outcome (a refusal, or a helper's earlier 400 returned while a
@@ -675,7 +675,7 @@ func (c *CamundaClient) runActivatedJobCommand(ctx context.Context, command stri
 // for job, even through a call that does not mark its errors (the generated
 // CompleteJob, FailJob, …). An unrelated error is left as is, so the worker
 // still fails the job.
-func markTracedJobCommandErr(err error, job *Job, trace *retry.CommandTrace) error {
+func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retry.CommandTrace) error {
 	if err == nil {
 		return nil
 	}
@@ -684,7 +684,7 @@ func markTracedJobCommandErr(err error, job *Job, trace *retry.CommandTrace) err
 	}
 	tc, ok := trace.FailedWith(job.key, err)
 	if !ok {
-		return markUntracedJobCommandErr(err, job)
+		return c.markUntracedJobCommandErr(err, job)
 	}
 	// The worker logs this error itself (logOwnJobCommandErr); claim it so no
 	// other path logs the same command's outcome again.
@@ -701,7 +701,7 @@ func markTracedJobCommandErr(err error, job *Job, trace *retry.CommandTrace) err
 // command may have been applied, so the worker must not send failJob after it.
 // It is marked as an own job-command error (logged once, with a warning for an
 // unknown outcome) and the worker sends nothing.
-func markUntracedJobCommandErr(err error, job *Job) error {
+func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 	// Only a POST can be a terminal job command; a failed GET (or other
 	// method) to a matching URL is an ordinary handler failure.
 	var rawURL, method string
@@ -722,10 +722,11 @@ func markUntracedJobCommandErr(err error, job *Job) error {
 	if perr != nil {
 		return err
 	}
-	p := strings.TrimSuffix(u.Path, "/")
-	kind := path.Base(p)
-	dir := path.Dir(p)
-	if path.Base(dir) != job.key || path.Base(path.Dir(dir)) != "jobs" {
+	// A matching path is not enough: only a request to this client's own
+	// cluster REST API is the handler's job command. A call to any other
+	// service with a similar path is an ordinary handler failure.
+	kind, ok := c.clusterJobCommandKind(u, job.key)
+	if !ok {
 		return err
 	}
 	switch kind {
@@ -741,6 +742,41 @@ func markUntracedJobCommandErr(err error, job *Job) error {
 	}
 	return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, err: err,
 		attempts: 1, unknown: classifyRESTJobCommandErr(err) == jobCommandUnknown}
+}
+
+// clusterJobCommandKind returns the command segment of u when u is
+// <cluster base URL>/jobs/<jobKey>/<kind>, where the cluster base URL is this
+// client's configured REST base (scheme, host, port and base path).
+func (c *CamundaClient) clusterJobCommandKind(u *url.URL, jobKey string) (string, bool) {
+	if c == nil || c.cfg == nil {
+		return "", false
+	}
+	base, err := url.Parse(v2BaseURL(c.cfg.RestAddress, c.cfg.ExactRestAddress))
+	if err != nil || !strings.EqualFold(u.Scheme, base.Scheme) ||
+		!strings.EqualFold(hostPort(u), hostPort(base)) {
+		return "", false
+	}
+	prefix := strings.TrimSuffix(base.Path, "/") + "/jobs/" + jobKey + "/"
+	rest, ok := strings.CutPrefix(strings.TrimSuffix(u.Path, "/"), prefix)
+	if !ok || rest == "" || strings.Contains(rest, "/") {
+		return "", false
+	}
+	return rest, true
+}
+
+// hostPort returns u's host with its scheme's default port made explicit, so
+// http://h and http://h:80 compare equal.
+func hostPort(u *url.URL) string {
+	port := u.Port()
+	if port == "" {
+		switch strings.ToLower(u.Scheme) {
+		case "http":
+			port = "80"
+		case "https":
+			port = "443"
+		}
+	}
+	return net.JoinHostPort(u.Hostname(), port)
 }
 
 // ownJobCommandErr reports whether err came from a job command the handler sent
