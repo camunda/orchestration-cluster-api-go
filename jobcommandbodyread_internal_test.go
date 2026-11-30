@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -164,7 +165,7 @@ func TestGRPCUnfencedFailRetryStopsOnNewerActivation(t *testing.T) {
 
 // trackActivation releases its entry once every activation is handled.
 func TestTrackActivationReleases(t *testing.T) {
-	c := &CamundaClient{}
+	c := &CamundaClient{activations: new(sync.Map)}
 	a, b := &Job{key: "1"}, &Job{key: "1"}
 	ra := c.trackActivation(a)
 	rb := c.trackActivation(b)
