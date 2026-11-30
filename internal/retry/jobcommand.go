@@ -232,7 +232,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		case IsNotAppliedStatus(resp.StatusCode):
 			retryable = true
 		case resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusGatewayTimeout:
-			retryable = !isTerminalGatewayTimeout(resp) && canRetryUnknown(t.peekBackoff(attempt))
+			retryable = canRetryUnknown(t.peekBackoff(attempt))
 		}
 		if !retryable || last {
 			return resp, nil

@@ -189,14 +189,7 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 
 		retryable := IsRetryableStatus(resp.StatusCode)
-<<<<<<< HEAD
-		if strict {
-			retryable = IsNotAppliedStatus(resp.StatusCode)
-		}
 		if !retryable || attempt == max-1 {
-=======
-		if !retryable || isTerminalGatewayTimeout(resp) || attempt == max-1 {
->>>>>>> 32314c0 (feat: fence job-command retries by lease token, add unfenced retry switch (#250))
 			return resp, nil
 		}
 

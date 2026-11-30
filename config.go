@@ -593,8 +593,6 @@ func (c *Config) Validate() error {
 	if c.Retry.MaxAttempts < 1 {
 		return configErrorf("retry max attempts must be >= 1, got %d", c.Retry.MaxAttempts)
 	}
-<<<<<<< HEAD
-=======
 	switch c.JobCommandRetry.UnfencedFailAndError {
 	case "", UnfencedRetryOff, UnfencedRetryWithinLease:
 	default:
@@ -606,7 +604,6 @@ func (c *Config) Validate() error {
 	if c.Transport != nil && isNilUnderlyingValue(c.Transport) {
 		return configErrorf("HTTP transport must not be a typed-nil value")
 	}
->>>>>>> 32314c0 (feat: fence job-command retries by lease token, add unfenced retry switch (#250))
 	if c.HTTPClient != nil && c.Transport != nil {
 		return configErrorf("WithHTTPClient and WithTransport are mutually exclusive; set only one")
 	}

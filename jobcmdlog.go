@@ -5,15 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-<<<<<<< HEAD
-=======
 	"net/http"
 	"path"
 	"strings"
 	"time"
 
-	"github.com/camunda/orchestration-cluster-api-go/v11/internal/diag"
->>>>>>> 32314c0 (feat: fence job-command retries by lease token, add unfenced retry switch (#250))
+	"github.com/camunda/orchestration-cluster-api-go/v10/internal/diag"
 
 	"github.com/camunda/orchestration-cluster-api-go/v10/internal/retry"
 
@@ -85,43 +82,37 @@ func classifyGRPCJobCommandErr(err error) jobCommandOutcome {
 	return jobCommandFailed
 }
 
-<<<<<<< HEAD
-// logJobCommandFailure logs a failed job command. action is e.g. "complete job".
+// logJobCommandFailure logs a failed job command. command is the API name
+// ("completeJob", "failJob" or "throwError"); attempts is the number of requests
+// sent for it. A job-command error is only logged: it never leads to failJob.
 //
 // The error text can carry a raw HTTP response body (*APIError) and the job
 // key comes from the server, so both are %q-escaped: a body with newlines
 // must not be able to forge worker log records.
-func (c *CamundaClient) logJobCommandFailure(action, jobKey string, outcome jobCommandOutcome, err error) {
-	jobKey = fmt.Sprintf("%q", jobKey)
-	errText := "<nil>"
-	if err != nil {
-		errText = fmt.Sprintf("%q", err.Error())
-	}
-	switch outcome {
-	case jobCommandNotFound:
-		c.logger.Warn(action+" failed: job not found (already completed, failed or timed out)", "job", jobKey, "error", errText)
-	case jobCommandUnknown:
-		c.logger.Warn(action+" failed: outcome unknown; the job may have completed, otherwise it will time out and be re-activated", "job", jobKey, "error", errText)
-	default:
-		c.logger.Error(action+" failed", "job", jobKey, "error", errText)
-=======
-// logJobCommandFailure logs a failed job command. command is the API name
-// ("completeJob", "failJob" or "throwError"); attempts is the number of requests
-// sent for it. A job-command error is only logged: it never leads to failJob.
 func (c *CamundaClient) logJobCommandFailure(command, jobKey string, outcome jobCommandOutcome, attempts int, err error) {
+	jobKey = fmt.Sprintf("%q", jobKey)
+	errText := escapedErr(err)
 	switch outcome {
 	case jobCommandNotFound:
-		c.logger.Warn(command+" failed: job not found (already completed, failed or timed out)", "job", jobKey, "error", err)
+		c.logger.Warn(command+" failed: job not found (already completed, failed or timed out)", "job", jobKey, "error", errText)
 	case jobCommandUnknown:
 		if attempts < 1 {
 			attempts = 1
 		}
 		c.logger.Warn(fmt.Sprintf("job %s: %s outcome unknown after %d attempts; the job will time out and be re-activated",
-			jobKey, command, attempts), "job", jobKey, "error", err)
+			jobKey, command, attempts), "job", jobKey, "error", errText)
 	default:
-		c.logger.Error(command+" failed", "job", jobKey, "error", err)
->>>>>>> 32314c0 (feat: fence job-command retries by lease token, add unfenced retry switch (#250))
+		c.logger.Error(command+" failed", "job", jobKey, "error", errText)
 	}
+}
+
+// escapedErr renders err for a log record, %q-escaped so a raw response body
+// with newlines cannot forge log records.
+func escapedErr(err error) string {
+	if err == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("%q", err.Error())
 }
 
 // snapshotJobCommandConfig copies the retry settings job commands read on the

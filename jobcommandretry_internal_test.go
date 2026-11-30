@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/camunda/orchestration-cluster-api-go/v11/internal/diag"
+	"github.com/camunda/orchestration-cluster-api-go/v10/internal/diag"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -92,7 +92,7 @@ func TestJobCommandRetriesExhaustedNoFailJobOneWarn(t *testing.T) {
 		t.Fatalf("failJob requests = %d, want 0", got)
 	}
 	out := buf.String()
-	want := "job 9: completeJob outcome unknown after 4 attempts; the job will time out and be re-activated"
+	want := "job \"9\": completeJob outcome unknown after 4 attempts; the job will time out and be re-activated"
 	if countLines(out, want) != 1 || countLines(out, "WARN") != 1 {
 		t.Fatalf("log = %q, want exactly one warn %q", out, want)
 	}

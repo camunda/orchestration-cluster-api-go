@@ -15,7 +15,7 @@ func TestLogJobCommandFailureEscapesErrorAndKey(t *testing.T) {
 		var buf bytes.Buffer
 		c := &CamundaClient{logger: diag.New(diag.LevelTrace, &buf, fixedClock{})}
 		err := &APIError{Status: 502, Body: "bad\n1970-01-01T00:00:00Z [ERROR] camunda forged"}
-		c.logJobCommandFailure("complete job", "1\nforged", outcome, errors.Join(err))
+		c.logJobCommandFailure("complete job", "1\nforged", outcome, 1, errors.Join(err))
 		if n := strings.Count(buf.String(), "\n"); n != 1 {
 			t.Fatalf("outcome %d: want 1 log line, got %d: %q", outcome, n, buf.String())
 		}
