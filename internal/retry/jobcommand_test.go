@@ -475,7 +475,7 @@ func TestNestedJobCommandLayersShareReservation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first command refused by nested layer: %v", err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if n := len(trace.commands); n != 1 {
 		t.Fatalf("recorded %d commands, want 1", n)
 	}
@@ -495,7 +495,7 @@ func TestNestedJobCommandLayersShareResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if resp.StatusCode != 400 {
 		t.Fatalf("status = %d, want 400", resp.StatusCode)
 	}

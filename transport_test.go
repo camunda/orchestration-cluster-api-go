@@ -341,7 +341,7 @@ func TestWithHTTPClientPassesNonJobRequestsThrough(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RoundTrip: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.Body != got.Body {
 		t.Fatal("non-job response body was wrapped or buffered")
 	}
