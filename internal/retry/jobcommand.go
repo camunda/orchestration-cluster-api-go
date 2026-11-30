@@ -484,8 +484,8 @@ var ErrTerminalCommandRefused = errors.New("camunda: a terminal command for this
 // records which trace (that is, which activation) refused the command, so a
 // refusal is never attributed to another activation of the same job key.
 type refusedError struct {
-	trace  *CommandTrace
-	jobKey string
+	trace *CommandTrace
+	res   reservation
 }
 
 func (e *refusedError) Error() string        { return ErrTerminalCommandRefused.Error() }
@@ -496,7 +496,20 @@ func (e *refusedError) Is(target error) bool { return target == ErrTerminalComma
 // activation of the same job key) does not count.
 func RefusedBy(err error, t *CommandTrace, jobKey string) bool {
 	var re *refusedError
-	return t != nil && errors.As(err, &re) && re.trace == t && re.jobKey == jobKey
+	return t != nil && errors.As(err, &re) && re.trace == t && re.res.jobKey == jobKey
+}
+
+// RefusedByActivation is RefusedBy restricted to one activation: the refused
+// command must be one that could target the activation with lease token
+// token on the trace's client. A refusal of a command fenced to another
+// activation (or sent through another client) does not count. An unfenced
+// refused command cannot be told apart from this activation, so it counts.
+func RefusedByActivation(err error, t *CommandTrace, jobKey, token string) bool {
+	var re *refusedError
+	if t == nil || !errors.As(err, &re) || re.trace != t || re.res.jobKey != jobKey {
+		return false
+	}
+	return re.res.conflicts(reservation{scope: t.Scope, jobKey: jobKey, token: token})
 }
 
 // CommandTrace records every job command sent with a context, so a worker can
@@ -559,17 +572,17 @@ func (t *CommandTrace) beginCommand(r reservation, command uint64) error {
 	defer t.mu.Unlock()
 	for _, s := range t.sealed {
 		if s.conflicts(r) {
-			return &refusedError{trace: t, jobKey: r.jobKey}
+			return &refusedError{trace: t, res: r}
 		}
 	}
 	for _, f := range t.inFlight {
 		if f.conflicts(r) {
-			return &refusedError{trace: t, jobKey: r.jobKey}
+			return &refusedError{trace: t, res: r}
 		}
 	}
 	for i := range t.commands {
 		if c := &t.commands[i]; (command == 0 || c.command != command) && c.reservation().conflicts(r) && c.possiblyApplied() {
-			return &refusedError{trace: t, jobKey: r.jobKey}
+			return &refusedError{trace: t, res: r}
 		}
 	}
 	t.inFlight = append(t.inFlight, r)

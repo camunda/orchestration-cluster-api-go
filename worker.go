@@ -846,7 +846,7 @@ func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 		// landed. A refusal from another activation of the same job key (a
 		// stale context or *Job from an earlier activation) never suppresses
 		// this activation's acknowledgement; it is an ordinary handler error.
-		if !retry.RefusedBy(err, job.ledger, job.key) {
+		if !retry.RefusedByActivation(err, job.ledger, job.key, job.leaseToken) {
 			return err
 		}
 		// Nothing was sent: an earlier terminal command for this activation
