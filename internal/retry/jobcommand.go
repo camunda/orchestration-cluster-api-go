@@ -344,6 +344,8 @@ func (c *TracedCommand) produced(err error) bool {
 // command on a job that already has a terminal command in flight, one that may
 // have been applied, or one the worker has taken over (see CommandTrace.Seal).
 // Sending it could apply a second terminal command to the same activation.
+// The returned value is a *refusedError that matches this sentinel: test it with
+// errors.Is (or RefusedBy), never with ==.
 var ErrTerminalCommandRefused = errors.New("camunda: a terminal command for this job was already sent or is in flight; not sending another")
 
 // refusedError is the ErrTerminalCommandRefused a CommandTrace returns. It

@@ -426,8 +426,8 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 		if cause == nil {
 			cause = errHandlerAcknowledged
 		}
-		return nil, &jobCommandError{command: jobCommandName(tc.Kind), jobKey: job.key, err: cause,
-			attempts: tc.Result.Attempts, unknown: tc.Result.Unknown, logged: true, possiblyApplied: true}
+		return nil, &jobCommandError{command: jobCommandName(tc.Kind), jobKey: job.key, activation: job.ledger,
+			leaseToken: job.leaseToken, err: cause, attempts: tc.Result.Attempts, unknown: tc.Result.Unknown, logged: true, possiblyApplied: true}
 	}
 	if !ackAllowed {
 		// A handler command for this job was still in flight when the handler
@@ -436,7 +436,8 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 		if cause == nil {
 			cause = errHandlerAcknowledged
 		}
-		return nil, &jobCommandError{command: "job command", jobKey: job.key, err: cause,
+		return nil, &jobCommandError{command: "job command", jobKey: job.key, activation: job.ledger,
+			leaseToken: job.leaseToken, err: cause,
 			logged: true, possiblyApplied: true, unknown: true}
 	}
 	return vars, err
@@ -559,8 +560,12 @@ type jobCommandError struct {
 	activation *retry.CommandTrace
 	leaseToken string
 	err        error
-	attempts   int
-	unknown    bool
+	// display, when set, is the handler's original error, reported by
+	// Error() for context; Unwrap still returns err (pruned of any foreign
+	// activation's errors).
+	display  error
+	attempts int
+	unknown  bool
 	// logged is set when the failure was already logged where it happened.
 	logged bool
 	// possiblyApplied is set when the handler's command may have been applied
@@ -581,7 +586,12 @@ func (e *jobCommandError) sameActivation(job *Job) bool {
 	return true
 }
 
-func (e *jobCommandError) Error() string { return e.err.Error() }
+func (e *jobCommandError) Error() string {
+	if e.display != nil {
+		return e.display.Error()
+	}
+	return e.err.Error()
+}
 func (e *jobCommandError) Unwrap() error { return e.err }
 
 // runActivatedJobCommand sends one job command for a *ActivatedJob helper under
@@ -661,20 +671,26 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 	if err == nil {
 		return nil
 	}
-	if _, ok := ownJobCommandErr(err, job); ok {
+	// A command error of another activation of the same job key (a helper's
+	// result saved from an earlier activation) is never this activation's
+	// own: attribute only what lies outside such errors, so neither it nor
+	// its nested *APIError is re-attributed to (or unwrapped from) this
+	// activation's error, while an error of this activation's own command
+	// joined with it is attributed.
+	pruned, changed := withoutForeignActivations(err, job)
+	if pruned == nil {
 		return err
 	}
-	tc, ok := trace.FailedWith(job.key, err)
-	if !ok {
-		// A command error of another activation of the same job key (a
-		// helper's result saved from an earlier activation) is never this
-		// activation's own: attribute only what lies outside such errors, so
-		// its nested *APIError cannot be re-attributed to this activation,
-		// while an error of this activation's own command joined with it is.
-		pruned, changed := withoutForeignActivations(err, job)
-		if pruned == nil {
+	if jce, ok := ownJobCommandErr(pruned, job); ok {
+		if !changed {
 			return err
 		}
+		return &jobCommandError{command: jce.command, jobKey: jce.jobKey, activation: jce.activation,
+			leaseToken: jce.leaseToken, err: pruned, display: err, attempts: jce.attempts,
+			unknown: jce.unknown, logged: jce.logged, possiblyApplied: jce.possiblyApplied}
+	}
+	tc, ok := trace.FailedWith(job.key, pruned)
+	if !ok {
 		marked := c.markUntracedJobCommandErr(pruned, job)
 		if _, own := ownJobCommandErr(marked, job); !own {
 			// Pruning serves attribution only: an error that is not this
@@ -683,7 +699,10 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 			return err
 		}
 		if jce, own := marked.(*jobCommandError); own && changed {
-			jce.err = err
+			// Keep the handler's full message for diagnostics, but unwrap
+			// only to the pruned error so errors.As never reaches the
+			// foreign activation's errors again.
+			jce.display = err
 		}
 		// An error the trace could not attribute exactly (a raw
 		// generated-client error carries no response to attach) still belongs
@@ -704,8 +723,12 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 	}
 	// The worker logs this error itself (logOwnJobCommandErr); claim it so no
 	// other path logs the same command's outcome again.
-	return &jobCommandError{command: jobCommandName(tc.Kind), jobKey: job.key, err: err,
-		attempts: tc.Result.Attempts, unknown: tc.Result.Unknown, logged: !trace.ClaimLog(job.key, err)}
+	jce := &jobCommandError{command: jobCommandName(tc.Kind), jobKey: job.key, activation: job.ledger,
+		leaseToken: job.leaseToken, err: pruned, attempts: tc.Result.Attempts, unknown: tc.Result.Unknown, logged: !trace.ClaimLog(job.key, pruned)}
+	if changed {
+		jce.display = err
+	}
+	return jce
 }
 
 // markUntracedJobCommandErr recognises a transport error from a terminal
@@ -769,8 +792,8 @@ func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 		return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, activation: job.ledger,
 			leaseToken: job.leaseToken, err: err, logged: true, possiblyApplied: true}
 	}
-	return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, err: err,
-		attempts: 1, unknown: classifyRESTJobCommandErr(err) == jobCommandUnknown}
+	return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, activation: job.ledger,
+		leaseToken: job.leaseToken, err: err, attempts: 1, unknown: classifyRESTJobCommandErr(err) == jobCommandUnknown}
 }
 
 // clusterJobCommandKind returns the command segment of u when u is

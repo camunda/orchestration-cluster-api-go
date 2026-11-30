@@ -499,3 +499,46 @@ func TestSavedForeignErrorKeepsHandlerContext(t *testing.T) {
 		t.Fatalf("foreign saved error attributed to activation 2: %v", err)
 	}
 }
+
+// An own command error joined with a saved foreign one keeps the handler's
+// message, but unwrapping never reaches the foreign activation's error again.
+func TestOwnErrorJoinedWithForeignUnwrapsPruned(t *testing.T) {
+	srv := newAckServer(t, http.StatusBadRequest)
+	c, _ := newAckClient(t, srv.URL)
+	jc := c.resolveJobCommandRetry(nil)
+	first := &Job{key: "9", retries: 3}
+	var saved error
+	_, _ = c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+		saved = c.CompleteActivatedJob(ctx, j, nil)
+		return nil, saved
+	}, first, jc)
+	second := &Job{key: "9", retries: 3}
+	_, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+		own := c.CompleteActivatedJob(ctx, j, nil)
+		return nil, fmt.Errorf("order 123: %w", errors.Join(saved, own))
+	}, second, jc)
+	if err == nil || !strings.Contains(err.Error(), "order 123") {
+		t.Fatalf("handler context lost: %v", err)
+	}
+	var walk func(error)
+	walk = func(e error) {
+		if e == nil {
+			return
+		}
+		if e == saved {
+			t.Fatalf("foreign activation error reachable by unwrapping: %v", err)
+		}
+		if jce, ok := e.(*jobCommandError); ok && jce.activation != nil && jce.activation != second.ledger {
+			t.Fatalf("foreign jobCommandError reachable by unwrapping: %v", err)
+		}
+		switch u := e.(type) {
+		case interface{ Unwrap() []error }:
+			for _, x := range u.Unwrap() {
+				walk(x)
+			}
+		case interface{ Unwrap() error }:
+			walk(u.Unwrap())
+		}
+	}
+	walk(err)
+}
