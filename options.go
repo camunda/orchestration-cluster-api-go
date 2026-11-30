@@ -102,16 +102,15 @@ func WithRetry(rc RetryConfig) Option {
 // can override it with WithWorkerJobCommandRetry / WithStreamJobCommandRetry.
 func WithJobCommandRetry(jc JobCommandRetryConfig) Option {
 	return func(c *Config) {
-		// Resolve into a fresh copy: the captured jc must stay untouched so a
-		// reused Option resolves against each client's own config.
-		resolved := jc
-		if resolved.UnfencedFailAndError == "" {
-			resolved.UnfencedFailAndError = UnfencedRetryOff
+		// Normalize a fresh copy: the option may be reused, also concurrently.
+		v := jc
+		if v.UnfencedFailAndError == "" {
+			v.UnfencedFailAndError = UnfencedRetryOff
 		}
-		if resolved.LeaseMargin == 0 {
-			resolved.LeaseMargin = c.JobCommandRetry.LeaseMargin
+		if v.LeaseMargin == 0 {
+			v.LeaseMargin = c.JobCommandRetry.LeaseMargin
 		}
-		c.JobCommandRetry = resolved
+		c.JobCommandRetry = v
 	}
 }
 
@@ -198,7 +197,8 @@ func WithMaxIdleConnsPerHost(n int) Option {
 // bypassed, so the supplied client must carry everything the deployment needs.
 // The SDK only wraps a copy of it in a passive job-command trace (no retries,
 // no headers), so workers can attribute job-command errors and truncated
-// responses to the command rather than to the handler.
+// responses to the command rather than to the handler, and enforce at most one terminal job command per
+// activation.
 // Mutually exclusive with [WithTransport]; setting both fails [New] with a
 // configuration error.
 func WithHTTPClient(client *http.Client) Option {

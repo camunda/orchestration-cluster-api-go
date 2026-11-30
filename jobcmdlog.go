@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	camundaapi "github.com/camunda/orchestration-cluster-api-go/v10/client"
 	"github.com/camunda/orchestration-cluster-api-go/v10/internal/diag"
 
 	"github.com/camunda/orchestration-cluster-api-go/v10/internal/retry"
@@ -44,16 +45,23 @@ func classifyRESTJobCommandErr(err error) jobCommandOutcome {
 	}
 	var apiErr *APIError
 	if errors.As(err, &apiErr) {
-		switch {
-		case apiErr.Status == 404:
-			return jobCommandNotFound
-		case apiErr.Status == 429 || apiErr.Status == 503:
-			// Not applied (retries exhausted).
-			return jobCommandFailed
-		case apiErr.Status >= 500:
+		return classifyRESTJobCommandStatus(apiErr.Status)
+	}
+	// A raw generated-client error (for example a handler returning
+	// CompleteJob(...).Execute()'s error) carries no *APIError, but the
+	// generated client attributes it to the response status it got. That
+	// status is what the server answered only when the body was read in full,
+	// which the generated client signals with a *GenericOpenAPIError. A raw
+	// body-read failure (truncated or reset body) is returned bare, not as a
+	// *ResponseBodyError, so a status without a *GenericOpenAPIError is an
+	// unknown outcome.
+	var st interface{ SDKResponseStatus() int }
+	if errors.As(err, &st) && st.SDKResponseStatus() >= 400 {
+		var genErr *camundaapi.GenericOpenAPIError
+		if !errors.As(err, &genErr) {
 			return jobCommandUnknown
 		}
-		return jobCommandFailed
+		return classifyRESTJobCommandStatus(st.SDKResponseStatus())
 	}
 	// A request body that could not be serialized was never sent.
 	var unsupType *json.UnsupportedTypeError
@@ -315,4 +323,19 @@ func (c *CamundaClient) jobCommandMaxBackoff(attempt int) time.Duration {
 // client's retry policy (the same backoff as the REST retry layer).
 func (c *CamundaClient) jobCommandBackoff(attempt int) time.Duration {
 	return time.Duration(float64(c.jobCommandMaxBackoff(attempt)) * c.random.Float64())
+}
+
+// classifyRESTJobCommandStatus classifies a job command answered with an
+// error HTTP status.
+func classifyRESTJobCommandStatus(status int) jobCommandOutcome {
+	switch {
+	case status == 404:
+		return jobCommandNotFound
+	case status == 429 || status == 503:
+		// Not applied (retries exhausted).
+		return jobCommandFailed
+	case status >= 500:
+		return jobCommandUnknown
+	}
+	return jobCommandFailed
 }

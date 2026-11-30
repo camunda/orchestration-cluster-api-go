@@ -26,8 +26,8 @@ func TestMarkTracedJobCommandErrPreservesLogged(t *testing.T) {
 	}
 	mapped := errors.New("api 400")
 	retry.AttachResponseError(resp, mapped)
-	retry.MarkLogged(ctx, "7")
-	err = markTracedJobCommandErr(mapped, &Job{key: "7"}, tr)
+	tr.ClaimLog("7", mapped) // a helper logged it
+	err = (&CamundaClient{}).markTracedJobCommandErr(mapped, &Job{key: "7"}, tr)
 	var jce *jobCommandError
 	if !errors.As(err, &jce) || !jce.logged {
 		t.Fatalf("logged state lost: %#v", err)
