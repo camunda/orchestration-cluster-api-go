@@ -390,7 +390,10 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		case IsNotAppliedStatus(resp.StatusCode):
 			retryable = true
 		case resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusGatewayTimeout:
-			retryable = !isTerminalGatewayTimeout(resp) && canRetryUnknown(t.peekBackoff(attempt))
+			// Check the cheap conditions first: the body is read only when
+			// a retry is otherwise possible, so a stalled body never delays
+			// returning (and warning about) a final 502/504.
+			retryable = !last && canRetryUnknown(t.peekBackoff(attempt)) && !isTerminalGatewayTimeout(resp)
 		}
 		if !retryable || last {
 			return resp, nil
@@ -921,7 +924,11 @@ func observeJobCommand(observers []*CommandTrace, req *http.Request, result *Job
 			Kind:   path.Base(p),
 			Result: *result,
 			Failed: err != nil || resp == nil || resp.StatusCode >= 300,
-			Logged: warned || i > 0,
+			// A raw command's unknown outcome is marked logged by record
+			// (its shared warning covers it); a definite raw failure stays
+			// claimable in every recipient, so whichever worker sees the
+			// error still logs it.
+			Logged: raw == nil && (warned || i > 0),
 			err:    err,
 			resp:   resp,
 			body:   capture,

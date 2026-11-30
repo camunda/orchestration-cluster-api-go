@@ -139,6 +139,38 @@ func TestRawDefiniteFailureLeftForNormalLogging(t *testing.T) {
 	}
 }
 
+// A raw definite failure seen by overlapping observers stays claimable in
+// each of them, so the worker whose activation returns the error logs it.
+func TestRawDefiniteFailureClaimableByEveryObserver(t *testing.T) {
+	w := &warnCounter{}
+	trs := []*CommandTrace{watchedTrace(w), watchedTrace(w)}
+	tr := strictTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusBadRequest, Body: io.NopCloser(strings.NewReader(`{"e":1}`)), Request: r}, nil
+	}))
+	tr.Cfg.MaxAttempts = 1
+	tr.TraceLookup = func(string) ([]*CommandTrace, func() []*CommandTrace) {
+		return trs, func() []*CommandTrace { return nil }
+	}
+	resp, err := tr.RoundTrip(keyedReq(t, context.Background(), "1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	for i, o := range trs {
+		c, ok := o.FailedWithBody("1", []byte(`{"e":1}`))
+		if !ok {
+			t.Fatalf("observer %d did not record the failure", i)
+		}
+		if c.Logged {
+			t.Fatalf("observer %d sees the definite failure as already logged", i)
+		}
+	}
+	if got := w.count(); got != 0 {
+		t.Fatalf("warnings = %d, want 0", got)
+	}
+}
+
 // stallBody blocks reads until release is closed.
 type stallBody struct{ release chan struct{} }
 
@@ -150,7 +182,7 @@ func (b *stallBody) Close() error             { return nil }
 // establish the unknown outcome, even while the body stalls; an activation
 // registering during the body read still records the command, once.
 func TestRawUnknownWarnsLateObserverAtHeaders(t *testing.T) {
-	for _, status := range []int{http.StatusInternalServerError, http.StatusHTTPVersionNotSupported} {
+	for _, status := range []int{http.StatusInternalServerError, http.StatusGatewayTimeout, http.StatusHTTPVersionNotSupported} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			w := &warnCounter{}
 			lateTr := watchedTrace(w)
