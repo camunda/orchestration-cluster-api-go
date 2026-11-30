@@ -384,3 +384,44 @@ func TestJobCommandTransportDeadlineRetried(t *testing.T) {
 		t.Fatalf("attempts after cancel = %d, want 1", rt.n.Load())
 	}
 }
+
+// truncated429RT answers a 429 whose body fails mid-read, then 204.
+type truncated429RT struct{ calls int }
+
+func (b *truncated429RT) RoundTrip(req *http.Request) (*http.Response, error) {
+	b.calls++
+	if b.calls > 1 {
+		return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody, Header: make(http.Header), Request: req}, nil
+	}
+	body := io.MultiReader(bytes.NewReader([]byte(`{"ti`)), errReader{io.ErrUnexpectedEOF})
+	return &http.Response{StatusCode: http.StatusTooManyRequests, Body: io.NopCloser(body), Header: make(http.Header), Request: req}, nil
+}
+
+// A response whose body cannot be read leaves the outcome unknown, so an
+// unfenced fail/error is not retried after it, and the read error survives.
+func TestJobCommandTruncatedBodyIsUnknownOutcome(t *testing.T) {
+	for _, tc := range []struct {
+		kind, body string
+		calls      int
+	}{
+		{"completion", `{}`, 2},
+		{"failure", `{"retries":1}`, 1},
+		{"error", `{"errorCode":"E"}`, 1},
+		{"failure", leased, 2},
+	} {
+		stub := &truncated429RT{}
+		resp, err := strictTransport(stub).RoundTrip(jobCmd(t, tc.kind, tc.body, context.Background()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stub.calls != tc.calls {
+			t.Errorf("%s %s: calls = %d, want %d", tc.kind, tc.body, stub.calls, tc.calls)
+		}
+		if tc.calls == 1 {
+			if _, rerr := io.ReadAll(resp.Body); !errors.Is(rerr, io.ErrUnexpectedEOF) {
+				t.Errorf("%s: read error lost: %v", tc.kind, rerr)
+			}
+		}
+		_ = resp.Body.Close()
+	}
+}

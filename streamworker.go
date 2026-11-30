@@ -474,6 +474,9 @@ func (w *StreamJobWorker) streamOnce(ctx context.Context, gw pb.GatewayClient, s
 			return err
 		}
 		job := newGRPCJob(aj, w.client.clock)
+		// Track before waiting for a handler slot, so an older activation
+		// already being handled sees this newer one at once (jobSuperseded).
+		untrack := w.client.trackActivation(job)
 		// A deliberately recycled stream must not wait on a free handler slot to
 		// reopen: with every slot busy, parking here only on the worker context
 		// would miss the recycle -- the watchdog cancels streamCtx and returns,
@@ -486,14 +489,15 @@ func (w *StreamJobWorker) streamOnce(ctx context.Context, gw pb.GatewayClient, s
 		select {
 		case sem <- struct{}{}:
 		case <-streamCtx.Done():
+			untrack()
 			if cause := context.Cause(streamCtx); errors.Is(cause, errStreamRecycled) && ctx.Err() == nil {
 				return cause
 			}
 			return streamCtx.Err()
 		case <-ctx.Done():
+			untrack()
 			return ctx.Err()
 		}
-		untrack := w.client.trackActivation(job)
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -569,14 +573,24 @@ func (w *StreamJobWorker) runSidecarPoll(ctx context.Context, sem chan struct{},
 				w.client.logger.Debug("sidecar poll failed", "type", w.jobType, "error", err)
 			}
 		}
+		// Track the whole batch before dispatch: every job in it is already
+		// activated, so older activations must see them while slots are full.
+		batch := make([]*Job, len(jobs))
+		untracks := make([]func(), len(jobs))
 		for i := range jobs {
-			job := newRESTJob(jobs[i], w.client.clock)
+			batch[i] = newRESTJob(jobs[i], w.client.clock)
+			untracks[i] = w.client.trackActivation(batch[i])
+		}
+		for i, job := range batch {
+			untrack := untracks[i]
 			select {
 			case sem <- struct{}{}:
 			case <-ctx.Done():
+				for _, u := range untracks[i:] {
+					u()
+				}
 				return
 			}
-			untrack := w.client.trackActivation(job)
 			wg.Add(1)
 			go func() {
 				defer wg.Done()

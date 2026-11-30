@@ -263,6 +263,15 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		}
 		resp.Body = io.NopCloser(body)
 		lastResp, lastErr = resp, nil
+		if rerr != nil {
+			// A truncated response leaves the outcome uncertain: record it so a
+			// later response cannot erase it, and retry only where an unknown
+			// outcome may be retried.
+			result.Unknown = true
+			if !canRetryUnknown(t.peekBackoff(attempt)) {
+				return resp, nil
+			}
+		}
 	}
 	if lastErr != nil {
 		return nil, lastErr
