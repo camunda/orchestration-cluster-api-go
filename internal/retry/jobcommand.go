@@ -197,6 +197,13 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	// retry rule (an unfenced failure redirected to ".../completion") nor
 	// drop the job-bound lease policy (a hop off the job-command path).
 	jobKey, kind, token := commandIdentity(req)
+	prior := priorHopEvidence(req)
+	if prior != nil && hopTargetsOtherActivation(req, token) {
+		// The hop would act on another activation than the command's
+		// (camunda/orchestration-cluster-api-go#279): nothing is sent.
+		closeRequestBody(req)
+		return nil, errHopActivationMismatch
+	}
 	policy := policyFrom(ctx)
 	if !policy.appliesTo(req, jobKey) {
 		policy = JobCommandPolicy{}
@@ -208,7 +215,15 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	if result == nil {
 		result = &JobCommandResult{}
 	}
-	defer func() { traceJobCommand(req, result, resp, err) }()
+	if prior != nil && prior.unknown {
+		// An earlier hop of the chain may have applied the command: this hop
+		// is a resend after an unknown outcome and is judged as one.
+		result.Unknown = true
+	}
+	defer func() {
+		traceJobCommand(req, result, resp, err)
+		carryHopEvidence(req, resp, hopEvidence{unknown: result.Unknown})
+	}()
 
 	// canRetryUnknown reports whether an unknown outcome may be retried now,
 	// after waiting delay.
@@ -234,6 +249,13 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			return false
 		}
 		return true
+	}
+
+	if prior != nil && prior.unknown && !retryUnknown && req.Body != nil && req.Body != http.NoBody && (pastCutoff() || !canRetryUnknown(0)) {
+		// An unfenced failure/error whose earlier hop had an unknown outcome
+		// may not be resent: it could land on a newer activation.
+		closeRequestBody(req)
+		return nil, errHopAfterUnknown
 	}
 
 	var lastResp *http.Response
@@ -662,7 +684,10 @@ func (t *CommandTrace) ClaimLog(jobKey string, err error) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for i := len(t.commands) - 1; i >= 0; i-- {
-		if c := &t.commands[i]; t.matches(c, jobKey) && c.Failed && c.produced(err) {
+		// The error identifies the command exactly, whichever client sent
+		// it: no scope filter, so a command another SDK client sent with this
+		// trace is claimed here and never warned about a second time.
+		if c := &t.commands[i]; c.JobKey == jobKey && c.Failed && c.produced(err) {
 			if c.Logged {
 				return false
 			}
@@ -996,7 +1021,12 @@ func (t *TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	continuation := uint64(0)
 	if prev != nil {
 		// Keep the original command's activation: the hop's own path and
-		// body need not name the job.
+		// body need not name the job. A hop whose body names another
+		// activation is refused, whichever transport sits below.
+		if hopTargetsOtherActivation(req, prev.res.token) {
+			closeRequestBody(req)
+			return nil, errHopActivationMismatch
+		}
 		inv.res, inv.kind = prev.res, prev.kind
 		// Only the single admitted continuation keeps the command's
 		// identity; a resent clone is a new send with its own ID, so its
@@ -1139,4 +1169,102 @@ func (t *CommandTrace) settleBody(resp *http.Response, r reservation, readErr er
 		}
 	}
 	t.releaseLocked(r)
+}
+
+// hopEvidence is what the earlier hops of a redirect chain learned about the
+// command, carried to the next hop on the redirect response's Request context.
+type hopEvidence struct {
+	// unknown is set once any attempt of any hop had an unknown outcome.
+	unknown bool
+}
+
+type hopEvidenceKey struct{}
+
+// priorHopEvidence returns the evidence of the hops before req in its redirect
+// chain, or nil when req is the chain's first request.
+func priorHopEvidence(req *http.Request) *hopEvidence {
+	if req.Response == nil {
+		return nil
+	}
+	ev := &hopEvidence{}
+	for r := req.Response; r != nil && r.Request != nil; r = r.Request.Response {
+		if e, _ := r.Request.Context().Value(hopEvidenceKey{}).(hopEvidence); e.unknown {
+			ev.unknown = true
+		}
+	}
+	return ev
+}
+
+// carryHopEvidence attaches ev, merged with the chain's earlier evidence, to
+// resp's Request, so a redirect hop http.Client sends next keeps it.
+func carryHopEvidence(req *http.Request, resp *http.Response, ev hopEvidence) {
+	if resp == nil || resp.StatusCode < 300 || resp.StatusCode >= 400 {
+		return
+	}
+	if p := priorHopEvidence(req); p != nil && p.unknown {
+		ev.unknown = true
+	}
+	if !ev.unknown {
+		// Nothing to carry: leave the response's Request as the caller saw it.
+		return
+	}
+	base := resp.Request
+	if base == nil {
+		base = req
+	}
+	resp.Request = base.WithContext(context.WithValue(base.Context(), hopEvidenceKey{}, ev))
+}
+
+// hopTargetsOtherActivation reports whether a redirect hop carrying a command
+// body names another activation than token, the chain's original lease token:
+// a different token, or none when the command was fenced (an unfenced resend
+// cannot be told apart from a newer activation). A hop without a body (a 303
+// turned into GET) sends no command and names no activation.
+func hopTargetsOtherActivation(req *http.Request, token string) bool {
+	if req.Body == nil || req.Body == http.NoBody {
+		return false
+	}
+	return leaseTokenOf(req) != token
+}
+
+func closeRequestBody(req *http.Request) {
+	if req.Body != nil {
+		_ = req.Body.Close()
+	}
+}
+
+// errHopActivationMismatch refuses a redirect hop whose body names another
+// activation than the command it continues. Nothing is sent.
+var errHopActivationMismatch = refusal("redirect hop targets another activation of the job")
+
+// errHopAfterUnknown refuses a redirect hop of an unfenced failure/error after
+// an earlier hop's unknown outcome, where no resend is allowed. Nothing is sent.
+var errHopAfterUnknown = refusal("redirect hop would resend an unfenced command after an unknown outcome")
+
+// refusal is an ErrTerminalCommandRefused with a reason; it is pre-send.
+func refusal(reason string) error { return &refusedErr{reason: reason} }
+
+type refusedErr struct{ reason string }
+
+func (e *refusedErr) Error() string { return ErrTerminalCommandRefused.Error() + ": " + e.reason }
+func (e *refusedErr) Unwrap() error { return ErrTerminalCommandRefused }
+func (e *refusedErr) PreSend() bool { return true }
+
+// ClaimAnyUnloggedUnknown is ClaimUnloggedUnknown for every command in the
+// trace, whichever job it targeted and whichever SDK client (default or
+// custom transport, this cluster or another) sent it: each unknown outcome
+// recorded in the shared trace is claimed exactly once.
+func (t *CommandTrace) ClaimAnyUnloggedUnknown() (TracedCommand, bool) {
+	if t == nil {
+		return TracedCommand{}, false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := len(t.commands) - 1; i >= 0; i-- {
+		if c := &t.commands[i]; c.Failed && !c.Logged && c.Outcome() == OutcomeUnknown {
+			c.Logged = true
+			return *c, true
+		}
+	}
+	return TracedCommand{}, false
 }

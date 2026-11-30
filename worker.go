@@ -1057,11 +1057,14 @@ func (c *CamundaClient) warnUnloggedUnknown(trace *retry.CommandTrace, job *Job)
 	// Drain every claim: independent commands (e.g. one per lease token) each
 	// get their own warning, once.
 	for {
-		tc, ok := trace.ClaimUnloggedUnknown(job.key)
+		// Every command in the handler's trace, whichever client sent it:
+		// a command another SDK client sent with the handler's context is
+		// reported here, once, instead of never.
+		tc, ok := trace.ClaimAnyUnloggedUnknown()
 		if !ok {
 			return
 		}
-		c.logJobCommandFailure(jobCommandName(tc.Kind), job.key, jobCommandUnknown, tc.Result.Attempts,
+		c.logJobCommandFailure(jobCommandName(tc.Kind), tc.JobKey, jobCommandUnknown, tc.Result.Attempts,
 			errors.New("the handler discarded the command error"))
 	}
 }
