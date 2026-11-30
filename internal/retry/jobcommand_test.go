@@ -490,3 +490,16 @@ func TestTraceTransportUncomparableError(t *testing.T) {
 	_, _ = tt.RoundTrip(jobReq(t, ctx, "1"))
 	_, _ = tt.RoundTrip(jobReq(t, ctx, "2"))
 }
+
+type idleCloserRT struct{ closed int }
+
+func (r *idleCloserRT) RoundTrip(*http.Request) (*http.Response, error) { return nil, nil }
+func (r *idleCloserRT) CloseIdleConnections()                           { r.closed++ }
+
+func TestTraceTransportForwardsCloseIdleConnections(t *testing.T) {
+	base := &idleCloserRT{}
+	(&http.Client{Transport: &TraceTransport{Base: base}}).CloseIdleConnections()
+	if base.closed != 1 {
+		t.Fatalf("CloseIdleConnections not forwarded: %d", base.closed)
+	}
+}

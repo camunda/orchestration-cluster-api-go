@@ -556,6 +556,18 @@ func (t *TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, err
 }
 
+// CloseIdleConnections forwards to Base so http.Client.CloseIdleConnections
+// still reaches the underlying transport through this wrapper.
+func (t *TraceTransport) CloseIdleConnections() {
+	base := t.Base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	if c, ok := base.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
+}
+
 // hasInvocation reports whether a command sent by TraceTransport call inv is recorded.
 func (t *CommandTrace) hasInvocation(inv uint64) bool {
 	t.mu.Lock()
