@@ -43,8 +43,9 @@ type CamundaClient struct {
 	jobCmdRetry JobCommandRetryConfig
 
 	// activations maps a job key to the newest *Job activated for it by one of
-	// this client's workers (see trackActivation).
-	activations sync.Map
+	// this client's workers (see trackActivation). A pointer keeps
+	// CamundaClient comparable, which is part of its public API.
+	activations *sync.Map
 
 	// FALCON (nanobpmn command-stream) state, lazily resolved and shared for the
 	// client's lifetime. falconMu guards a probe that caches a definitive result
@@ -98,7 +99,7 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 	}
 	bp := backpressure.New(backpressureProfile(cfg.BackpressureProfile), clk)
 	// The client is built after the transport chain, which logs through it.
-	cc := &CamundaClient{logger: diag.New(logLevel(cfg.LogLevel), nil, clk)}
+	cc := &CamundaClient{logger: diag.New(logLevel(cfg.LogLevel), nil, clk), activations: new(sync.Map)}
 
 	rt := transport.New(transport.Options{
 		Base:          base,
