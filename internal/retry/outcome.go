@@ -43,10 +43,10 @@ func (o Outcome) String() string {
 	return fmt.Sprintf("Outcome(%d)", int(o))
 }
 
-// ErrResponseTooLarge is the body-read error recorded when a job-command
-// response exceeds the size the SDK buffers. The server's answer was not seen
-// in full, so the outcome is unknown, never not-applied.
-var ErrResponseTooLarge = errors.New("camunda: job-command response body exceeds the size limit; outcome unknown")
+// ErrResponseTooLarge is the body-read error returned when an error response
+// body exceeds the size the SDK buffers. For a job command the server's answer
+// was not seen in full, so the outcome is unknown, never not-applied.
+var ErrResponseTooLarge = errors.New("camunda: error response body exceeds the size limit")
 
 // Evidence is what one attempt of a job command produced.
 type Evidence struct {

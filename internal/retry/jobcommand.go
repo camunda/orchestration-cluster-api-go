@@ -994,6 +994,52 @@ var invocations atomic.Uint64
 
 // RoundTrip implements http.RoundTripper.
 func (t *TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.roundTrip(req)
+	return capErrorBody(resp), err
+}
+
+// capErrorBody bounds the body of an error response (status >= 400) that is
+// not already capped by a tracedBody, so every request through the SDK client
+// (automatic worker acknowledgements, untraced commands, any other operation)
+// reads at most maxBodySniff bytes of an error body; past that the read fails
+// with ErrResponseTooLarge.
+func capErrorBody(resp *http.Response) *http.Response {
+	if resp == nil || resp.StatusCode < 400 || resp.Body == nil || resp.Body == http.NoBody {
+		return resp
+	}
+	switch resp.Body.(type) {
+	case *tracedBody, *cappedBody:
+		return resp
+	}
+	resp.Body = &cappedBody{ReadCloser: resp.Body}
+	return resp
+}
+
+// cappedBody limits an error-response body to maxBodySniff bytes. A body of
+// exactly the limit still ends cleanly.
+type cappedBody struct {
+	io.ReadCloser
+	read int64
+}
+
+func (b *cappedBody) Read(p []byte) (int, error) {
+	if b.read >= maxBodySniff {
+		var one [1]byte
+		n, err := b.ReadCloser.Read(one[:])
+		if n == 0 && err != nil {
+			return 0, err
+		}
+		return 0, ErrResponseTooLarge
+	}
+	if rem := maxBodySniff - b.read; int64(len(p)) > rem {
+		p = p[:rem]
+	}
+	n, err := b.ReadCloser.Read(p)
+	b.read += int64(n)
+	return n, err
+}
+
+func (t *TraceTransport) roundTrip(req *http.Request) (*http.Response, error) {
 	base := t.Base
 	if base == nil {
 		base = http.DefaultTransport
