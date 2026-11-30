@@ -8,6 +8,7 @@ import (
 	"time"
 
 	camundaapi "github.com/camunda/orchestration-cluster-api-go/v10/client"
+	"github.com/camunda/orchestration-cluster-api-go/v10/internal/retry"
 	"github.com/camunda/orchestration-cluster-api-go/v10/pb"
 )
 
@@ -24,6 +25,10 @@ type Job struct {
 	leaseToken         string
 	deadline           time.Time
 	clock              Clock
+	// ledger is the per-activation command ledger the worker set for the
+	// running handler. The *ActivatedJob helpers record into it whatever
+	// context they are called with, so their commands are always traced.
+	ledger *retry.CommandTrace
 }
 
 // Key returns the job key.
