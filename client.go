@@ -115,9 +115,13 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 	if cfg.HTTPClient != nil {
 		// A user-supplied HTTP client is used as-is: the SDK's retry,
 		// backpressure, auth, and TLS layers are bypassed (see WithHTTPClient).
-		oc.HTTPClient = cfg.HTTPClient
+		// Only the job-command trace wraps it, so a command sent through it
+		// is still attributed to the command (it adds no retries or auth).
+		hc := *cfg.HTTPClient
+		hc.Transport = &retry.TraceTransport{Base: hc.Transport, IsJobCommand: isJobCommand}
+		oc.HTTPClient = &hc
 	} else {
-		oc.HTTPClient = &http.Client{Transport: rt}
+		oc.HTTPClient = &http.Client{Transport: &retry.TraceTransport{Base: rt, IsJobCommand: isJobCommand}}
 	}
 	oc.Servers = camundaapi.ServerConfigurations{{URL: v2BaseURL(cfg.RestAddress, cfg.ExactRestAddress)}}
 	if err := rebaseOperationServers(oc, cfg); err != nil {

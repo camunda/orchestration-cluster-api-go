@@ -498,3 +498,82 @@ func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Res
 		resp:   resp,
 	})
 }
+
+// TraceTransport records job commands in the request context's CommandTrace
+// and observes body-read failures at the response-body boundary. It is the
+// outermost layer of every SDK HTTP client, including one supplied with
+// WithHTTPClient, so a command is attributed whichever path sent it (the
+// facade, the raw client, or a custom transport) and a truncated body marks
+// the command's outcome unknown even when no SDK error mapping runs.
+type TraceTransport struct {
+	// Base sends the request; nil means http.DefaultTransport.
+	Base http.RoundTripper
+	// IsJobCommand selects the requests to trace.
+	IsJobCommand func(*http.Request) bool
+}
+
+// RoundTrip implements http.RoundTripper.
+func (t *TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	base := t.Base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	resp, err := base.RoundTrip(req)
+	tr, _ := req.Context().Value(traceKey{}).(*CommandTrace)
+	if tr == nil || t.IsJobCommand == nil || !t.IsJobCommand(req) {
+		return resp, err
+	}
+	if !tr.has(resp, err) {
+		// No inner retry layer recorded it (e.g. WithHTTPClient).
+		traceJobCommand(req, &JobCommandResult{}, resp, err)
+	}
+	if resp != nil && resp.Body != nil && resp.Body != http.NoBody {
+		resp.Body = &tracedBody{ReadCloser: resp.Body, trace: tr, resp: resp}
+	}
+	return resp, err
+}
+
+// has reports whether a command ending in resp (or, without one, err) is recorded.
+func (t *CommandTrace) has(resp *http.Response, err error) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := range t.commands {
+		c := &t.commands[i]
+		if resp != nil && c.resp == resp {
+			return true
+		}
+		if resp == nil && err != nil && c.err == err {
+			return true
+		}
+	}
+	return false
+}
+
+// tracedBody marks the traced command that ended in resp unknown when reading
+// its body fails.
+type tracedBody struct {
+	io.ReadCloser
+	trace *CommandTrace
+	resp  *http.Response
+	once  sync.Once
+}
+
+func (b *tracedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		b.once.Do(func() { b.trace.attachReadError(b.resp, err) })
+	}
+	return n, err
+}
+
+func (t *CommandTrace) attachReadError(resp *http.Response, err error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := range t.commands {
+		if c := &t.commands[i]; c.resp == resp {
+			c.mapped = err
+			c.Failed = true
+			c.Result.Unknown = true
+		}
+	}
+}

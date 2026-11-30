@@ -178,3 +178,58 @@ func TestTrackActivationReleases(t *testing.T) {
 		t.Fatal("entry not released")
 	}
 }
+
+// A body-read error is attributed to the command at the response-body
+// boundary, so it holds for calls that bypass the SDK's error mapping (the raw
+// client) and for clients that bypass the SDK's transport chain
+// (WithHTTPClient): the worker neither fails the job nor consumes a retry.
+func TestCommandBodyReadErrorOutsideSDKMappingIsNotAttributedToHandler(t *testing.T) {
+	sends := []struct {
+		name string
+		send func(ctx context.Context, c *CamundaClient, j *Job) error
+	}{
+		{"raw", func(ctx context.Context, c *CamundaClient, j *Job) error {
+			resp, err := c.Raw().JobAPI.CompleteJob(ctx, JobKey(j.key)).JobCompletionRequest(JobCompletionRequest{}).Execute()
+			if resp != nil && resp.Body != nil {
+				_ = resp.Body.Close()
+			}
+			return err
+		}},
+		{"generated", func(ctx context.Context, c *CamundaClient, j *Job) error {
+			return c.CompleteJob(ctx, JobKey(j.key), JobCompletionRequest{})
+		}},
+	}
+	for _, custom := range []bool{false, true} {
+		for _, call := range sends {
+			if !custom && call.name == "generated" {
+				continue // covered by TestCommandBodyReadErrorIsNotAttributedToHandler
+			}
+			name := call.name
+			if custom {
+				name = "WithHTTPClient/" + name
+			}
+			t.Run(name, func(t *testing.T) {
+				srv, _, failures := truncatingServer(t, "completion", http.StatusBadRequest)
+				var opts []Option
+				if custom {
+					opts = append(opts, WithHTTPClient(&http.Client{}))
+				}
+				c, buf := newAckClient(t, srv.URL, opts...)
+				job := &Job{key: "9", retries: 3}
+				vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+					return nil, call.send(ctx, c, j)
+				}, job, nil)
+				if err == nil {
+					t.Fatal("handler returned nil, want the body read error")
+				}
+				c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+				if got := failures.Load(); got != 0 {
+					t.Fatalf("failJob sent %d times, want 0", got)
+				}
+				if !strings.Contains(buf.String(), "outcome unknown") {
+					t.Fatalf("log = %q, want an unknown-outcome warning", buf.String())
+				}
+			})
+		}
+	}
+}
