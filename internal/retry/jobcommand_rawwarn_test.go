@@ -102,3 +102,38 @@ func TestRawTruncatedSuccessWarnedOnceWhileObserversBlocked(t *testing.T) {
 		t.Fatalf("warnings = %d, want 1", got)
 	}
 }
+
+// A raw job command's definite failure (a 400, an exhausted 429/503) emits no
+// unknown-outcome warning and stays unlogged, so the worker's normal error
+// logging reports it instead of treating it as already logged.
+func TestRawDefiniteFailureLeftForNormalLogging(t *testing.T) {
+	for _, status := range []int{http.StatusBadRequest, http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			w := &warnCounter{}
+			tr0 := watchedTrace(w)
+			tr := strictTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{"e":1}`)), Request: r}, nil
+			}))
+			tr.Cfg.MaxAttempts = 1
+			tr.TraceLookup = func(string) ([]*CommandTrace, func() []*CommandTrace) {
+				return []*CommandTrace{tr0}, func() []*CommandTrace { return nil }
+			}
+			resp, err := tr.RoundTrip(keyedReq(t, context.Background(), "1"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if got := w.count(); got != 0 {
+				t.Fatalf("warnings = %d, want 0", got)
+			}
+			c, ok := tr0.FailedWithBody("1", []byte(`{"e":1}`))
+			if !ok {
+				t.Fatal("definite failure not recorded")
+			}
+			if c.Logged {
+				t.Fatal("definite raw failure marked as logged; the worker would not report it")
+			}
+		})
+	}
+}

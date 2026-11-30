@@ -722,9 +722,11 @@ func (t *CommandTrace) attachResponseError(resp *http.Response, mapped error) {
 func (t *CommandTrace) record(c TracedCommand) {
 	t.mu.Lock()
 	rawUnknown := c.raw != nil && c.unknownOutcome()
-	if c.raw != nil {
-		// A raw command is warned about through its shared warning, never
-		// by a worker reconciling its own handler's commands.
+	if rawUnknown {
+		// A raw command's unknown outcome is warned about through its
+		// shared warning, never by a worker reconciling its own handler's
+		// commands. A definite failure stays unlogged, so the worker's
+		// normal error logging reports it.
 		c.Logged = true
 	}
 	late := t.sealed[c.JobKey] && !c.Logged && c.unknownOutcome() && t.onLateUnknown != nil
