@@ -24,6 +24,12 @@ func jobCommandReq(t *testing.T, url string) *http.Request {
 	return r
 }
 
+// guardedTransport is the SDK chain for job commands: the outermost
+// TraceTransport (reservation and trace) over a strict retry layer.
+func guardedTransport(base http.RoundTripper) http.RoundTripper {
+	return &TraceTransport{Base: strictTransport(base), IsJobCommand: func(*http.Request) bool { return true }}
+}
+
 func strictTransport(base http.RoundTripper) *Transport {
 	t := newTransport(base)
 	t.NonIdempotent = func(*http.Request) bool { return true }
@@ -383,6 +389,128 @@ func TestJobCommandTransportDeadlineRetried(t *testing.T) {
 	_, _ = strictTransport(rt).RoundTrip(jobCmd(t, "completion", `{}`, ctx))
 	if rt.n.Load() != 1 {
 		t.Fatalf("attempts after cancel = %d, want 1", rt.n.Load())
+	}
+}
+
+// Every 5xx except 503 may have been applied, retried or not: the command must
+// count as possibly applied so no second terminal command is sent.
+func TestJobCommandNonRetryable5xxIsUnknown(t *testing.T) {
+	for _, status := range []int{500, 501, 505, 502, 504} {
+		trace := &CommandTrace{}
+		ctx := WithCommandTrace(context.Background(), trace)
+		stub := &stubRT{statuses: []int{status}}
+		tr := strictTransport(stub)
+		tr.Cfg.MaxAttempts = 1
+		resp, err := tr.RoundTrip(jobCmd(t, "completion", `{}`, ctx))
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		if _, ok := trace.PossiblyApplied("7"); !ok {
+			t.Errorf("status %d: not recorded as possibly applied", status)
+		}
+	}
+	trace := &CommandTrace{}
+	ctx := WithCommandTrace(context.Background(), trace)
+	tr := strictTransport(&stubRT{statuses: []int{503}})
+	tr.Cfg.MaxAttempts = 1
+	resp, _ := tr.RoundTrip(jobCmd(t, "completion", `{}`, ctx))
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if _, ok := trace.PossiblyApplied("7"); ok {
+		t.Error("503 recorded as possibly applied")
+	}
+}
+
+type closeTracker struct {
+	io.Reader
+	closed atomic.Bool
+}
+
+func (c *closeTracker) Close() error { c.closed.Store(true); return nil }
+
+// A refused command must still close its request body (RoundTripper contract).
+func TestRefusedJobCommandClosesBody(t *testing.T) {
+	trace := &CommandTrace{}
+	trace.Seal("7")
+	ctx := WithCommandTrace(context.Background(), trace)
+	req := jobCmd(t, "completion", `{}`, ctx)
+	body := &closeTracker{Reader: bytes.NewReader(nil)}
+	req.Body = body
+	if _, err := guardedTransport(&stubRT{statuses: []int{204}}).RoundTrip(req); !errors.Is(err, ErrTerminalCommandRefused) {
+		t.Fatalf("err = %v, want refusal", err)
+	}
+	if !body.closed.Load() {
+		t.Fatal("request body not closed on refusal")
+	}
+}
+
+// ClaimLog claims only the command that produced err, never a later failure
+// for the same job, and each log is claimed exactly once.
+func TestClaimLogIsCommandSpecific(t *testing.T) {
+	trace := &CommandTrace{}
+	e400, e504 := errors.New("400"), errors.New("504")
+	trace.record(TracedCommand{JobKey: "7", Failed: true, mapped: e400})
+	trace.record(TracedCommand{JobKey: "7", Failed: true, mapped: e504, Result: JobCommandResult{Unknown: true}})
+	if !trace.ClaimLog("7", e400) {
+		t.Fatal("first claim of the 400 refused")
+	}
+	if trace.ClaimLog("7", e400) {
+		t.Fatal("the 400 was claimed twice")
+	}
+	tc, ok := trace.ClaimUnloggedUnknown("7")
+	if !ok || tc.mapped != e504 {
+		t.Fatal("the unlogged 504 was not left for the worker to warn about")
+	}
+	if _, ok := trace.ClaimUnloggedUnknown("7"); ok {
+		t.Fatal("the 504 warning was claimed twice")
+	}
+	if trace.ClaimLog("7", e504) {
+		t.Fatal("the 504 was logged by both the worker and a helper")
+	}
+}
+
+// A job-command layer nested inside another (an SDK HTTP client reused by a
+// second client) must not refuse the command the outer layer reserved, nor
+// record it twice; a second command is still refused.
+func TestNestedJobCommandLayersShareReservation(t *testing.T) {
+	trace := &CommandTrace{}
+	ctx := WithCommandTrace(context.Background(), trace)
+	inner := guardedTransport(&stubRT{statuses: []int{204}})
+	outer := guardedTransport(inner)
+	resp, err := outer.RoundTrip(jobCmd(t, "completion", `{}`, ctx))
+	if err != nil {
+		t.Fatalf("first command refused by nested layer: %v", err)
+	}
+	_ = resp.Body.Close()
+	if n := len(trace.commands); n != 1 {
+		t.Fatalf("recorded %d commands, want 1", n)
+	}
+	if _, err := outer.RoundTrip(jobCmd(t, "completion", `{}`, ctx)); !errors.Is(err, ErrTerminalCommandRefused) {
+		t.Fatalf("second command err = %v, want refusal", err)
+	}
+}
+
+// An unknown outcome seen only by an inner layer (504 then 400) must reach
+// the trace through the outer layer, so no second terminal command is sent.
+func TestNestedJobCommandLayersShareResult(t *testing.T) {
+	trace := &CommandTrace{}
+	ctx := WithCommandTrace(context.Background(), trace)
+	inner := guardedTransport(&stubRT{statuses: []int{504, 400}})
+	outer := guardedTransport(inner)
+	resp, err := outer.RoundTrip(jobCmd(t, "completion", `{}`, ctx))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != 400 {
+		t.Fatalf("status = %d, want 400", resp.StatusCode)
+	}
+	if _, ok := trace.PossiblyApplied(jobKeyOf(resp.Request)); !ok {
+		t.Fatal("inner 504 lost: command not recorded as possibly applied")
+	}
+	if _, err := outer.RoundTrip(jobCmd(t, "completion", `{}`, ctx)); !errors.Is(err, ErrTerminalCommandRefused) {
+		t.Fatalf("second command err = %v, want refusal", err)
 	}
 }
 

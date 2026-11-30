@@ -725,6 +725,17 @@ keeps the SDK chain.
 > rule is the same across all Camunda SDKs
 > (https://github.com/camunda/orchestration-cluster-api-go/issues/262).
 
+An activation gets **at most one terminal command**. A handler command sent with
+the handler's context is refused with `camunda.ErrTerminalCommandRefused`, and
+nothing is sent, when an earlier one for the same job may have been applied, when
+another is still in flight, or after the handler has returned. A command still in
+flight when the handler returns decides the job, so the worker sends nothing.
+Commands sent with a context not derived from the handler's are not tracked.
+
+Each worker resolves its job-command retry configuration once, when it is built,
+into a value it owns. Later changes to the client's `Config()` or to a shared
+option value do not reach it.
+
 **Handlers must be idempotent.** When a job command's outcome stays unknown, the
 job times out and is activated again, so the handler runs again. This is already
 the case under at-least-once delivery.
