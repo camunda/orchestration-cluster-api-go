@@ -135,3 +135,47 @@ func TestRawErrorEqualBodiesAcrossJobs(t *testing.T) {
 		t.Fatal("ambiguous equal body was attributed")
 	}
 }
+
+// An activation registered after a success response's headers, whose body
+// then fails to read, records the command's outcome as unknown and is warned.
+func TestLateActivationSeesTruncatedSuccessBody(t *testing.T) {
+	late := &CommandTrace{}
+	var warned []TracedCommand
+	late.OnLateUnknown(func(c TracedCommand) { warned = append(warned, c) })
+	tr := strictTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		body := &errAfter{r: strings.NewReader(`{"ok"`), err: io.ErrUnexpectedEOF}
+		return &http.Response{StatusCode: http.StatusNoContent, Body: io.NopCloser(body), Request: r}, nil
+	}))
+	tr.Cfg.MaxAttempts = 1
+	registered := false
+	tr.TraceLookup = func(string) ([]*CommandTrace, func() []*CommandTrace) {
+		return nil, func() []*CommandTrace {
+			if registered {
+				return []*CommandTrace{late}
+			}
+			return nil
+		}
+	}
+	resp, err := tr.RoundTrip(keyedReq(t, context.Background(), "1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The activation starts after headers and is decided before the body is read.
+	registered = true
+	if !late.Observe("1") {
+		t.Fatal("setup: could not register the late activation")
+	}
+	_ = late.Seal("1") // false: the command is still in flight
+	_, rerr := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if !errors.Is(rerr, io.ErrUnexpectedEOF) {
+		t.Fatalf("setup: read error = %v", rerr)
+	}
+	tc, ok := late.PossiblyApplied("1")
+	if !ok || !tc.Result.Unknown || !tc.Failed {
+		t.Fatalf("late activation recorded truncated success as known: ok=%v %+v", ok, tc)
+	}
+	if len(warned) != 1 {
+		t.Fatalf("unknown-outcome warnings = %d, want 1", len(warned))
+	}
+}

@@ -219,11 +219,22 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		traceJobCommand(req, result, resp, err, capture)
 		observeJobCommand(observers, req, result, resp, err, capture, traced)
 		warned := traced || len(observers) > 0
-		late := func() {
-			observeJobCommand(takeLate(), req, result, resp, err, capture, warned)
+		late := func(rerr error) {
+			// An activation that started while the body was read records
+			// the command's final outcome: a failed read of a success body
+			// leaves it unknown, as it does for the earlier recipients.
+			lres, lerr := result, err
+			if rerr != nil && rerr != io.EOF && resp.StatusCode < 300 {
+				r := *result
+				if r.Settled == 0 {
+					r.Unknown = true
+				}
+				lres, lerr = &r, rerr
+			}
+			observeJobCommand(takeLate(), req, lres, resp, lerr, capture, warned)
 		}
 		if resp == nil || resp.Body == nil || resp.Body == http.NoBody {
-			late()
+			late(nil)
 			return
 		}
 		// The command stays in flight until its body is consumed: an
@@ -865,24 +876,25 @@ func captureErrorBody(resp *http.Response) *bodyCapture {
 }
 
 // lateBody runs done once its body is read to EOF, fails, or is closed: a
-// command stays in flight until its response body is consumed.
+// command stays in flight until its response body is consumed. done receives
+// the read error that ended the body (io.EOF, a failure, or nil at Close).
 type lateBody struct {
 	io.ReadCloser
 	once sync.Once
-	done func()
+	done func(error)
 }
 
 func (b *lateBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
 	if err != nil {
-		b.once.Do(b.done)
+		b.once.Do(func() { b.done(err) })
 	}
 	return n, err
 }
 
 func (b *lateBody) Close() error {
 	err := b.ReadCloser.Close()
-	b.once.Do(b.done)
+	b.once.Do(func() { b.done(nil) })
 	return err
 }
 
