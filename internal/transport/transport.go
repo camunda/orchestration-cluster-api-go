@@ -121,16 +121,27 @@ func drainAndRestore(resp *http.Response) string {
 	if resp.Body == nil {
 		return ""
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	_ = resp.Body.Close()
+	orig := resp.Body
+	data, err := io.ReadAll(io.LimitReader(orig, 1<<20))
 	var body io.Reader = bytes.NewReader(data)
 	if err != nil {
 		// Replay the read error after the buffered bytes, so a truncated
 		// response still reads as truncated to whoever consumes it.
-		body = io.MultiReader(body, errReader{err})
+		_ = orig.Close()
+		resp.Body = io.NopCloser(io.MultiReader(body, errReader{err}))
+		return string(data)
 	}
-	resp.Body = io.NopCloser(body)
+	// Only the first 1 MiB is inspected; the rest of the body (and any error
+	// reading it) stays with the response instead of being silently dropped,
+	// so an oversized body is never mistaken for a complete one.
+	resp.Body = readCloser{Reader: io.MultiReader(body, orig), Closer: orig}
 	return string(data)
+}
+
+// readCloser pairs a Reader with the Closer of the body it reads from.
+type readCloser struct {
+	io.Reader
+	io.Closer
 }
 
 // errReader returns err from every Read.
