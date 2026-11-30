@@ -669,6 +669,11 @@ Failures fall into two classes:
 - **unknown**: `502`, `504`, a read timeout, or a connection reset after the
   request was sent. The command may have been applied. Any other `5xx`
   except `503` (e.g. `500`) also counts as unknown, but is not retried.
+  A response whose body cannot be read (truncated or reset), whatever its
+  status, is unknown too: the error is returned as a `*camunda.ResponseBodyError`
+  (which also matches `*camunda.APIError` for its status) and is attributed to the
+  command, never to the handler, so it neither fails the job nor uses up its
+  retries.
 
 | Command | Lease token present | No lease token |
 | --- | --- | --- |
@@ -744,6 +749,17 @@ path the handler chose (throw error) instead of waiting out the timeout. After t
 deadline the job may belong to another worker, so retries stop there; the margin
 covers clock skew and request latency. `within-lease` buys faster recovery at the
 cost of trusting the local clock against the job deadline.
+
+A retry after an unknown outcome is also sent only while no newer activation of
+the same job is known to this client: once one of its workers has activated the
+job again, the old activation's lost `failJob`/`throwError` is not retried.
+
+**Unfenced mode cannot guarantee exclusive ownership.** The deadline cutoff and
+the newer-activation check only use what this client knows: another client or
+process may already hold the job (for example after clock skew larger than the
+margin, or an early timeout), and a retry can then fail or error-throw that
+activation. Activate with a job lease token (`withLease`) when a command must
+never act on another worker's activation.
 
 Precedence: per-worker option, then client option, then environment, then `off`.
 The client copies the setting when it is built, and each worker resolves its own

@@ -40,6 +40,10 @@ type JobCommandPolicy struct {
 	Margin time.Duration
 	// Now reports the current time. Required when UnfencedWithinLease is set.
 	Now func() time.Time
+	// Superseded, if non-nil, reports whether a newer activation of the job is
+	// known. After an unknown outcome an unfenced failure/error is not retried
+	// while it reports true: the retry could land on the newer activation.
+	Superseded func() bool
 	// Result, if non-nil, receives what happened to the command.
 	Result *JobCommandResult
 }
@@ -75,6 +79,11 @@ func (p JobCommandPolicy) leaseDeadline() (time.Time, bool) {
 		return time.Time{}, false
 	}
 	return p.Deadline.Add(-p.Margin), true
+}
+
+// superseded reports whether a newer activation of the job is known.
+func (p JobCommandPolicy) superseded() bool {
+	return p.Superseded != nil && p.Superseded()
 }
 
 // jobCommandKind returns the final path segment of a job command
@@ -148,7 +157,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		if retryUnknown {
 			return true
 		}
-		return withinLease && policy.Now().Add(delay).Before(stopAt)
+		return withinLease && !policy.superseded() && policy.Now().Add(delay).Before(stopAt)
 	}
 
 	// pastCutoff reports whether an unfenced fail/error retry may no longer be
@@ -160,7 +169,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	leaseBound := !retryUnknown && withinLease
 	pastCutoff := func() bool {
 		if leaseBound {
-			return !policy.Now().Before(stopAt)
+			return !policy.Now().Before(stopAt) || (result.Unknown && policy.superseded())
 		}
 		if retryUnknown || !result.Unknown {
 			return false
@@ -244,9 +253,15 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		}
 		// Buffer the body so the retained response is still readable if the
 		// loop ends without another send (cutoff reached, body not re-readable).
-		data, _ := io.ReadAll(io.LimitReader(resp.Body, maxBodySniff))
+		// A read error is kept: whoever reads the retained body gets it, so a
+		// truncated response is not mistaken for a complete one.
+		data, rerr := io.ReadAll(io.LimitReader(resp.Body, maxBodySniff))
 		_ = resp.Body.Close()
-		resp.Body = io.NopCloser(bytes.NewReader(data))
+		var body io.Reader = bytes.NewReader(data)
+		if rerr != nil {
+			body = io.MultiReader(body, errReader{rerr})
+		}
+		resp.Body = io.NopCloser(body)
 		lastResp, lastErr = resp, nil
 	}
 	if lastErr != nil {
@@ -414,6 +429,29 @@ func (t *CommandTrace) RecordHelper(jobKey, kind string, result JobCommandResult
 	}
 	result.Unknown = result.Unknown || unknown
 	t.record(TracedCommand{JobKey: jobKey, Kind: kind, Result: result, Failed: err != nil, Logged: err != nil, err: err})
+}
+
+// AttachResponseReadError records err, an error reading the body of resp, as
+// the error the traced command that ended in resp produced. The command's
+// outcome becomes unknown: the caller cannot tell what the server answered, so
+// the error must be attributed to the command, never to a job handler.
+func AttachResponseReadError(resp *http.Response, err error) {
+	if resp == nil || resp.Request == nil || err == nil {
+		return
+	}
+	t, _ := resp.Request.Context().Value(traceKey{}).(*CommandTrace)
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := range t.commands {
+		if t.commands[i].resp == resp {
+			t.commands[i].mapped = err
+			t.commands[i].Failed = true
+			t.commands[i].Result.Unknown = true
+		}
+	}
 }
 
 func (t *CommandTrace) record(c TracedCommand) {

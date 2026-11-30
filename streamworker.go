@@ -493,10 +493,12 @@ func (w *StreamJobWorker) streamOnce(ctx context.Context, gw pb.GatewayClient, s
 		case <-ctx.Done():
 			return ctx.Err()
 		}
+		untrack := w.client.trackActivation(job)
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
+			defer untrack()
 			w.handle(ctx, gw, job)
 		}()
 	}
@@ -574,10 +576,12 @@ func (w *StreamJobWorker) runSidecarPoll(ctx context.Context, sem chan struct{},
 			case <-ctx.Done():
 				return
 			}
+			untrack := w.client.trackActivation(job)
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
 				defer func() { <-sem }()
+				defer untrack()
 				vars, herr := w.client.invokeHandler(ctx, w.handler, job, &w.jobCmd)
 				ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 				defer cancel()

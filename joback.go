@@ -97,13 +97,19 @@ func (c *CamundaClient) postJobAck(ctx context.Context, op, jobKey, suffix strin
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
-		b, _ := io.ReadAll(resp.Body)
+		b, rerr := io.ReadAll(resp.Body)
+		if rerr != nil {
+			rbe := &ResponseBodyError{Status: resp.StatusCode, Err: rerr}
+			retry.AttachResponseReadError(resp, rbe)
+			return rbe
+		}
 		return &APIError{Status: resp.StatusCode, Body: string(b)}
 	}
 	if resp.ContentLength != 0 {
 		// Propagate drain errors (truncated body, deadline expiry) exactly as
 		// the generated path's io.ReadAll would.
 		if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+			retry.AttachResponseReadError(resp, err)
 			return err
 		}
 	}

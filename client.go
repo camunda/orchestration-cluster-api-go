@@ -42,6 +42,10 @@ type CamundaClient struct {
 	cmdRetry    RetryConfig
 	jobCmdRetry JobCommandRetryConfig
 
+	// activations maps a job key to the newest *Job activated for it by one of
+	// this client's workers (see trackActivation).
+	activations sync.Map
+
 	// FALCON (nanobpmn command-stream) state, lazily resolved and shared for the
 	// client's lifetime. falconMu guards a probe that caches a definitive result
 	// (nano detected, or confirmed stock) but retries after a transient failure;
@@ -159,6 +163,13 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 		var apiErr *camundaapi.GenericOpenAPIError
 		if errors.As(err, &apiErr) {
 			body = string(apiErr.Body())
+		} else {
+			// The generated client returns the raw error when it cannot read
+			// the response body (truncated or reset). Keep it: the caller
+			// cannot tell what the server answered.
+			rbe := &ResponseBodyError{Status: status, Err: err}
+			retry.AttachResponseReadError(resp, rbe)
+			return rbe
 		}
 		mapped := &APIError{Status: status, Body: body}
 		retry.AttachResponseError(resp, mapped)
@@ -166,7 +177,7 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 	}
 	// A 2xx/3xx with an error (e.g. a truncated body): the command may have
 	// been applied, so record the error and mark the traced command failed.
-	retry.AttachResponseError(resp, err)
+	retry.AttachResponseReadError(resp, err)
 	return err
 }
 
