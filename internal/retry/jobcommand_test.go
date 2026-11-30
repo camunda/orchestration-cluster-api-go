@@ -425,3 +425,68 @@ func TestJobCommandTruncatedBodyIsUnknownOutcome(t *testing.T) {
 		_ = resp.Body.Close()
 	}
 }
+
+func traceOnly(base roundTripFunc) *TraceTransport {
+	return &TraceTransport{Base: base, IsJobCommand: func(*http.Request) bool { return true }}
+}
+
+func jobReq(t *testing.T, ctx context.Context, key string) *http.Request {
+	t.Helper()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://x/v2/jobs/"+key+"/completion", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return req
+}
+
+// Without an inner retry layer, a single attempt with an uncertain outcome
+// (502, 504, a transport error after send) must be recorded as unknown so a
+// swallowed command error is not mistaken for "not applied".
+func TestTraceTransportClassifiesSingleAttemptUnknown(t *testing.T) {
+	sentErr := errors.New("connection reset after send")
+	cases := map[string]roundTripFunc{
+		"502": func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 502, Body: http.NoBody, Request: r}, nil
+		},
+		"504": func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 504, Body: http.NoBody, Request: r}, nil
+		},
+		"post-send error": func(*http.Request) (*http.Response, error) { return nil, sentErr },
+	}
+	for name, base := range cases {
+		t.Run(name, func(t *testing.T) {
+			tr := &CommandTrace{}
+			_, _ = traceOnly(base).RoundTrip(jobReq(t, WithCommandTrace(context.Background(), tr), "1"))
+			if _, ok := tr.PossiblyApplied("1"); !ok {
+				t.Fatalf("command with unknown outcome not reported as possibly applied")
+			}
+		})
+	}
+}
+
+// Two commands returning the same error value must both be recorded: the
+// outer layer deduplicates by invocation, not error equality.
+func TestTraceTransportDedupesByInvocation(t *testing.T) {
+	shared := errors.New("same sentinel")
+	tr := &CommandTrace{}
+	ctx := WithCommandTrace(context.Background(), tr)
+	tt := traceOnly(func(*http.Request) (*http.Response, error) { return nil, shared })
+	_, _ = tt.RoundTrip(jobReq(t, ctx, "1"))
+	_, _ = tt.RoundTrip(jobReq(t, ctx, "2"))
+	if _, ok := tr.FailedWith("2", shared); !ok {
+		t.Fatalf("second command with an equal error was not recorded")
+	}
+}
+
+// An uncomparable error value must not panic the deduplication.
+type sliceErr []string
+
+func (e sliceErr) Error() string { return "slice" }
+
+func TestTraceTransportUncomparableError(t *testing.T) {
+	tr := &CommandTrace{}
+	ctx := WithCommandTrace(context.Background(), tr)
+	tt := traceOnly(func(*http.Request) (*http.Response, error) { return nil, sliceErr{"a"} })
+	_, _ = tt.RoundTrip(jobReq(t, ctx, "1"))
+	_, _ = tt.RoundTrip(jobReq(t, ctx, "2"))
+}

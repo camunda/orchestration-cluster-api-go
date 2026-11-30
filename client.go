@@ -181,8 +181,18 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 	}
 	// A 2xx/3xx with an error (e.g. a truncated body): the command may have
 	// been applied, so record the error and mark the traced command failed.
-	retry.AttachResponseReadError(resp, err)
-	return err
+	// A body-read failure is wrapped in *ResponseBodyError, as for 4xx/5xx.
+	if resp == nil {
+		return err
+	}
+	var apiErr *camundaapi.GenericOpenAPIError
+	if errors.As(err, &apiErr) {
+		retry.AttachResponseReadError(resp, err)
+		return err
+	}
+	rbe := &ResponseBodyError{Status: status, Err: err}
+	retry.AttachResponseReadError(resp, rbe)
+	return rbe
 }
 
 func buildAuthTransport(cfg *Config, clk auth.Clock) (*auth.Transport, error) {

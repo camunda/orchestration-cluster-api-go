@@ -109,8 +109,9 @@ func (c *CamundaClient) postJobAck(ctx context.Context, op, jobKey, suffix strin
 		// Propagate drain errors (truncated body, deadline expiry) exactly as
 		// the generated path's io.ReadAll would.
 		if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-			retry.AttachResponseReadError(resp, err)
-			return err
+			rbe := &ResponseBodyError{Status: resp.StatusCode, Err: err}
+			retry.AttachResponseReadError(resp, rbe)
+			return rbe
 		}
 	}
 	return nil

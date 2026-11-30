@@ -313,6 +313,10 @@ type TracedCommand struct {
 	resp *http.Response
 	// mapped is the error the SDK built from resp (see AttachResponseError).
 	mapped error
+	// invocation identifies the TraceTransport call that sent the command (0
+	// when none did), so the outer layer recognises a command an inner retry
+	// layer already recorded without comparing error values.
+	invocation uint64
 }
 
 // produced reports whether err is, or wraps, the error this command produced.
@@ -489,13 +493,15 @@ func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Res
 		f.Store(true)
 	}
 	p := strings.TrimSuffix(req.URL.Path, "/")
+	inv, _ := req.Context().Value(invocationKey{}).(uint64)
 	t.record(TracedCommand{
-		JobKey: path.Base(path.Dir(p)),
-		Kind:   path.Base(p),
-		Result: *result,
-		Failed: err != nil || resp == nil || resp.StatusCode >= 300,
-		err:    err,
-		resp:   resp,
+		JobKey:     path.Base(path.Dir(p)),
+		Kind:       path.Base(p),
+		Result:     *result,
+		Failed:     err != nil || resp == nil || resp.StatusCode >= 300,
+		err:        err,
+		resp:       resp,
+		invocation: inv,
 	})
 }
 
@@ -512,20 +518,37 @@ type TraceTransport struct {
 	IsJobCommand func(*http.Request) bool
 }
 
+// invocationKey carries the TraceTransport invocation a request belongs to.
+type invocationKey struct{}
+
+// invocations numbers TraceTransport calls; 0 is never issued.
+var invocations atomic.Uint64
+
 // RoundTrip implements http.RoundTripper.
 func (t *TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	base := t.Base
 	if base == nil {
 		base = http.DefaultTransport
 	}
-	resp, err := base.RoundTrip(req)
 	tr, _ := req.Context().Value(traceKey{}).(*CommandTrace)
 	if tr == nil || t.IsJobCommand == nil || !t.IsJobCommand(req) {
-		return resp, err
+		return base.RoundTrip(req)
 	}
-	if !tr.has(resp, err) {
-		// No inner retry layer recorded it (e.g. WithHTTPClient).
-		traceJobCommand(req, &JobCommandResult{}, resp, err)
+	inv := invocations.Add(1)
+	req = req.WithContext(context.WithValue(req.Context(), invocationKey{}, inv))
+	resp, err := base.RoundTrip(req)
+	if !tr.hasInvocation(inv) {
+		// No inner retry layer recorded it (e.g. WithHTTPClient): classify
+		// the single attempt the same way the retry layer would, without
+		// retrying, so an uncertain outcome is never treated as not applied.
+		result := &JobCommandResult{Attempts: 1}
+		if err != nil && !IsPreSendError(err) {
+			result.Unknown = true
+		}
+		if resp != nil && (resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusGatewayTimeout) {
+			result.Unknown = true
+		}
+		traceJobCommand(req, result, resp, err)
 	}
 	if resp != nil && resp.Body != nil && resp.Body != http.NoBody {
 		resp.Body = &tracedBody{ReadCloser: resp.Body, trace: tr, resp: resp}
@@ -533,16 +556,12 @@ func (t *TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, err
 }
 
-// has reports whether a command ending in resp (or, without one, err) is recorded.
-func (t *CommandTrace) has(resp *http.Response, err error) bool {
+// hasInvocation reports whether a command sent by TraceTransport call inv is recorded.
+func (t *CommandTrace) hasInvocation(inv uint64) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for i := range t.commands {
-		c := &t.commands[i]
-		if resp != nil && c.resp == resp {
-			return true
-		}
-		if resp == nil && err != nil && c.err == err {
+		if t.commands[i].invocation == inv {
 			return true
 		}
 	}
