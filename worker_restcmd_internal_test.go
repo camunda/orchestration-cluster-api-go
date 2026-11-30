@@ -3,6 +3,7 @@ package camunda
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,9 +17,15 @@ import (
 // first, or 404 is logged as "outcome unknown" and 400 as a warning.
 func TestRESTJobCommandsClassifyHTTPStatus(t *testing.T) {
 	cmds := map[string]func(c *CamundaClient, j *Job){
-		"complete job":    func(c *CamundaClient, j *Job) { c.restCompleteJob(context.Background(), j, nil) },
-		"fail job":        func(c *CamundaClient, j *Job) { c.restFailJob(context.Background(), j, nil) },
-		"throw job error": func(c *CamundaClient, j *Job) { c.restThrowError(context.Background(), j, &BpmnError{Code: "E"}) },
+		"complete job": func(c *CamundaClient, j *Job) {
+			c.restAck(context.Background(), j, nil, nil, c.resolveJobCommandRetry(nil))
+		},
+		"fail job": func(c *CamundaClient, j *Job) {
+			c.restAck(context.Background(), j, nil, errors.New("boom"), c.resolveJobCommandRetry(nil))
+		},
+		"throw job error": func(c *CamundaClient, j *Job) {
+			c.restAck(context.Background(), j, nil, &BpmnError{Code: "E"}, c.resolveJobCommandRetry(nil))
+		},
 	}
 	for name, run := range cmds {
 		for status, want := range map[int]string{

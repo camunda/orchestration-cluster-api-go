@@ -1,0 +1,430 @@
+package retry
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"path"
+	"strings"
+	"sync"
+	"time"
+)
+
+// JobCommandPolicy carries the per-call parts of the job-command retry rule
+// (camunda/orchestration-cluster-api-go#249) that the transport cannot derive
+// from the request: whether unfenced fail/throw-error may be retried after an
+// unknown outcome, and the job deadline that bounds such retries.
+//
+// The rule, by command and lease token:
+//
+//	command      token present           no token
+//	completion   not-applied + unknown   not-applied + unknown
+//	failure      not-applied + unknown   not-applied; unknown only when UnfencedWithinLease
+//	error        not-applied + unknown   same as failure
+//
+// not-applied is 429, 503 or a connection failure before send; unknown is 502,
+// 504 or a transport error after the request was sent.
+type JobCommandPolicy struct {
+	// UnfencedWithinLease retries unfenced failure/error commands after an
+	// unknown outcome while Now() is before Deadline - Margin. It has no effect
+	// when Deadline is zero.
+	UnfencedWithinLease bool
+	// Deadline is the job's activation deadline.
+	Deadline time.Time
+	// Margin is subtracted from Deadline.
+	Margin time.Duration
+	// Now reports the current time. Required when UnfencedWithinLease is set.
+	Now func() time.Time
+	// Result, if non-nil, receives what happened to the command.
+	Result *JobCommandResult
+	// Fenced marks the command as carrying a jobLeaseToken. Callers that know
+	// the job's lease (the SDK's own acks) set it, so fencing never depends on
+	// inspecting the request body. When unset the body is scanned instead.
+	Fenced bool
+}
+
+// JobCommandResult records the attempts of one job command.
+type JobCommandResult struct {
+	// Attempts is the number of requests sent (or tried) for the command.
+	Attempts int
+	// Settled is non-zero when a retry got 404 (or 409 on a fenced command) and
+	// was treated as done; it holds that status.
+	Settled int
+	// Unknown is set when any attempt had an unknown outcome (the command may
+	// have been applied), even if later attempts only got not-applied errors.
+	Unknown bool
+}
+
+type policyKey struct{}
+
+// WithJobCommandPolicy attaches p to ctx for the job command sent with it.
+func WithJobCommandPolicy(ctx context.Context, p JobCommandPolicy) context.Context {
+	return context.WithValue(ctx, policyKey{}, p)
+}
+
+func policyFrom(ctx context.Context) JobCommandPolicy {
+	p, _ := ctx.Value(policyKey{}).(JobCommandPolicy)
+	return p
+}
+
+// leaseDeadline returns the instant after which an unfenced retry must not be
+// sent, and whether the policy allows such retries at all.
+func (p JobCommandPolicy) leaseDeadline() (time.Time, bool) {
+	if !p.UnfencedWithinLease || p.Deadline.IsZero() || p.Now == nil {
+		return time.Time{}, false
+	}
+	return p.Deadline.Add(-p.Margin), true
+}
+
+// jobCommandKind returns the final path segment of a job command
+// ("completion", "failure" or "error").
+func jobCommandKind(req *http.Request) string {
+	return path.Base(strings.TrimSuffix(req.URL.Path, "/"))
+}
+
+// maxBodySniff bounds how much of a response body is buffered for inspection.
+const maxBodySniff = 8 << 20
+
+// hasLeaseToken reports whether the request body carries a non-empty top-level
+// jobLeaseToken. The body is read from a fresh GetBody copy, so the request
+// itself is left untouched, and it is decoded as a stream: the answer does not
+// depend on the body's size. A body that cannot be re-read or decoded counts
+// as unfenced.
+func hasLeaseToken(req *http.Request) bool {
+	if req.GetBody == nil {
+		return false
+	}
+	body, err := req.GetBody()
+	if err != nil || body == nil {
+		return false
+	}
+	defer func() { _ = body.Close() }()
+	dec := json.NewDecoder(body)
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return false
+	}
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		if k, _ := key.(string); k == "jobLeaseToken" {
+			var v *string
+			if dec.Decode(&v) != nil || v == nil {
+				return false
+			}
+			return *v != ""
+		}
+		var skip json.RawMessage
+		if dec.Decode(&skip) != nil {
+			return false
+		}
+	}
+	return false
+}
+
+// settledResponse replaces a 404/409 received on a retry: the command was
+// applied by an earlier attempt, the job is gone, or (fenced) it has been
+// re-activated. All of these mean the command is done.
+func settledResponse(req *http.Request) *http.Response {
+	return &http.Response{
+		Status:        "204 No Content",
+		StatusCode:    http.StatusNoContent,
+		Proto:         "HTTP/1.1",
+		ProtoMajor:    1,
+		ProtoMinor:    1,
+		Header:        http.Header{},
+		Body:          http.NoBody,
+		ContentLength: 0,
+		Request:       req,
+	}
+}
+
+// jobCommandRoundTrip applies the job-command retry rule.
+func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.Response, err error) {
+	ctx := req.Context()
+	policy := policyFrom(ctx)
+	fenced := policy.Fenced || hasLeaseToken(req)
+	kind := jobCommandKind(req)
+	retryUnknown := fenced || kind == "completion"
+	stopAt, withinLease := policy.leaseDeadline()
+	result := policy.Result
+	if result == nil {
+		result = &JobCommandResult{}
+	}
+	defer func() { traceJobCommand(req, result, resp, err) }()
+
+	// canRetryUnknown reports whether an unknown outcome may be retried now,
+	// after waiting delay.
+	canRetryUnknown := func(delay time.Duration) bool {
+		if retryUnknown {
+			return true
+		}
+		return withinLease && policy.Now().Add(delay).Before(stopAt)
+	}
+
+	// pastCutoff reports whether an unfenced fail/error retry may no longer be
+	// sent because an earlier attempt's outcome is unknown and the lease cutoff
+	// has been reached (or within-lease retries are off).
+	// In within-lease mode every retry of an unfenced fail/error is bounded by
+	// the lease, not-applied ones included: after deadline - margin another
+	// worker may hold the job, whatever the previous attempt's outcome.
+	leaseBound := !retryUnknown && withinLease
+	pastCutoff := func() bool {
+		if leaseBound {
+			return !policy.Now().Before(stopAt)
+		}
+		if retryUnknown || !result.Unknown {
+			return false
+		}
+		return true
+	}
+
+	var lastResp *http.Response
+	var lastErr error
+	for attempt := 0; attempt < max; attempt++ {
+		if attempt > 0 {
+			if req.Body != nil {
+				if req.GetBody == nil {
+					break
+				}
+				body, err := req.GetBody()
+				if err != nil {
+					break
+				}
+				req.Body = body
+			}
+			delay := t.backoff(attempt - 1)
+			// Do not sleep into the lease cutoff only to give up after waking.
+			if leaseBound && !policy.Now().Add(delay).Before(stopAt) {
+				break
+			}
+			if err := t.doSleep(ctx, delay); err != nil {
+				return nil, err
+			}
+			// Recheck right before sending: backoff may wake late, and a
+			// not-applied attempt after an unknown one must not bypass the cutoff.
+			if pastCutoff() {
+				break
+			}
+		}
+
+		result.Attempts = attempt + 1
+		resp, err := t.base().RoundTrip(req)
+		last := attempt == max-1
+		if err != nil {
+			lastErr, lastResp = err, nil
+			if !IsPreSendError(err) {
+				result.Unknown = true
+			}
+			// Stop when the request itself is done; a transport-local
+			// deadline (e.g. ResponseHeaderTimeout) follows the retry rule.
+			if ctx.Err() != nil || errors.Is(err, context.Canceled) || last {
+				return nil, err
+			}
+			if !IsPreSendError(err) && !canRetryUnknown(t.peekBackoff(attempt)) {
+				return nil, err
+			}
+			continue
+		}
+
+		if attempt > 0 && (resp.StatusCode == http.StatusNotFound || (fenced && resp.StatusCode == http.StatusConflict)) {
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+			result.Settled = resp.StatusCode
+			if t.OnSettled != nil {
+				t.OnSettled(req, resp.StatusCode, attempt+1)
+			}
+			return settledResponse(req), nil
+		}
+
+		// Any 5xx other than 503 (not applied) leaves the outcome unknown;
+		// only 502/504 are retried, but all are traced as unknown.
+		if resp.StatusCode >= 500 && resp.StatusCode != http.StatusServiceUnavailable {
+			result.Unknown = true
+		}
+		var retryable bool
+		switch {
+		case IsNotAppliedStatus(resp.StatusCode):
+			retryable = true
+		case resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusGatewayTimeout:
+			retryable = canRetryUnknown(t.peekBackoff(attempt))
+		}
+		if !retryable || last {
+			return resp, nil
+		}
+		// Buffer the body so the retained response is still readable if the
+		// loop ends without another send (cutoff reached, body not re-readable).
+		data, _ := io.ReadAll(io.LimitReader(resp.Body, maxBodySniff))
+		_ = resp.Body.Close()
+		resp.Body = io.NopCloser(bytes.NewReader(data))
+		lastResp, lastErr = resp, nil
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return lastResp, nil
+}
+
+// peekBackoff is the largest delay the next attempt can wait, used to decide
+// whether that attempt would still land before the lease deadline.
+func (t *Transport) peekBackoff(attempt int) time.Duration {
+	shift := attempt
+	if shift > 30 {
+		shift = 30
+	}
+	exp := t.Cfg.BaseDelay * (1 << uint(shift))
+	if exp <= 0 || exp > t.Cfg.MaxDelay {
+		exp = t.Cfg.MaxDelay
+	}
+	return exp
+}
+
+// TracedCommand is one job command recorded by a CommandTrace.
+type TracedCommand struct {
+	// JobKey is the job the command targeted (from the request path).
+	JobKey string
+	// Kind is the command's path segment ("completion", "failure" or "error").
+	Kind string
+	// Result is what happened across the command's attempts.
+	Result JobCommandResult
+	// Failed is set when the command ended in an error or a non-2xx response.
+	Failed bool
+	// Logged is set when the caller already logged the command's failure
+	// (see MarkLogged), so the worker does not log it again.
+	Logged bool
+
+	// err is the transport error the command ended in, if any.
+	err error
+	// resp is the response the command ended in, if any.
+	resp *http.Response
+	// mapped is the error the SDK built from resp (see AttachResponseError).
+	mapped error
+}
+
+// produced reports whether err is, or wraps, the error this command produced.
+func (c *TracedCommand) produced(err error) bool {
+	return (c.err != nil && errors.Is(err, c.err)) || (c.mapped != nil && errors.Is(err, c.mapped))
+}
+
+// CommandTrace records every job command sent with a context, so a worker can
+// recognise an error a handler got from a command on its own job even when the
+// command was sent through a call that does not mark its errors.
+type CommandTrace struct {
+	mu       sync.Mutex
+	commands []TracedCommand
+}
+
+type traceKey struct{}
+
+// WithCommandTrace attaches t to ctx; job commands sent with ctx are recorded in it.
+func WithCommandTrace(ctx context.Context, t *CommandTrace) context.Context {
+	return context.WithValue(ctx, traceKey{}, t)
+}
+
+// FailedWith returns the most recent failed command for jobKey whose error err
+// is or wraps. A handler error unrelated to the command (the handler caught the
+// command's error and returned another one) matches nothing.
+func (t *CommandTrace) FailedWith(jobKey string, err error) (TracedCommand, bool) {
+	if t == nil || err == nil {
+		return TracedCommand{}, false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := len(t.commands) - 1; i >= 0; i-- {
+		if c := &t.commands[i]; c.JobKey == jobKey && c.Failed && c.produced(err) {
+			return *c, true
+		}
+	}
+	return TracedCommand{}, false
+}
+
+// PossiblyApplied returns the most recent command for jobKey that may have
+// been applied: it succeeded, a retry found it settled (404/409), it ended in a
+// 2xx the SDK could not read, or any attempt had an unknown outcome. After such
+// a command the job must get no second terminal command.
+func (t *CommandTrace) PossiblyApplied(jobKey string) (TracedCommand, bool) {
+	if t == nil {
+		return TracedCommand{}, false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := len(t.commands) - 1; i >= 0; i-- {
+		c := &t.commands[i]
+		if c.JobKey != jobKey {
+			continue
+		}
+		if !c.Failed || c.Result.Unknown || c.Result.Settled != 0 || (c.resp != nil && c.resp.StatusCode < 300) {
+			return *c, true
+		}
+	}
+	return TracedCommand{}, false
+}
+
+// MarkLogged records that the most recent failed command for jobKey sent with
+// ctx had its failure logged by the caller.
+func MarkLogged(ctx context.Context, jobKey string) {
+	t, _ := ctx.Value(traceKey{}).(*CommandTrace)
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := len(t.commands) - 1; i >= 0; i-- {
+		if c := &t.commands[i]; c.JobKey == jobKey && c.Failed {
+			c.Logged = true
+			return
+		}
+	}
+}
+
+// AttachResponseError records mapped as the error built from resp, so a traced
+// command that ended in resp is recognised by that error.
+func AttachResponseError(resp *http.Response, mapped error) {
+	if resp == nil || resp.Request == nil || mapped == nil {
+		return
+	}
+	t, _ := resp.Request.Context().Value(traceKey{}).(*CommandTrace)
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := range t.commands {
+		if t.commands[i].resp == resp {
+			t.commands[i].mapped = mapped
+			t.commands[i].Failed = true
+		}
+	}
+}
+
+func (t *CommandTrace) record(c TracedCommand) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.commands = append(t.commands, c)
+}
+
+// traceJobCommand records the command sent with req in the context's trace.
+func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Response, err error) {
+	t, _ := req.Context().Value(traceKey{}).(*CommandTrace)
+	if t == nil {
+		return
+	}
+	// A custom transport may omit Response.Request; set it so
+	// AttachResponseError can still match the mapped error to this command.
+	if resp != nil && resp.Request == nil {
+		resp.Request = req
+	}
+	p := strings.TrimSuffix(req.URL.Path, "/")
+	t.record(TracedCommand{
+		JobKey: path.Base(path.Dir(p)),
+		Kind:   path.Base(p),
+		Result: *result,
+		Failed: err != nil || resp == nil || resp.StatusCode >= 300,
+		err:    err,
+		resp:   resp,
+	})
+}

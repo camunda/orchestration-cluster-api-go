@@ -95,6 +95,26 @@ func WithRetry(rc RetryConfig) Option {
 	return func(c *Config) { c.Retry = rc }
 }
 
+// WithJobCommandRetry sets the client-wide job-command retry configuration,
+// overriding CAMUNDA_JOB_COMMAND_RETRY_UNFENCED and
+// CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS. An empty mode means
+// UnfencedRetryOff; a zero LeaseMargin keeps the resolved margin. A job worker
+// can override it with WithWorkerJobCommandRetry / WithStreamJobCommandRetry.
+func WithJobCommandRetry(jc JobCommandRetryConfig) Option {
+	return func(c *Config) {
+		// Resolve into a fresh copy: the captured jc must stay untouched so a
+		// reused Option resolves against each client's own config.
+		resolved := jc
+		if resolved.UnfencedFailAndError == "" {
+			resolved.UnfencedFailAndError = UnfencedRetryOff
+		}
+		if resolved.LeaseMargin == 0 {
+			resolved.LeaseMargin = c.JobCommandRetry.LeaseMargin
+		}
+		c.JobCommandRetry = resolved
+	}
+}
+
 // WithDefaultTenantID sets the default tenant id applied to tenant-scoped
 // commands (deploy, create process instance, publish/correlate message,
 // broadcast signal, evaluate decision/expression/conditionals, activate jobs)

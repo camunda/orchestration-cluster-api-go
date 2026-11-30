@@ -4,17 +4,20 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func jobCommandReq(t *testing.T, url string) *http.Request {
 	t.Helper()
-	r, err := http.NewRequestWithContext(context.Background(), http.MethodPost, url+"/v2/jobs/1/completion", bytes.NewReader([]byte(`{}`)))
+	r, err := http.NewRequestWithContext(context.Background(), http.MethodPost, url+"/v2/jobs/1/failure", bytes.NewReader([]byte(`{}`)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,6 +154,280 @@ func TestNonIdempotentRetriesPreSendErrorAfterOtherConnection(t *testing.T) {
 		_, _ = strictTransport(rt).RoundTrip(jobCommandReq(t, "http://example"))
 		if rt.n.Load() != 4 {
 			t.Errorf("%v: attempts = %d, want 4", err, rt.n.Load())
+		}
+	}
+}
+
+func jobCmd(t *testing.T, kind, body string, ctx context.Context) *http.Request {
+	t.Helper()
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://example/v2/jobs/7/"+kind, bytes.NewReader([]byte(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+const leased = `{"jobLeaseToken":"tok-1"}`
+
+// The command table of #249: which commands are retried after an unknown
+// outcome (504), by command and lease token, with the unfenced switch off.
+func TestJobCommandUnknownOutcomeTable(t *testing.T) {
+	for _, tc := range []struct {
+		kind, body string
+		calls      int
+	}{
+		{"completion", `{}`, 2},
+		{"completion", leased, 2},
+		{"failure", `{"retries":1}`, 1},
+		{"failure", `{"retries":1,"jobLeaseToken":""}`, 1},
+		{"failure", leased, 2},
+		{"error", `{"errorCode":"E"}`, 1},
+		{"error", leased, 2},
+	} {
+		stub := &stubRT{statuses: []int{http.StatusGatewayTimeout, http.StatusNoContent}}
+		resp, err := strictTransport(stub).RoundTrip(jobCmd(t, tc.kind, tc.body, context.Background()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if stub.calls != tc.calls {
+			t.Errorf("%s %s: calls = %d, want %d", tc.kind, tc.body, stub.calls, tc.calls)
+		}
+	}
+}
+
+// A post-send transport error on a completion is retried too.
+func TestJobCommandCompletionRetriesPostSendError(t *testing.T) {
+	rt := &errRoundTripper{err: errors.New("read: connection reset")}
+	_, _ = strictTransport(rt).RoundTrip(jobCmd(t, "completion", `{}`, context.Background()))
+	if rt.n.Load() != 4 {
+		t.Fatalf("attempts = %d, want 4", rt.n.Load())
+	}
+}
+
+// 404 on a retry of any command, and 409 on a retry of a fenced command, mean
+// the command is done: the caller gets 204 and OnSettled is told.
+func TestJobCommandRetrySettled(t *testing.T) {
+	for _, tc := range []struct {
+		kind, body string
+		second     int
+		want       int
+	}{
+		{"completion", `{}`, http.StatusNotFound, http.StatusNoContent},
+		{"failure", leased, http.StatusNotFound, http.StatusNoContent},
+		{"completion", leased, http.StatusConflict, http.StatusNoContent},
+		{"error", leased, http.StatusConflict, http.StatusNoContent},
+		// Unfenced: a 409 is a real conflict, not a superseded lease.
+		{"completion", `{}`, http.StatusConflict, http.StatusConflict},
+	} {
+		stub := &stubRT{statuses: []int{http.StatusGatewayTimeout, tc.second}}
+		tr := strictTransport(stub)
+		var settled int
+		tr.OnSettled = func(_ *http.Request, status, _ int) { settled = status }
+		res := &JobCommandResult{}
+		ctx := WithJobCommandPolicy(context.Background(), JobCommandPolicy{Result: res})
+		resp, err := tr.RoundTrip(jobCmd(t, tc.kind, tc.body, ctx))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != tc.want {
+			t.Errorf("%s %d: status = %d, want %d", tc.kind, tc.second, resp.StatusCode, tc.want)
+		}
+		if tc.want == http.StatusNoContent && (settled != tc.second || res.Settled != tc.second) {
+			t.Errorf("%s %d: settled = %d/%d", tc.kind, tc.second, settled, res.Settled)
+		}
+	}
+	// A 404 on the first attempt is the server's answer, not a settled retry.
+	stub := &stubRT{statuses: []int{http.StatusNotFound}}
+	resp, _ := strictTransport(stub).RoundTrip(jobCmd(t, "completion", `{}`, context.Background()))
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("first-attempt 404 became %d", resp.StatusCode)
+	}
+}
+
+// within-lease retries an unfenced failJob after an unknown outcome, and stops
+// once the next attempt could land after deadline - margin.
+func TestJobCommandWithinLeaseStopsAtDeadlineMinusMargin(t *testing.T) {
+	start := time.Unix(1000, 0)
+	now := start
+	stub := &stubRT{statuses: []int{http.StatusGatewayTimeout}}
+	tr := strictTransport(stub)
+	tr.Cfg = Config{MaxAttempts: 10, BaseDelay: time.Second, MaxDelay: time.Second}
+	// Each attempt advances the clock by one second.
+	base := tr.Base
+	tr.Base = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		now = now.Add(time.Second)
+		return base.RoundTrip(r)
+	})
+	res := &JobCommandResult{}
+	ctx := WithJobCommandPolicy(context.Background(), JobCommandPolicy{
+		UnfencedWithinLease: true,
+		Deadline:            start.Add(10 * time.Second),
+		Margin:              2 * time.Second,
+		Now:                 func() time.Time { return now },
+		Result:              res,
+	})
+	resp, err := tr.RoundTrip(jobCmd(t, "failure", `{"retries":1}`, ctx))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	// Stop at start+8s. Attempts land at 1s..7s: after attempt 7 (now=7s) the
+	// next would need up to 1s of backoff, reaching 8s, so it is not sent.
+	if stub.calls != 7 {
+		t.Fatalf("calls = %d, want 7", stub.calls)
+	}
+	if res.Attempts != stub.calls {
+		t.Fatalf("Attempts = %d, calls = %d", res.Attempts, stub.calls)
+	}
+
+	// Past deadline - margin from the start: no retry at all.
+	stub2 := &stubRT{statuses: []int{http.StatusGatewayTimeout}}
+	tr2 := strictTransport(stub2)
+	ctx2 := WithJobCommandPolicy(context.Background(), JobCommandPolicy{
+		UnfencedWithinLease: true,
+		Deadline:            start.Add(time.Second),
+		Margin:              2 * time.Second,
+		Now:                 func() time.Time { return start },
+	})
+	resp, _ = tr2.RoundTrip(jobCmd(t, "error", `{"errorCode":"E"}`, ctx2))
+	_ = resp.Body.Close()
+	if stub2.calls != 1 {
+		t.Fatalf("past deadline: calls = %d, want 1", stub2.calls)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// lateSleeper wakes from backoff late: each Sleep advances now by jump.
+type lateSleeper struct {
+	now  *time.Time
+	jump time.Duration
+}
+
+func (s lateSleeper) Sleep(context.Context, time.Duration) error {
+	*s.now = s.now.Add(s.jump)
+	return nil
+}
+
+// After an unknown outcome, an unfenced within-lease retry is not sent once the
+// cutoff has passed, whether the backoff woke late or an intervening
+// not-applied attempt (429/503/pre-send) would otherwise be retried blindly.
+// The retained response stays readable and the uncertainty is recorded.
+func TestJobCommandWithinLeaseRechecksCutoffBeforeEverySend(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		statuses []int
+		want     int
+	}{
+		{"late wake after unknown", []int{http.StatusGatewayTimeout, http.StatusNoContent}, 1},
+		{"not-applied after unknown", []int{http.StatusGatewayTimeout, http.StatusServiceUnavailable, http.StatusNoContent}, 2},
+		{"post-send error after unknown", []int{0, http.StatusNoContent}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			start := time.Unix(1000, 0)
+			now := start
+			stub := &stubRT{statuses: tc.statuses, err: errors.New("reset"),
+				bodies: []string{`{"title":"first"}`, `{"title":"second"}`}}
+			tr := strictTransport(stub)
+			tr.Cfg = Config{MaxAttempts: 10, BaseDelay: time.Millisecond, MaxDelay: time.Millisecond}
+			jump := 5 * time.Second
+			if tc.want == 2 {
+				// First retry (after the unknown) lands in time; the next one
+				// (after the 503) would land past the cutoff.
+				jump = 3 * time.Second
+			}
+			tr.Clock = lateSleeper{now: &now, jump: jump}
+			res := &JobCommandResult{}
+			ctx := WithJobCommandPolicy(context.Background(), JobCommandPolicy{
+				UnfencedWithinLease: true,
+				Deadline:            start.Add(6 * time.Second),
+				Margin:              2 * time.Second,
+				Now:                 func() time.Time { return now },
+				Result:              res,
+			})
+			resp, err := tr.RoundTrip(jobCmd(t, "failure", `{"retries":1}`, ctx))
+			if stub.calls != tc.want {
+				t.Fatalf("calls = %d, want %d", stub.calls, tc.want)
+			}
+			if !res.Unknown {
+				t.Fatal("Unknown = false, want true")
+			}
+			if resp != nil {
+				b, _ := io.ReadAll(resp.Body)
+				_ = resp.Body.Close()
+				if resp.StatusCode == http.StatusNoContent || len(b) == 0 {
+					t.Fatalf("status %d body %q, want retained error response", resp.StatusCode, b)
+				}
+			} else if err == nil {
+				t.Fatal("nil response and nil error")
+			}
+		})
+	}
+}
+
+// A transport-local deadline (e.g. ResponseHeaderTimeout) while the request
+// context is still live follows the job-command rule; a done context stops.
+func TestJobCommandTransportDeadlineRetried(t *testing.T) {
+	rt := &errRoundTripper{err: fmt.Errorf("timeout awaiting response headers: %w", context.DeadlineExceeded)}
+	_, _ = strictTransport(rt).RoundTrip(jobCmd(t, "completion", `{}`, context.Background()))
+	if rt.n.Load() != 4 {
+		t.Fatalf("attempts = %d, want 4", rt.n.Load())
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	rt = &errRoundTripper{err: context.Canceled}
+	_, _ = strictTransport(rt).RoundTrip(jobCmd(t, "completion", `{}`, ctx))
+	if rt.n.Load() != 1 {
+		t.Fatalf("attempts after cancel = %d, want 1", rt.n.Load())
+	}
+}
+
+// Fencing follows the lease token, not the body size: a leased command whose
+// body exceeds 8 MiB is still retried after a 504, whether the token is found
+// in the body or declared by the policy.
+func TestFencedLargeBodyRetriedAfterUnknown(t *testing.T) {
+	big := `{"variables":{"blob":"` + strings.Repeat("x", 9<<20) + `"},"jobLeaseToken":"tok"}`
+	for name, tc := range map[string]struct {
+		body   string
+		policy JobCommandPolicy
+	}{
+		"token in large body": {body: big},
+		"policy fenced":       {body: `{"variables":{"blob":"` + strings.Repeat("x", 9<<20) + `"}}`, policy: JobCommandPolicy{Fenced: true}},
+	} {
+		stub := &stubRT{statuses: []int{http.StatusGatewayTimeout, http.StatusNoContent}}
+		ctx := WithJobCommandPolicy(context.Background(), tc.policy)
+		r, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://example/v2/jobs/1/failure", strings.NewReader(tc.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := strictTransport(stub).RoundTrip(r)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		_ = resp.Body.Close()
+		if stub.calls != 2 {
+			t.Errorf("%s: calls = %d, want 2", name, stub.calls)
+		}
+	}
+}
+
+// An empty or absent token, or a non-object body, is unfenced.
+func TestHasLeaseTokenShapes(t *testing.T) {
+	for body, want := range map[string]bool{
+		`{"jobLeaseToken":"t"}`:                 true,
+		`{"a":{"jobLeaseToken":"t"}}`:           false,
+		`{"jobLeaseToken":""}`:                  false,
+		`{"jobLeaseToken":null}`:                false,
+		`[]`:                                    false,
+		`{"a":[1,{"b":2}],"jobLeaseToken":"t"}`: true,
+	} {
+		r, _ := http.NewRequest(http.MethodPost, "http://x", strings.NewReader(body))
+		if got := hasLeaseToken(r); got != want {
+			t.Errorf("%s: got %v, want %v", body, got, want)
 		}
 	}
 }

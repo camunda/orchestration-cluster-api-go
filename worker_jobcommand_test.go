@@ -13,15 +13,15 @@ import (
 	camunda "github.com/camunda/orchestration-cluster-api-go/v10"
 )
 
-// A job command whose outcome is unknown (504) is sent once and is not followed by
-// failJob; one that was not applied (429, 503) is retried.
+// A completion is retried after a not-applied (429, 503) or unknown (502, 504)
+// outcome and is never followed by failJob.
 func TestJobWorkerCompletionRetryPolicy(t *testing.T) {
 	for _, tc := range []struct {
 		status      int
 		completions int32
 	}{
-		{http.StatusGatewayTimeout, 1},
-		{http.StatusBadGateway, 1},
+		{http.StatusGatewayTimeout, 2},
+		{http.StatusBadGateway, 2},
 		{http.StatusServiceUnavailable, 2},
 		{http.StatusTooManyRequests, 2},
 	} {

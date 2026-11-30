@@ -53,7 +53,7 @@ func TestInvokeHandlerConvertsPanicToError(t *testing.T) {
 
 	for name, h := range tests {
 		t.Run(name, func(t *testing.T) {
-			vars, err := client.invokeHandler(context.Background(), h, job)
+			vars, err := client.invokeHandler(context.Background(), h, job, nil)
 			if err == nil {
 				t.Fatal("invokeHandler returned no error for a panicking handler")
 			}
@@ -82,7 +82,7 @@ func TestInvokeHandlerPassesThroughNormalOutcomes(t *testing.T) {
 	vars, err := client.invokeHandler(context.Background(),
 		func(context.Context, *Job) (map[string]any, error) {
 			return map[string]any{"ok": true}, nil
-		}, job)
+		}, job, nil)
 	if err != nil {
 		t.Fatalf("invokeHandler: %v", err)
 	}
@@ -92,13 +92,13 @@ func TestInvokeHandlerPassesThroughNormalOutcomes(t *testing.T) {
 
 	sentinel := errors.New("ordinary failure")
 	if _, err := client.invokeHandler(context.Background(),
-		func(context.Context, *Job) (map[string]any, error) { return nil, sentinel }, job); !errors.Is(err, sentinel) {
+		func(context.Context, *Job) (map[string]any, error) { return nil, sentinel }, job, nil); !errors.Is(err, sentinel) {
 		t.Errorf("error = %v, want the handler's own error", err)
 	}
 
 	bpmn := &BpmnError{Code: "E1"}
 	_, err = client.invokeHandler(context.Background(),
-		func(context.Context, *Job) (map[string]any, error) { return nil, bpmn }, job)
+		func(context.Context, *Job) (map[string]any, error) { return nil, bpmn }, job, nil)
 	var got *BpmnError
 	if !errors.As(err, &got) {
 		t.Errorf("error %v is no longer a *BpmnError; throw-error routing would break", err)
@@ -119,7 +119,7 @@ func TestInvokeHandlerLogsThePanicValueAndStack(t *testing.T) {
 
 	_, err = client.invokeHandler(context.Background(),
 		func(context.Context, *Job) (map[string]any, error) { panic(streamPanicSentinel) },
-		&Job{key: "123", jobType: "demo-task"})
+		&Job{key: "123", jobType: "demo-task"}, nil)
 	if err == nil {
 		t.Fatal("expected an error")
 	}
@@ -158,7 +158,7 @@ func TestInvokeHandlerLoggingResistsRecordInjection(t *testing.T) {
 		func(context.Context, *Job) (map[string]any, error) {
 			panic("legitimate detail" + forged)
 		},
-		&Job{key: "123\nalso-forged", jobType: "demo\ntask"})
+		&Job{key: "123\nalso-forged", jobType: "demo\ntask"}, nil)
 	if err == nil {
 		t.Fatal("expected an error")
 	}

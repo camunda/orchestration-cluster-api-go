@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"time"
 
 	camundaapi "github.com/camunda/orchestration-cluster-api-go/v10/client"
 	"github.com/camunda/orchestration-cluster-api-go/v10/pb"
@@ -21,6 +22,7 @@ type Job struct {
 	customHeaders      map[string]any
 	variables          map[string]any
 	leaseToken         string
+	deadline           time.Time
 	clock              Clock
 }
 
@@ -59,6 +61,10 @@ func (j *Job) RawVariables() map[string]any { return j.variables }
 // LeaseToken returns the activation lease token, or "" if the job was not leased.
 func (j *Job) LeaseToken() string { return j.leaseToken }
 
+// Deadline returns when the job's activation expires (the zero time if unknown).
+// After it the job can be re-activated by another worker.
+func (j *Job) Deadline() time.Time { return j.deadline }
+
 // Clock returns the worker's clock. A handler that needs to wait should use this
 // rather than time.Sleep, so an injected clock controls it.
 //
@@ -90,6 +96,7 @@ func newRESTJob(aj camundaapi.ActivatedJobResult, clock Clock) *Job {
 		customHeaders:      nonNilMap(aj.GetCustomHeaders()),
 		variables:          nonNilMap(aj.GetVariables()),
 		leaseToken:         string(aj.GetJobLeaseToken()),
+		deadline:           epochMillis(aj.GetDeadline()),
 		clock:              clock,
 	}
 }
@@ -106,8 +113,17 @@ func newGRPCJob(aj *pb.ActivatedJob, clock Clock) *Job {
 		customHeaders:      parseJSONObject(aj.GetCustomHeaders()),
 		variables:          parseJSONObject(aj.GetVariables()),
 		leaseToken:         aj.GetJobLeaseToken(),
+		deadline:           epochMillis(aj.GetDeadline()),
 		clock:              clock,
 	}
+}
+
+// epochMillis converts an epoch-millisecond deadline; 0 is the zero time.
+func epochMillis(ms int64) time.Time {
+	if ms <= 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(ms)
 }
 
 // parseJSONObject decodes a JSON object into a map. It never returns nil: an empty
