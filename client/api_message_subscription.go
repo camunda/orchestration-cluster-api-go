@@ -55,6 +55,13 @@ func (a *MessageSubscriptionAPIService) SearchCorrelatedMessageSubscriptions(ctx
 //
 //	@return CorrelatedMessageSubscriptionSearchQueryResult
 func (a *MessageSubscriptionAPIService) SearchCorrelatedMessageSubscriptionsExecute(r ApiSearchCorrelatedMessageSubscriptionsRequest) (*CorrelatedMessageSubscriptionSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchCorrelatedMessageSubscriptionsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *MessageSubscriptionAPIService) searchCorrelatedMessageSubscriptionsExecuteUnmarked(r ApiSearchCorrelatedMessageSubscriptionsRequest) (*CorrelatedMessageSubscriptionSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -64,7 +71,7 @@ func (a *MessageSubscriptionAPIService) SearchCorrelatedMessageSubscriptionsExec
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "MessageSubscriptionAPIService.SearchCorrelatedMessageSubscriptions")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/correlated-message-subscriptions/search"
@@ -221,6 +228,13 @@ func (a *MessageSubscriptionAPIService) SearchMessageSubscriptions(ctx context.C
 //
 //	@return MessageSubscriptionSearchQueryResult
 func (a *MessageSubscriptionAPIService) SearchMessageSubscriptionsExecute(r ApiSearchMessageSubscriptionsRequest) (*MessageSubscriptionSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchMessageSubscriptionsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *MessageSubscriptionAPIService) searchMessageSubscriptionsExecuteUnmarked(r ApiSearchMessageSubscriptionsRequest) (*MessageSubscriptionSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -230,7 +244,7 @@ func (a *MessageSubscriptionAPIService) SearchMessageSubscriptionsExecute(r ApiS
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "MessageSubscriptionAPIService.SearchMessageSubscriptions")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/message-subscriptions/search"

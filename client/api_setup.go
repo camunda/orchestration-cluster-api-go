@@ -55,6 +55,13 @@ func (a *SetupAPIService) CreateAdminUser(ctx context.Context) ApiCreateAdminUse
 //
 //	@return UserCreateResult
 func (a *SetupAPIService) CreateAdminUserExecute(r ApiCreateAdminUserRequest) (*UserCreateResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.createAdminUserExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *SetupAPIService) createAdminUserExecuteUnmarked(r ApiCreateAdminUserRequest) (*UserCreateResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -64,7 +71,7 @@ func (a *SetupAPIService) CreateAdminUserExecute(r ApiCreateAdminUserRequest) (*
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "SetupAPIService.CreateAdminUser")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/setup/user"

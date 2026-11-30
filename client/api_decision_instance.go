@@ -57,6 +57,13 @@ func (a *DecisionInstanceAPIService) DeleteDecisionInstance(ctx context.Context,
 
 // Execute executes the request
 func (a *DecisionInstanceAPIService) DeleteDecisionInstanceExecute(r ApiDeleteDecisionInstanceRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.deleteDecisionInstanceExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *DecisionInstanceAPIService) deleteDecisionInstanceExecuteUnmarked(r ApiDeleteDecisionInstanceRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -65,7 +72,7 @@ func (a *DecisionInstanceAPIService) DeleteDecisionInstanceExecute(r ApiDeleteDe
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DecisionInstanceAPIService.DeleteDecisionInstance")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/decision-instances/{decisionEvaluationKey}/deletion"
@@ -211,6 +218,13 @@ func (a *DecisionInstanceAPIService) DeleteDecisionInstancesBatchOperation(ctx c
 //
 //	@return BatchOperationCreatedResult
 func (a *DecisionInstanceAPIService) DeleteDecisionInstancesBatchOperationExecute(r ApiDeleteDecisionInstancesBatchOperationRequest) (*BatchOperationCreatedResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.deleteDecisionInstancesBatchOperationExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *DecisionInstanceAPIService) deleteDecisionInstancesBatchOperationExecuteUnmarked(r ApiDeleteDecisionInstancesBatchOperationRequest) (*BatchOperationCreatedResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -220,7 +234,7 @@ func (a *DecisionInstanceAPIService) DeleteDecisionInstancesBatchOperationExecut
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DecisionInstanceAPIService.DeleteDecisionInstancesBatchOperation")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/decision-instances/deletion"
@@ -362,6 +376,13 @@ func (a *DecisionInstanceAPIService) GetDecisionInstance(ctx context.Context, de
 //
 //	@return DecisionInstanceGetQueryResult
 func (a *DecisionInstanceAPIService) GetDecisionInstanceExecute(r ApiGetDecisionInstanceRequest) (*DecisionInstanceGetQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getDecisionInstanceExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *DecisionInstanceAPIService) getDecisionInstanceExecuteUnmarked(r ApiGetDecisionInstanceRequest) (*DecisionInstanceGetQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -371,7 +392,7 @@ func (a *DecisionInstanceAPIService) GetDecisionInstanceExecute(r ApiGetDecision
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DecisionInstanceAPIService.GetDecisionInstance")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/decision-instances/{decisionEvaluationInstanceKey}"
@@ -529,6 +550,13 @@ func (a *DecisionInstanceAPIService) SearchDecisionInstances(ctx context.Context
 //
 //	@return DecisionInstanceSearchQueryResult
 func (a *DecisionInstanceAPIService) SearchDecisionInstancesExecute(r ApiSearchDecisionInstancesRequest) (*DecisionInstanceSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchDecisionInstancesExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *DecisionInstanceAPIService) searchDecisionInstancesExecuteUnmarked(r ApiSearchDecisionInstancesRequest) (*DecisionInstanceSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -538,7 +566,7 @@ func (a *DecisionInstanceAPIService) SearchDecisionInstancesExecute(r ApiSearchD
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DecisionInstanceAPIService.SearchDecisionInstances")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/decision-instances/search"

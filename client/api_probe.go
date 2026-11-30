@@ -64,6 +64,13 @@ func (a *ProbeAPIService) ActivateProbes(ctx context.Context) ApiActivateProbesR
 //
 //	@return ProbeActivationResult
 func (a *ProbeAPIService) ActivateProbesExecute(r ApiActivateProbesRequest) (*ProbeActivationResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.activateProbesExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ProbeAPIService) activateProbesExecuteUnmarked(r ApiActivateProbesRequest) (*ProbeActivationResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -73,7 +80,7 @@ func (a *ProbeAPIService) ActivateProbesExecute(r ApiActivateProbesRequest) (*Pr
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProbeAPIService.ActivateProbes")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/probes/activation"
@@ -237,6 +244,13 @@ func (a *ProbeAPIService) AnswerProbe(ctx context.Context, probeKey ProbeKey) Ap
 
 // Execute executes the request
 func (a *ProbeAPIService) AnswerProbeExecute(r ApiAnswerProbeRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.answerProbeExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *ProbeAPIService) answerProbeExecuteUnmarked(r ApiAnswerProbeRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -245,7 +259,7 @@ func (a *ProbeAPIService) AnswerProbeExecute(r ApiAnswerProbeRequest) (*http.Res
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProbeAPIService.AnswerProbe")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/probes/{probeKey}/answer"
@@ -439,6 +453,13 @@ func (a *ProbeAPIService) CreateProbe(ctx context.Context) ApiCreateProbeRequest
 //
 //	@return ProbeResult
 func (a *ProbeAPIService) CreateProbeExecute(r ApiCreateProbeRequest) (*ProbeResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.createProbeExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ProbeAPIService) createProbeExecuteUnmarked(r ApiCreateProbeRequest) (*ProbeResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -448,7 +469,7 @@ func (a *ProbeAPIService) CreateProbeExecute(r ApiCreateProbeRequest) (*ProbeRes
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ProbeAPIService.CreateProbe")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/probes"

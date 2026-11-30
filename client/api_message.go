@@ -58,6 +58,13 @@ func (a *MessageAPIService) CorrelateMessage(ctx context.Context) ApiCorrelateMe
 //
 //	@return MessageCorrelationResult
 func (a *MessageAPIService) CorrelateMessageExecute(r ApiCorrelateMessageRequest) (*MessageCorrelationResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.correlateMessageExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *MessageAPIService) correlateMessageExecuteUnmarked(r ApiCorrelateMessageRequest) (*MessageCorrelationResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -67,7 +74,7 @@ func (a *MessageAPIService) CorrelateMessageExecute(r ApiCorrelateMessageRequest
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "MessageAPIService.CorrelateMessage")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/messages/correlation"
@@ -227,6 +234,13 @@ func (a *MessageAPIService) PublishMessage(ctx context.Context) ApiPublishMessag
 //
 //	@return MessagePublicationResult
 func (a *MessageAPIService) PublishMessageExecute(r ApiPublishMessageRequest) (*MessagePublicationResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.publishMessageExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *MessageAPIService) publishMessageExecuteUnmarked(r ApiPublishMessageRequest) (*MessagePublicationResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -236,7 +250,7 @@ func (a *MessageAPIService) PublishMessageExecute(r ApiPublishMessageRequest) (*
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "MessageAPIService.PublishMessage")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/messages/publication"

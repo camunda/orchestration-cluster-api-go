@@ -49,6 +49,13 @@ func (a *AuthenticationAPIService) GetAuthentication(ctx context.Context) ApiGet
 //
 //	@return CamundaUserResult
 func (a *AuthenticationAPIService) GetAuthenticationExecute(r ApiGetAuthenticationRequest) (*CamundaUserResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getAuthenticationExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *AuthenticationAPIService) getAuthenticationExecuteUnmarked(r ApiGetAuthenticationRequest) (*CamundaUserResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -58,7 +65,7 @@ func (a *AuthenticationAPIService) GetAuthenticationExecute(r ApiGetAuthenticati
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AuthenticationAPIService.GetAuthentication")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/authentication/me"
@@ -187,6 +194,13 @@ func (a *AuthenticationAPIService) SearchOwnAuthorizations(ctx context.Context) 
 //
 //	@return OwnAuthorizationSearchResult
 func (a *AuthenticationAPIService) SearchOwnAuthorizationsExecute(r ApiSearchOwnAuthorizationsRequest) (*OwnAuthorizationSearchResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchOwnAuthorizationsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *AuthenticationAPIService) searchOwnAuthorizationsExecuteUnmarked(r ApiSearchOwnAuthorizationsRequest) (*OwnAuthorizationSearchResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -196,7 +210,7 @@ func (a *AuthenticationAPIService) SearchOwnAuthorizationsExecute(r ApiSearchOwn
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AuthenticationAPIService.SearchOwnAuthorizations")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/authentication/me/authorizations/search"

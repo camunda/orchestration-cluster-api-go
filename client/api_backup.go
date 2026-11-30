@@ -54,6 +54,13 @@ func (a *BackupAPIService) DeleteHistoryBackup(ctx context.Context, backupId int
 
 // Execute executes the request
 func (a *BackupAPIService) DeleteHistoryBackupExecute(r ApiDeleteHistoryBackupRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.deleteHistoryBackupExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *BackupAPIService) deleteHistoryBackupExecuteUnmarked(r ApiDeleteHistoryBackupRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -62,7 +69,7 @@ func (a *BackupAPIService) DeleteHistoryBackupExecute(r ApiDeleteHistoryBackupRe
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.DeleteHistoryBackup")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/backups/history/{backupId}"
@@ -214,6 +221,13 @@ func (a *BackupAPIService) DeleteHistoryBackupAsClusterAdmin(ctx context.Context
 
 // Execute executes the request
 func (a *BackupAPIService) DeleteHistoryBackupAsClusterAdminExecute(r ApiDeleteHistoryBackupAsClusterAdminRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.deleteHistoryBackupAsClusterAdminExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *BackupAPIService) deleteHistoryBackupAsClusterAdminExecuteUnmarked(r ApiDeleteHistoryBackupAsClusterAdminRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -222,7 +236,7 @@ func (a *BackupAPIService) DeleteHistoryBackupAsClusterAdminExecute(r ApiDeleteH
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.DeleteHistoryBackupAsClusterAdmin")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/backups/history/{backupId}"
@@ -377,6 +391,13 @@ func (a *BackupAPIService) DeleteRuntimeBackup(ctx context.Context, backupId int
 
 // Execute executes the request
 func (a *BackupAPIService) DeleteRuntimeBackupExecute(r ApiDeleteRuntimeBackupRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.deleteRuntimeBackupExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *BackupAPIService) deleteRuntimeBackupExecuteUnmarked(r ApiDeleteRuntimeBackupRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -385,7 +406,7 @@ func (a *BackupAPIService) DeleteRuntimeBackupExecute(r ApiDeleteRuntimeBackupRe
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.DeleteRuntimeBackup")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/backups/runtime/{backupId}"
@@ -526,6 +547,13 @@ func (a *BackupAPIService) DeleteRuntimeBackupAsClusterAdmin(ctx context.Context
 
 // Execute executes the request
 func (a *BackupAPIService) DeleteRuntimeBackupAsClusterAdminExecute(r ApiDeleteRuntimeBackupAsClusterAdminRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.deleteRuntimeBackupAsClusterAdminExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *BackupAPIService) deleteRuntimeBackupAsClusterAdminExecuteUnmarked(r ApiDeleteRuntimeBackupAsClusterAdminRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -534,7 +562,7 @@ func (a *BackupAPIService) DeleteRuntimeBackupAsClusterAdminExecute(r ApiDeleteR
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.DeleteRuntimeBackupAsClusterAdmin")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/backups/runtime/{backupId}"
@@ -677,6 +705,13 @@ func (a *BackupAPIService) DeleteRuntimeBackupState(ctx context.Context) ApiDele
 
 // Execute executes the request
 func (a *BackupAPIService) DeleteRuntimeBackupStateExecute(r ApiDeleteRuntimeBackupStateRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.deleteRuntimeBackupStateExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *BackupAPIService) deleteRuntimeBackupStateExecuteUnmarked(r ApiDeleteRuntimeBackupStateRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -685,7 +720,7 @@ func (a *BackupAPIService) DeleteRuntimeBackupStateExecute(r ApiDeleteRuntimeBac
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.DeleteRuntimeBackupState")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/backups/runtime/state"
@@ -819,6 +854,13 @@ func (a *BackupAPIService) DeleteRuntimeBackupStateAsClusterAdmin(ctx context.Co
 
 // Execute executes the request
 func (a *BackupAPIService) DeleteRuntimeBackupStateAsClusterAdminExecute(r ApiDeleteRuntimeBackupStateAsClusterAdminRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.deleteRuntimeBackupStateAsClusterAdminExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *BackupAPIService) deleteRuntimeBackupStateAsClusterAdminExecuteUnmarked(r ApiDeleteRuntimeBackupStateAsClusterAdminRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -827,7 +869,7 @@ func (a *BackupAPIService) DeleteRuntimeBackupStateAsClusterAdminExecute(r ApiDe
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.DeleteRuntimeBackupStateAsClusterAdmin")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/backups/runtime/state"
@@ -960,6 +1002,13 @@ func (a *BackupAPIService) GetHistoryBackup(ctx context.Context, backupId int64)
 //
 //	@return HistoryBackupInfo
 func (a *BackupAPIService) GetHistoryBackupExecute(r ApiGetHistoryBackupRequest) (*HistoryBackupInfo, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getHistoryBackupExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *BackupAPIService) getHistoryBackupExecuteUnmarked(r ApiGetHistoryBackupRequest) (*HistoryBackupInfo, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -969,7 +1018,7 @@ func (a *BackupAPIService) GetHistoryBackupExecute(r ApiGetHistoryBackupRequest)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.GetHistoryBackup")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/backups/history/{backupId}"
@@ -1132,6 +1181,13 @@ func (a *BackupAPIService) GetHistoryBackupAsClusterAdmin(ctx context.Context, b
 //
 //	@return ClusterHistoryBackupInfo
 func (a *BackupAPIService) GetHistoryBackupAsClusterAdminExecute(r ApiGetHistoryBackupAsClusterAdminRequest) (*ClusterHistoryBackupInfo, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getHistoryBackupAsClusterAdminExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *BackupAPIService) getHistoryBackupAsClusterAdminExecuteUnmarked(r ApiGetHistoryBackupAsClusterAdminRequest) (*ClusterHistoryBackupInfo, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -1141,7 +1197,7 @@ func (a *BackupAPIService) GetHistoryBackupAsClusterAdminExecute(r ApiGetHistory
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.GetHistoryBackupAsClusterAdmin")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/backups/history/{backupId}"
@@ -1307,6 +1363,13 @@ func (a *BackupAPIService) GetRuntimeBackup(ctx context.Context, backupId int64)
 //
 //	@return BackupInfo
 func (a *BackupAPIService) GetRuntimeBackupExecute(r ApiGetRuntimeBackupRequest) (*BackupInfo, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getRuntimeBackupExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *BackupAPIService) getRuntimeBackupExecuteUnmarked(r ApiGetRuntimeBackupRequest) (*BackupInfo, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -1316,7 +1379,7 @@ func (a *BackupAPIService) GetRuntimeBackupExecute(r ApiGetRuntimeBackupRequest)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.GetRuntimeBackup")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/backups/runtime/{backupId}"
@@ -1479,6 +1542,13 @@ func (a *BackupAPIService) GetRuntimeBackupAsClusterAdmin(ctx context.Context, b
 //
 //	@return ClusterRuntimeBackupInfo
 func (a *BackupAPIService) GetRuntimeBackupAsClusterAdminExecute(r ApiGetRuntimeBackupAsClusterAdminRequest) (*ClusterRuntimeBackupInfo, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getRuntimeBackupAsClusterAdminExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *BackupAPIService) getRuntimeBackupAsClusterAdminExecuteUnmarked(r ApiGetRuntimeBackupAsClusterAdminRequest) (*ClusterRuntimeBackupInfo, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -1488,7 +1558,7 @@ func (a *BackupAPIService) GetRuntimeBackupAsClusterAdminExecute(r ApiGetRuntime
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.GetRuntimeBackupAsClusterAdmin")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/backups/runtime/{backupId}"
@@ -1643,6 +1713,13 @@ func (a *BackupAPIService) GetRuntimeBackupState(ctx context.Context) ApiGetRunt
 //
 //	@return RuntimeBackupState
 func (a *BackupAPIService) GetRuntimeBackupStateExecute(r ApiGetRuntimeBackupStateRequest) (*RuntimeBackupState, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getRuntimeBackupStateExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *BackupAPIService) getRuntimeBackupStateExecuteUnmarked(r ApiGetRuntimeBackupStateRequest) (*RuntimeBackupState, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -1652,7 +1729,7 @@ func (a *BackupAPIService) GetRuntimeBackupStateExecute(r ApiGetRuntimeBackupSta
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.GetRuntimeBackupState")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/backups/runtime/state"
@@ -1797,6 +1874,13 @@ func (a *BackupAPIService) GetRuntimeBackupStateAsClusterAdmin(ctx context.Conte
 //
 //	@return ClusterRuntimeBackupState
 func (a *BackupAPIService) GetRuntimeBackupStateAsClusterAdminExecute(r ApiGetRuntimeBackupStateAsClusterAdminRequest) (*ClusterRuntimeBackupState, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getRuntimeBackupStateAsClusterAdminExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *BackupAPIService) getRuntimeBackupStateAsClusterAdminExecuteUnmarked(r ApiGetRuntimeBackupStateAsClusterAdminRequest) (*ClusterRuntimeBackupState, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -1806,7 +1890,7 @@ func (a *BackupAPIService) GetRuntimeBackupStateAsClusterAdminExecute(r ApiGetRu
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.GetRuntimeBackupStateAsClusterAdmin")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/backups/runtime/state"
@@ -1960,6 +2044,13 @@ func (a *BackupAPIService) ListHistoryBackups(ctx context.Context) ApiListHistor
 //
 //	@return []HistoryBackupInfo
 func (a *BackupAPIService) ListHistoryBackupsExecute(r ApiListHistoryBackupsRequest) ([]HistoryBackupInfo, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.listHistoryBackupsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *BackupAPIService) listHistoryBackupsExecuteUnmarked(r ApiListHistoryBackupsRequest) ([]HistoryBackupInfo, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -1969,7 +2060,7 @@ func (a *BackupAPIService) ListHistoryBackupsExecute(r ApiListHistoryBackupsRequ
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.ListHistoryBackups")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/backups/history"
@@ -2149,6 +2240,13 @@ func (a *BackupAPIService) ListHistoryBackupsAsClusterAdmin(ctx context.Context)
 //
 //	@return []ClusterHistoryBackupInfo
 func (a *BackupAPIService) ListHistoryBackupsAsClusterAdminExecute(r ApiListHistoryBackupsAsClusterAdminRequest) ([]ClusterHistoryBackupInfo, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.listHistoryBackupsAsClusterAdminExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *BackupAPIService) listHistoryBackupsAsClusterAdminExecuteUnmarked(r ApiListHistoryBackupsAsClusterAdminRequest) ([]ClusterHistoryBackupInfo, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -2158,7 +2256,7 @@ func (a *BackupAPIService) ListHistoryBackupsAsClusterAdminExecute(r ApiListHist
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.ListHistoryBackupsAsClusterAdmin")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/backups/history"
@@ -2335,6 +2433,13 @@ func (a *BackupAPIService) ListRuntimeBackups(ctx context.Context) ApiListRuntim
 //
 //	@return []BackupInfo
 func (a *BackupAPIService) ListRuntimeBackupsExecute(r ApiListRuntimeBackupsRequest) ([]BackupInfo, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.listRuntimeBackupsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *BackupAPIService) listRuntimeBackupsExecuteUnmarked(r ApiListRuntimeBackupsRequest) ([]BackupInfo, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -2344,7 +2449,7 @@ func (a *BackupAPIService) ListRuntimeBackupsExecute(r ApiListRuntimeBackupsRequ
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.ListRuntimeBackups")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/backups/runtime"
@@ -2510,6 +2615,13 @@ func (a *BackupAPIService) ListRuntimeBackupsAsClusterAdmin(ctx context.Context)
 //
 //	@return []ClusterRuntimeBackupInfo
 func (a *BackupAPIService) ListRuntimeBackupsAsClusterAdminExecute(r ApiListRuntimeBackupsAsClusterAdminRequest) ([]ClusterRuntimeBackupInfo, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.listRuntimeBackupsAsClusterAdminExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *BackupAPIService) listRuntimeBackupsAsClusterAdminExecuteUnmarked(r ApiListRuntimeBackupsAsClusterAdminRequest) ([]ClusterRuntimeBackupInfo, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -2519,7 +2631,7 @@ func (a *BackupAPIService) ListRuntimeBackupsAsClusterAdminExecute(r ApiListRunt
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.ListRuntimeBackupsAsClusterAdmin")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/backups/runtime"
@@ -2672,6 +2784,13 @@ func (a *BackupAPIService) SyncRuntimeBackupState(ctx context.Context) ApiSyncRu
 //
 //	@return RuntimeBackupState
 func (a *BackupAPIService) SyncRuntimeBackupStateExecute(r ApiSyncRuntimeBackupStateRequest) (*RuntimeBackupState, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.syncRuntimeBackupStateExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *BackupAPIService) syncRuntimeBackupStateExecuteUnmarked(r ApiSyncRuntimeBackupStateRequest) (*RuntimeBackupState, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -2681,7 +2800,7 @@ func (a *BackupAPIService) SyncRuntimeBackupStateExecute(r ApiSyncRuntimeBackupS
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.SyncRuntimeBackupState")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/backups/runtime/state/sync"
@@ -2837,6 +2956,13 @@ func (a *BackupAPIService) SyncRuntimeBackupStateAsClusterAdmin(ctx context.Cont
 //
 //	@return ClusterRuntimeBackupState
 func (a *BackupAPIService) SyncRuntimeBackupStateAsClusterAdminExecute(r ApiSyncRuntimeBackupStateAsClusterAdminRequest) (*ClusterRuntimeBackupState, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.syncRuntimeBackupStateAsClusterAdminExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *BackupAPIService) syncRuntimeBackupStateAsClusterAdminExecuteUnmarked(r ApiSyncRuntimeBackupStateAsClusterAdminRequest) (*ClusterRuntimeBackupState, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -2846,7 +2972,7 @@ func (a *BackupAPIService) SyncRuntimeBackupStateAsClusterAdminExecute(r ApiSync
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.SyncRuntimeBackupStateAsClusterAdmin")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/backups/runtime/state/sync"
@@ -3006,6 +3132,13 @@ func (a *BackupAPIService) TakeHistoryBackup(ctx context.Context) ApiTakeHistory
 //
 //	@return TakeHistoryBackupResponse
 func (a *BackupAPIService) TakeHistoryBackupExecute(r ApiTakeHistoryBackupRequest) (*TakeHistoryBackupResponse, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.takeHistoryBackupExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *BackupAPIService) takeHistoryBackupExecuteUnmarked(r ApiTakeHistoryBackupRequest) (*TakeHistoryBackupResponse, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -3015,7 +3148,7 @@ func (a *BackupAPIService) TakeHistoryBackupExecute(r ApiTakeHistoryBackupReques
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.TakeHistoryBackup")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/backups/history"
@@ -3193,6 +3326,13 @@ func (a *BackupAPIService) TakeHistoryBackupAsClusterAdmin(ctx context.Context) 
 //
 //	@return ClusterTakeHistoryBackupResponse
 func (a *BackupAPIService) TakeHistoryBackupAsClusterAdminExecute(r ApiTakeHistoryBackupAsClusterAdminRequest) (*ClusterTakeHistoryBackupResponse, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.takeHistoryBackupAsClusterAdminExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *BackupAPIService) takeHistoryBackupAsClusterAdminExecuteUnmarked(r ApiTakeHistoryBackupAsClusterAdminRequest) (*ClusterTakeHistoryBackupResponse, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -3202,7 +3342,7 @@ func (a *BackupAPIService) TakeHistoryBackupAsClusterAdminExecute(r ApiTakeHisto
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.TakeHistoryBackupAsClusterAdmin")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/backups/history"
@@ -3387,6 +3527,13 @@ func (a *BackupAPIService) TakeRuntimeBackup(ctx context.Context) ApiTakeRuntime
 //
 //	@return TakeRuntimeBackupResponse
 func (a *BackupAPIService) TakeRuntimeBackupExecute(r ApiTakeRuntimeBackupRequest) (*TakeRuntimeBackupResponse, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.takeRuntimeBackupExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *BackupAPIService) takeRuntimeBackupExecuteUnmarked(r ApiTakeRuntimeBackupRequest) (*TakeRuntimeBackupResponse, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -3396,7 +3543,7 @@ func (a *BackupAPIService) TakeRuntimeBackupExecute(r ApiTakeRuntimeBackupReques
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.TakeRuntimeBackup")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/backups/runtime"
@@ -3584,6 +3731,13 @@ func (a *BackupAPIService) TakeRuntimeBackupAsClusterAdmin(ctx context.Context) 
 //
 //	@return ClusterTakeRuntimeBackupResponse
 func (a *BackupAPIService) TakeRuntimeBackupAsClusterAdminExecute(r ApiTakeRuntimeBackupAsClusterAdminRequest) (*ClusterTakeRuntimeBackupResponse, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.takeRuntimeBackupAsClusterAdminExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *BackupAPIService) takeRuntimeBackupAsClusterAdminExecuteUnmarked(r ApiTakeRuntimeBackupAsClusterAdminRequest) (*ClusterTakeRuntimeBackupResponse, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -3593,7 +3747,7 @@ func (a *BackupAPIService) TakeRuntimeBackupAsClusterAdminExecute(r ApiTakeRunti
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BackupAPIService.TakeRuntimeBackupAsClusterAdmin")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/backups/runtime"

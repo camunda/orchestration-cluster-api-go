@@ -63,6 +63,13 @@ func (a *RecoveryAPIService) ChangeClusterMode(ctx context.Context) ApiChangeClu
 //
 //	@return ClusterModeChangeResponse
 func (a *RecoveryAPIService) ChangeClusterModeExecute(r ApiChangeClusterModeRequest) (*ClusterModeChangeResponse, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.changeClusterModeExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *RecoveryAPIService) changeClusterModeExecuteUnmarked(r ApiChangeClusterModeRequest) (*ClusterModeChangeResponse, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPatch
 		localVarPostBody    interface{}
@@ -72,7 +79,7 @@ func (a *RecoveryAPIService) ChangeClusterModeExecute(r ApiChangeClusterModeRequ
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RecoveryAPIService.ChangeClusterMode")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/mode"
@@ -242,6 +249,13 @@ func (a *RecoveryAPIService) ChangeClusterModeAsClusterAdmin(ctx context.Context
 //
 //	@return ClusterModeChangeResponse
 func (a *RecoveryAPIService) ChangeClusterModeAsClusterAdminExecute(r ApiChangeClusterModeAsClusterAdminRequest) (*ClusterModeChangeResponse, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.changeClusterModeAsClusterAdminExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *RecoveryAPIService) changeClusterModeAsClusterAdminExecuteUnmarked(r ApiChangeClusterModeAsClusterAdminRequest) (*ClusterModeChangeResponse, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPatch
 		localVarPostBody    interface{}
@@ -251,7 +265,7 @@ func (a *RecoveryAPIService) ChangeClusterModeAsClusterAdminExecute(r ApiChangeC
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RecoveryAPIService.ChangeClusterModeAsClusterAdmin")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/mode"
@@ -399,6 +413,13 @@ func (a *RecoveryAPIService) GetRestoreStatus(ctx context.Context) ApiGetRestore
 //
 //	@return RestoreStatusResponse
 func (a *RecoveryAPIService) GetRestoreStatusExecute(r ApiGetRestoreStatusRequest) (*RestoreStatusResponse, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getRestoreStatusExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *RecoveryAPIService) getRestoreStatusExecuteUnmarked(r ApiGetRestoreStatusRequest) (*RestoreStatusResponse, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -408,7 +429,7 @@ func (a *RecoveryAPIService) GetRestoreStatusExecute(r ApiGetRestoreStatusReques
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RecoveryAPIService.GetRestoreStatus")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/restore"
@@ -544,6 +565,13 @@ func (a *RecoveryAPIService) Restore(ctx context.Context) ApiRestoreRequest {
 //
 //	@return ClusterRestoreResponse
 func (a *RecoveryAPIService) RestoreExecute(r ApiRestoreRequest) (*ClusterRestoreResponse, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.restoreExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *RecoveryAPIService) restoreExecuteUnmarked(r ApiRestoreRequest) (*ClusterRestoreResponse, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -553,7 +581,7 @@ func (a *RecoveryAPIService) RestoreExecute(r ApiRestoreRequest) (*ClusterRestor
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RecoveryAPIService.Restore")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/restore"
@@ -736,6 +764,13 @@ func (a *RecoveryAPIService) RestoreAsClusterAdmin(ctx context.Context) ApiResto
 //
 //	@return ClusterRestoreResponse
 func (a *RecoveryAPIService) RestoreAsClusterAdminExecute(r ApiRestoreAsClusterAdminRequest) (*ClusterRestoreResponse, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.restoreAsClusterAdminExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *RecoveryAPIService) restoreAsClusterAdminExecuteUnmarked(r ApiRestoreAsClusterAdminRequest) (*ClusterRestoreResponse, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -745,7 +780,7 @@ func (a *RecoveryAPIService) RestoreAsClusterAdminExecute(r ApiRestoreAsClusterA
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "RecoveryAPIService.RestoreAsClusterAdmin")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/restore"

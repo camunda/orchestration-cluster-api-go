@@ -67,6 +67,13 @@ func (a *ResourceAPIService) CreateDeployment(ctx context.Context) ApiCreateDepl
 //
 //	@return DeploymentResult
 func (a *ResourceAPIService) CreateDeploymentExecute(r ApiCreateDeploymentRequest) (*DeploymentResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.createDeploymentExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ResourceAPIService) createDeploymentExecuteUnmarked(r ApiCreateDeploymentRequest) (*DeploymentResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -76,7 +83,7 @@ func (a *ResourceAPIService) CreateDeploymentExecute(r ApiCreateDeploymentReques
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ResourceAPIService.CreateDeployment")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/deployments"
@@ -246,6 +253,13 @@ func (a *ResourceAPIService) DeleteResource(ctx context.Context, resourceKey Res
 //
 //	@return DeleteResourceResponse
 func (a *ResourceAPIService) DeleteResourceExecute(r ApiDeleteResourceRequest) (*DeleteResourceResponse, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.deleteResourceExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ResourceAPIService) deleteResourceExecuteUnmarked(r ApiDeleteResourceRequest) (*DeleteResourceResponse, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -255,7 +269,7 @@ func (a *ResourceAPIService) DeleteResourceExecute(r ApiDeleteResourceRequest) (
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ResourceAPIService.DeleteResource")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/resources/{resourceKey}/deletion"
@@ -411,6 +425,13 @@ func (a *ResourceAPIService) GetResource(ctx context.Context, resourceKey Resour
 //
 //	@return ResourceResult
 func (a *ResourceAPIService) GetResourceExecute(r ApiGetResourceRequest) (*ResourceResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getResourceExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ResourceAPIService) getResourceExecuteUnmarked(r ApiGetResourceRequest) (*ResourceResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -420,7 +441,7 @@ func (a *ResourceAPIService) GetResourceExecute(r ApiGetResourceRequest) (*Resou
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ResourceAPIService.GetResource")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/resources/{resourceKey}"
@@ -547,6 +568,13 @@ func (a *ResourceAPIService) GetResourceContent(ctx context.Context, resourceKey
 //
 // Deprecated
 func (a *ResourceAPIService) GetResourceContentExecute(r ApiGetResourceContentRequest) (map[string]interface{}, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getResourceContentExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ResourceAPIService) getResourceContentExecuteUnmarked(r ApiGetResourceContentRequest) (map[string]interface{}, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -556,7 +584,7 @@ func (a *ResourceAPIService) GetResourceContentExecute(r ApiGetResourceContentRe
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ResourceAPIService.GetResourceContent")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/resources/{resourceKey}/content"
@@ -688,6 +716,13 @@ func (a *ResourceAPIService) GetResourceContentBinary(ctx context.Context, resou
 //
 //	@return *os.File
 func (a *ResourceAPIService) GetResourceContentBinaryExecute(r ApiGetResourceContentBinaryRequest) (*os.File, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getResourceContentBinaryExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ResourceAPIService) getResourceContentBinaryExecuteUnmarked(r ApiGetResourceContentBinaryRequest) (*os.File, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -697,7 +732,7 @@ func (a *ResourceAPIService) GetResourceContentBinaryExecute(r ApiGetResourceCon
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ResourceAPIService.GetResourceContentBinary")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/resources/{resourceKey}/content/binary"
@@ -821,6 +856,13 @@ func (a *ResourceAPIService) SearchResources(ctx context.Context) ApiSearchResou
 //
 //	@return ResourceSearchQueryResult
 func (a *ResourceAPIService) SearchResourcesExecute(r ApiSearchResourcesRequest) (*ResourceSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchResourcesExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ResourceAPIService) searchResourcesExecuteUnmarked(r ApiSearchResourcesRequest) (*ResourceSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -830,7 +872,7 @@ func (a *ResourceAPIService) SearchResourcesExecute(r ApiSearchResourcesRequest)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ResourceAPIService.SearchResources")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/resources/search"

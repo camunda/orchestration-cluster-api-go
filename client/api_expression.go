@@ -58,6 +58,13 @@ func (a *ExpressionAPIService) EvaluateExpression(ctx context.Context) ApiEvalua
 //
 //	@return ExpressionEvaluationResult
 func (a *ExpressionAPIService) EvaluateExpressionExecute(r ApiEvaluateExpressionRequest) (*ExpressionEvaluationResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.evaluateExpressionExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ExpressionAPIService) evaluateExpressionExecuteUnmarked(r ApiEvaluateExpressionRequest) (*ExpressionEvaluationResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -67,7 +74,7 @@ func (a *ExpressionAPIService) EvaluateExpressionExecute(r ApiEvaluateExpression
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ExpressionAPIService.EvaluateExpression")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/expression/evaluation"

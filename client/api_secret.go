@@ -75,6 +75,13 @@ func (a *SecretAPIService) ListSecrets(ctx context.Context) ApiListSecretsReques
 //
 //	@return SecretListResult
 func (a *SecretAPIService) ListSecretsExecute(r ApiListSecretsRequest) (*SecretListResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.listSecretsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *SecretAPIService) listSecretsExecuteUnmarked(r ApiListSecretsRequest) (*SecretListResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -84,7 +91,7 @@ func (a *SecretAPIService) ListSecretsExecute(r ApiListSecretsRequest) (*SecretL
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "SecretAPIService.ListSecrets")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/secrets/list"
@@ -238,6 +245,13 @@ func (a *SecretAPIService) ResolveSecrets(ctx context.Context) ApiResolveSecrets
 //
 //	@return SecretResolveResult
 func (a *SecretAPIService) ResolveSecretsExecute(r ApiResolveSecretsRequest) (*SecretResolveResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.resolveSecretsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *SecretAPIService) resolveSecretsExecuteUnmarked(r ApiResolveSecretsRequest) (*SecretResolveResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -247,7 +261,7 @@ func (a *SecretAPIService) ResolveSecretsExecute(r ApiResolveSecretsRequest) (*S
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "SecretAPIService.ResolveSecrets")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/secrets/resolve"

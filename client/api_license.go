@@ -49,6 +49,13 @@ func (a *LicenseAPIService) GetLicense(ctx context.Context) ApiGetLicenseRequest
 //
 //	@return LicenseResponse
 func (a *LicenseAPIService) GetLicenseExecute(r ApiGetLicenseRequest) (*LicenseResponse, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getLicenseExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *LicenseAPIService) getLicenseExecuteUnmarked(r ApiGetLicenseRequest) (*LicenseResponse, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -58,7 +65,7 @@ func (a *LicenseAPIService) GetLicenseExecute(r ApiGetLicenseRequest) (*LicenseR
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "LicenseAPIService.GetLicense")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/license"

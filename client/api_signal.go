@@ -55,6 +55,13 @@ func (a *SignalAPIService) BroadcastSignal(ctx context.Context) ApiBroadcastSign
 //
 //	@return SignalBroadcastResult
 func (a *SignalAPIService) BroadcastSignalExecute(r ApiBroadcastSignalRequest) (*SignalBroadcastResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.broadcastSignalExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *SignalAPIService) broadcastSignalExecuteUnmarked(r ApiBroadcastSignalRequest) (*SignalBroadcastResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -64,7 +71,7 @@ func (a *SignalAPIService) BroadcastSignalExecute(r ApiBroadcastSignalRequest) (
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "SignalAPIService.BroadcastSignal")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/signals/broadcast"

@@ -53,6 +53,13 @@ func (a *AuditLogAPIService) GetAuditLog(ctx context.Context, auditLogKey AuditL
 //
 //	@return AuditLogResult
 func (a *AuditLogAPIService) GetAuditLogExecute(r ApiGetAuditLogRequest) (*AuditLogResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getAuditLogExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *AuditLogAPIService) getAuditLogExecuteUnmarked(r ApiGetAuditLogRequest) (*AuditLogResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -62,7 +69,7 @@ func (a *AuditLogAPIService) GetAuditLogExecute(r ApiGetAuditLogRequest) (*Audit
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AuditLogAPIService.GetAuditLog")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/audit-logs/{auditLogKey}"
@@ -203,6 +210,13 @@ func (a *AuditLogAPIService) SearchAuditLogs(ctx context.Context) ApiSearchAudit
 //
 //	@return AuditLogSearchQueryResult
 func (a *AuditLogAPIService) SearchAuditLogsExecute(r ApiSearchAuditLogsRequest) (*AuditLogSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchAuditLogsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *AuditLogAPIService) searchAuditLogsExecuteUnmarked(r ApiSearchAuditLogsRequest) (*AuditLogSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -212,7 +226,7 @@ func (a *AuditLogAPIService) SearchAuditLogsExecute(r ApiSearchAuditLogsRequest)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AuditLogAPIService.SearchAuditLogs")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/audit-logs/search"

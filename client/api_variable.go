@@ -57,6 +57,13 @@ func (a *VariableAPIService) GetVariable(ctx context.Context, variableKey Variab
 //
 //	@return VariableResult
 func (a *VariableAPIService) GetVariableExecute(r ApiGetVariableRequest) (*VariableResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getVariableExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *VariableAPIService) getVariableExecuteUnmarked(r ApiGetVariableRequest) (*VariableResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -66,7 +73,7 @@ func (a *VariableAPIService) GetVariableExecute(r ApiGetVariableRequest) (*Varia
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "VariableAPIService.GetVariable")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/variables/{variableKey}"
@@ -237,6 +244,13 @@ func (a *VariableAPIService) SearchVariableHistory(ctx context.Context) ApiSearc
 //
 //	@return VariableHistoryItemSearchQueryResult
 func (a *VariableAPIService) SearchVariableHistoryExecute(r ApiSearchVariableHistoryRequest) (*VariableHistoryItemSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchVariableHistoryExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *VariableAPIService) searchVariableHistoryExecuteUnmarked(r ApiSearchVariableHistoryRequest) (*VariableHistoryItemSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -246,7 +260,7 @@ func (a *VariableAPIService) SearchVariableHistoryExecute(r ApiSearchVariableHis
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "VariableAPIService.SearchVariableHistory")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/variables/history/search"
@@ -410,6 +424,13 @@ func (a *VariableAPIService) SearchVariables(ctx context.Context) ApiSearchVaria
 //
 //	@return VariableSearchQueryResult
 func (a *VariableAPIService) SearchVariablesExecute(r ApiSearchVariablesRequest) (*VariableSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchVariablesExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *VariableAPIService) searchVariablesExecuteUnmarked(r ApiSearchVariablesRequest) (*VariableSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -419,7 +440,7 @@ func (a *VariableAPIService) SearchVariablesExecute(r ApiSearchVariablesRequest)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "VariableAPIService.SearchVariables")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/variables/search"

@@ -53,6 +53,13 @@ func (a *FormAPIService) GetFormByKey(ctx context.Context, formKey FormKey) ApiG
 //
 //	@return FormResult
 func (a *FormAPIService) GetFormByKeyExecute(r ApiGetFormByKeyRequest) (*FormResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getFormByKeyExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *FormAPIService) getFormByKeyExecuteUnmarked(r ApiGetFormByKeyRequest) (*FormResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -62,7 +69,7 @@ func (a *FormAPIService) GetFormByKeyExecute(r ApiGetFormByKeyRequest) (*FormRes
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "FormAPIService.GetFormByKey")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/forms/{formKey}"

@@ -1,44 +1,43 @@
-"""Hook 12 — mark errors the generated client raises before sending as pre-send.
+"""Hook 12 — mark every error the generated client raises before sending as pre-send.
 
 A REST job command whose error is not provably pre-send is classed "outcome
 unknown" (it may have been applied), so the worker sends no follow-up failJob and
-the job only comes back after its timeout. Two errors in the generated client are
-raised before the HTTP send yet carried no marker:
+the job only comes back after its timeout. The generated client can fail before
+the HTTP send in many places: server resolution (``ServerURLWithContext``),
+parameter validation (``reportError``), ``prepareRequest`` (body serialization,
+multipart/form building, URL parsing) and, with ``Configuration.Debug`` on, the
+request dump in ``callAPI``. Marking them path by path kept missing some.
 
-* ``prepareRequest`` failures (body serialization, multipart/form building, URL
-  parsing), and
-* ``ServerURLWithContext`` (server-selection) failures in every ``api_*.go``
-  operation, raised before ``prepareRequest`` (reached e.g. with
-  ``Configuration.Debug`` set, when the activated-job helpers use the generated
-  client), and
-* the ``Configuration.Debug`` request dump in ``callAPI`` (``redactedDumpRequestOut``,
-  added by hook 11), which runs before ``HTTPClient.Do``.
+So this hook marks them at one choke point, by what they have in common: the
+request never reached ``HTTPClient.Do``.
 
-This hook wraps both in a ``preSendError`` with a ``PreSend() bool`` method, the
-interface ``internal/retry.IsPreSendError`` recognises. The wrapper unwraps, so
-``errors.Is`` / ``errors.As`` on the original error keep working. The client does
-not import ``internal/retry``: the marker is matched by method, not by type.
+* Every ``<Op>Execute`` method is renamed ``<op>ExecuteUnmarked`` and replaced by
+  a wrapper that puts a send probe in the request context, calls it, and passes
+  the error through ``markUnsent``, which marks it pre-send unless the probe fired.
+* ``callAPI`` fires the probe immediately before ``HTTPClient.Do``. Errors from
+  ``Do`` itself (and anything after it) are left to the transport chain, which
+  marks the provably pre-send ones (failed token fetch, failed TLS handshake).
+
+``preSendError`` has a ``PreSend() bool`` method, the interface
+``internal/retry.IsPreSendError`` recognises; the client does not import
+``internal/retry``. The wrapper unwraps, so ``errors.Is`` / ``errors.As`` on the
+original error (for example ``*GenericOpenAPIError``) keep working.
 """
 from __future__ import annotations
 
 import re
 from pathlib import Path
 
-_DEBUG_DUMP = (
-    "\t\tdump, err := redactedDumpRequestOut(request)\n"
-    "\t\tif err != nil {\n"
-    "\t\t\treturn nil, err\n"
+_DO = "\tresp, err := c.cfg.HTTPClient.Do(request)\n"
+_DO_PROBED = (
+    "\t// Everything before this point is pre-send; see markUnsent.\n"
+    "\tif p, _ := request.Context().Value(sendProbeKey{}).(*sendProbe); p != nil {\n"
+    "\t\tp.sent = true\n"
+    "\t}\n"
+    "\tresp, err := c.cfg.HTTPClient.Do(request)\n"
 )
-_DEBUG_DUMP_MARKED = (
-    "\t\tdump, err := redactedDumpRequestOut(request)\n"
-    "\t\tif err != nil {\n"
-    "\t\t\treturn nil, markPreSend(err)\n"
-)
-_PREPARE = "// prepareRequest build the request\nfunc (c *APIClient) prepareRequest(\n"
-_PREPARE_RENAMED = (
-    "// prepareRequestUnmarked builds the request; prepareRequest marks its errors pre-send.\n"
-    "func (c *APIClient) prepareRequestUnmarked(\n"
-)
+
+_CALL_API = "// callAPI do the request.\n"
 
 _HELPERS = """\
 // preSendError marks an error raised before the request was sent. Its PreSend
@@ -49,32 +48,82 @@ func (e *preSendError) Error() string { return e.err.Error() }
 func (e *preSendError) Unwrap() error { return e.err }
 func (e *preSendError) PreSend() bool { return true }
 
-// markPreSend wraps err to record that the request was never sent. nil stays nil.
+// markPreSend wraps err to record that the request was never sent. nil stays
+// nil, and an error already marked is returned as is.
 func markPreSend(err error) error {
 	if err == nil {
 		return nil
 	}
+	var p interface{ PreSend() bool }
+	if errors.As(err, &p) && p.PreSend() {
+		return err
+	}
 	return &preSendError{err: err}
 }
 
-// prepareRequest build the request. Every error it returns happened before the
-// request was sent, so it is marked pre-send.
-func (c *APIClient) prepareRequest(
-	ctx context.Context,
-	path string, method string,
-	postBody interface{},
-	headerParams map[string]string,
-	queryParams url.Values,
-	formParams url.Values,
-	formFiles []formFile) (*http.Request, error) {
-	req, err := c.prepareRequestUnmarked(ctx, path, method, postBody, headerParams, queryParams, formParams, formFiles)
-	if err != nil {
-		return nil, markPreSend(err)
+type sendProbeKey struct{}
+
+// sendProbe records whether callAPI handed the request to HTTPClient.Do.
+type sendProbe struct{ sent bool }
+
+// withSendProbe returns ctx carrying a fresh send probe. A nil ctx (which
+// prepareRequest tolerates) becomes context.Background().
+func withSendProbe(ctx context.Context) (context.Context, *sendProbe) {
+	if ctx == nil {
+		ctx = context.Background()
 	}
-	return req, nil
+	p := &sendProbe{}
+	return context.WithValue(ctx, sendProbeKey{}, p), p
+}
+
+// markUnsent is the single choke point for pre-send errors: every Execute
+// method passes its error through it. An error returned before callAPI reached
+// HTTPClient.Do (server resolution, validation, prepareRequest, the Debug
+// request dump, ...) proves the request was never sent, so it is marked
+// pre-send.
+func markUnsent(p *sendProbe, err error) error {
+	if err == nil || p.sent {
+		return err
+	}
+	return markPreSend(err)
 }
 
 """
+
+_EXECUTE = re.compile(
+    r"^func \(a \*(?P<svc>\w+)\) (?P<op>\w+)Execute\(r (?P<req>\w+)\) \((?P<ret>[^)]*)\) \{\n",
+    re.M,
+)
+
+
+def _lower_first(s: str) -> str:
+    return s[:1].lower() + s[1:]
+
+
+def _wrap_execute(m: re.Match) -> str:
+    svc, op, req, ret = m.group("svc"), m.group("op"), m.group("req"), m.group("ret")
+    arity = len([p for p in ret.split(",") if p.strip()])
+    inner = f"{_lower_first(op)}ExecuteUnmarked"
+    if arity == 2:
+        call = (
+            f"\tresp, err := a.{inner}(r)\n"
+            "\treturn resp, markUnsent(probe, err)\n"
+        )
+    elif arity == 3:
+        call = (
+            f"\tv, resp, err := a.{inner}(r)\n"
+            "\treturn v, resp, markUnsent(probe, err)\n"
+        )
+    else:
+        raise RuntimeError(f"unexpected Execute signature for {op}: ({ret})")
+    return (
+        f"func (a *{svc}) {op}Execute(r {req}) ({ret}) {{\n"
+        "\tvar probe *sendProbe\n"
+        "\tr.ctx, probe = withSendProbe(r.ctx)\n"
+        f"{call}"
+        "}\n\n"
+        f"func (a *{svc}) {inner}(r {req}) ({ret}) {{\n"
+    )
 
 
 def _replace_once(text: str, old: str, new: str, path: Path) -> str:
@@ -84,36 +133,24 @@ def _replace_once(text: str, old: str, new: str, path: Path) -> str:
     return text.replace(old, new)
 
 
-_SERVER_URL_RE = re.compile(
-    r"(localBasePath, err := a\.client\.cfg\.ServerURLWithContext\([^\n]*\)\n"
-    r"\tif err != nil \{\n\t\treturn [^\n]*?)&GenericOpenAPIError\{error: err\.Error\(\)\}\n"
-)
-
-
-def _mark_server_url_errors(client_dir: Path) -> int:
-    total = 0
-    for api in sorted(client_dir.glob("api_*.go")):
-        text = api.read_text(encoding="utf-8")
-        new, n = _SERVER_URL_RE.subn(r"\1markPreSend(&GenericOpenAPIError{error: err.Error()})\n", text)
-        unmarked = text.count("ServerURLWithContext(") - n - text.count("markPreSend(&GenericOpenAPIError")
-        if unmarked:
-            raise RuntimeError(f"{api.name}: {unmarked} ServerURLWithContext call(s) not in the expected shape")
-        if n:
-            api.write_text(new, encoding="utf-8")
-            total += n
-    return total
-
-
 def run(ctx) -> None:
     client_dir: Path = ctx["client_dir"]
-    n = _mark_server_url_errors(client_dir)
-    print(f"    marked {n} generated server-selection errors pre-send")
     path = client_dir / "client.go"
     text = path.read_text(encoding="utf-8")
-    if "func markPreSend(" in text:
-        print("    client.go pre-send errors already marked")
+    if "func markUnsent(" in text:
+        print("    pre-send errors already marked")
         return
-    text = _replace_once(text, _DEBUG_DUMP, _DEBUG_DUMP_MARKED, path)
-    text = _replace_once(text, _PREPARE, _HELPERS + _PREPARE_RENAMED, path)
+    text = _replace_once(text, _DO, _DO_PROBED, path)
+    text = _replace_once(text, _CALL_API, _HELPERS + _CALL_API, path)
     path.write_text(text, encoding="utf-8")
-    print("    marked client.go Debug request-dump and prepareRequest errors pre-send")
+
+    wrapped = 0
+    for api in sorted(client_dir.glob("api_*.go")):
+        src = api.read_text(encoding="utf-8")
+        out, n = _EXECUTE.subn(_wrap_execute, src)
+        if n:
+            api.write_text(out, encoding="utf-8")
+            wrapped += n
+    if wrapped == 0:
+        raise RuntimeError("no Execute methods found to wrap")
+    print(f"    marked pre-send errors of {wrapped} Execute methods at callAPI's send point")

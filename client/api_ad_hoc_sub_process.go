@@ -59,6 +59,13 @@ func (a *AdHocSubProcessAPIService) ActivateAdHocSubProcessActivities(ctx contex
 
 // Execute executes the request
 func (a *AdHocSubProcessAPIService) ActivateAdHocSubProcessActivitiesExecute(r ApiActivateAdHocSubProcessActivitiesRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.activateAdHocSubProcessActivitiesExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *AdHocSubProcessAPIService) activateAdHocSubProcessActivitiesExecuteUnmarked(r ApiActivateAdHocSubProcessActivitiesRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -67,7 +74,7 @@ func (a *AdHocSubProcessAPIService) ActivateAdHocSubProcessActivitiesExecute(r A
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AdHocSubProcessAPIService.ActivateAdHocSubProcessActivities")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/element-instances/ad-hoc-activities/{adHocSubProcessInstanceKey}/activation"

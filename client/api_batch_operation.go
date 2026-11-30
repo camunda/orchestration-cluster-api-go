@@ -52,6 +52,13 @@ func (a *BatchOperationAPIService) CancelBatchOperation(ctx context.Context, bat
 
 // Execute executes the request
 func (a *BatchOperationAPIService) CancelBatchOperationExecute(r ApiCancelBatchOperationRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.cancelBatchOperationExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *BatchOperationAPIService) cancelBatchOperationExecuteUnmarked(r ApiCancelBatchOperationRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -60,7 +67,7 @@ func (a *BatchOperationAPIService) CancelBatchOperationExecute(r ApiCancelBatchO
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BatchOperationAPIService.CancelBatchOperation")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/batch-operations/{batchOperationKey}/cancellation"
@@ -189,6 +196,13 @@ func (a *BatchOperationAPIService) GetBatchOperation(ctx context.Context, batchO
 //
 //	@return BatchOperationResponse
 func (a *BatchOperationAPIService) GetBatchOperationExecute(r ApiGetBatchOperationRequest) (*BatchOperationResponse, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getBatchOperationExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *BatchOperationAPIService) getBatchOperationExecuteUnmarked(r ApiGetBatchOperationRequest) (*BatchOperationResponse, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -198,7 +212,7 @@ func (a *BatchOperationAPIService) GetBatchOperationExecute(r ApiGetBatchOperati
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BatchOperationAPIService.GetBatchOperation")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/batch-operations/{batchOperationKey}"
@@ -324,6 +338,13 @@ func (a *BatchOperationAPIService) ResumeBatchOperation(ctx context.Context, bat
 
 // Execute executes the request
 func (a *BatchOperationAPIService) ResumeBatchOperationExecute(r ApiResumeBatchOperationRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.resumeBatchOperationExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *BatchOperationAPIService) resumeBatchOperationExecuteUnmarked(r ApiResumeBatchOperationRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -332,7 +353,7 @@ func (a *BatchOperationAPIService) ResumeBatchOperationExecute(r ApiResumeBatchO
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BatchOperationAPIService.ResumeBatchOperation")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/batch-operations/{batchOperationKey}/resumption"
@@ -475,6 +496,13 @@ func (a *BatchOperationAPIService) SearchBatchOperationItems(ctx context.Context
 //
 //	@return BatchOperationItemSearchQueryResult
 func (a *BatchOperationAPIService) SearchBatchOperationItemsExecute(r ApiSearchBatchOperationItemsRequest) (*BatchOperationItemSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchBatchOperationItemsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *BatchOperationAPIService) searchBatchOperationItemsExecuteUnmarked(r ApiSearchBatchOperationItemsRequest) (*BatchOperationItemSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -484,7 +512,7 @@ func (a *BatchOperationAPIService) SearchBatchOperationItemsExecute(r ApiSearchB
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BatchOperationAPIService.SearchBatchOperationItems")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/batch-operation-items/search"
@@ -604,6 +632,13 @@ func (a *BatchOperationAPIService) SearchBatchOperations(ctx context.Context) Ap
 //
 //	@return BatchOperationSearchQueryResult
 func (a *BatchOperationAPIService) SearchBatchOperationsExecute(r ApiSearchBatchOperationsRequest) (*BatchOperationSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchBatchOperationsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *BatchOperationAPIService) searchBatchOperationsExecuteUnmarked(r ApiSearchBatchOperationsRequest) (*BatchOperationSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -613,7 +648,7 @@ func (a *BatchOperationAPIService) SearchBatchOperationsExecute(r ApiSearchBatch
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BatchOperationAPIService.SearchBatchOperations")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/batch-operations/search"
@@ -729,6 +764,13 @@ func (a *BatchOperationAPIService) SuspendBatchOperation(ctx context.Context, ba
 
 // Execute executes the request
 func (a *BatchOperationAPIService) SuspendBatchOperationExecute(r ApiSuspendBatchOperationRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.suspendBatchOperationExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *BatchOperationAPIService) suspendBatchOperationExecuteUnmarked(r ApiSuspendBatchOperationRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -737,7 +779,7 @@ func (a *BatchOperationAPIService) SuspendBatchOperationExecute(r ApiSuspendBatc
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "BatchOperationAPIService.SuspendBatchOperation")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/batch-operations/{batchOperationKey}/suspension"

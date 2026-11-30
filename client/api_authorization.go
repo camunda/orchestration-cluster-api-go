@@ -56,6 +56,13 @@ func (a *AuthorizationAPIService) CreateAuthorization(ctx context.Context) ApiCr
 //
 //	@return AuthorizationCreateResult
 func (a *AuthorizationAPIService) CreateAuthorizationExecute(r ApiCreateAuthorizationRequest) (*AuthorizationCreateResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.createAuthorizationExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *AuthorizationAPIService) createAuthorizationExecuteUnmarked(r ApiCreateAuthorizationRequest) (*AuthorizationCreateResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -65,7 +72,7 @@ func (a *AuthorizationAPIService) CreateAuthorizationExecute(r ApiCreateAuthoriz
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AuthorizationAPIService.CreateAuthorization")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/authorizations"
@@ -227,6 +234,13 @@ func (a *AuthorizationAPIService) DeleteAuthorization(ctx context.Context, autho
 
 // Execute executes the request
 func (a *AuthorizationAPIService) DeleteAuthorizationExecute(r ApiDeleteAuthorizationRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.deleteAuthorizationExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *AuthorizationAPIService) deleteAuthorizationExecuteUnmarked(r ApiDeleteAuthorizationRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -235,7 +249,7 @@ func (a *AuthorizationAPIService) DeleteAuthorizationExecute(r ApiDeleteAuthoriz
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AuthorizationAPIService.DeleteAuthorization")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/authorizations/{authorizationKey}"
@@ -364,6 +378,13 @@ func (a *AuthorizationAPIService) GetAuthorization(ctx context.Context, authoriz
 //
 //	@return AuthorizationResult
 func (a *AuthorizationAPIService) GetAuthorizationExecute(r ApiGetAuthorizationRequest) (*AuthorizationResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getAuthorizationExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *AuthorizationAPIService) getAuthorizationExecuteUnmarked(r ApiGetAuthorizationRequest) (*AuthorizationResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -373,7 +394,7 @@ func (a *AuthorizationAPIService) GetAuthorizationExecute(r ApiGetAuthorizationR
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AuthorizationAPIService.GetAuthorization")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/authorizations/{authorizationKey}"
@@ -514,6 +535,13 @@ func (a *AuthorizationAPIService) SearchAuthorizations(ctx context.Context) ApiS
 //
 //	@return AuthorizationSearchResult
 func (a *AuthorizationAPIService) SearchAuthorizationsExecute(r ApiSearchAuthorizationsRequest) (*AuthorizationSearchResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchAuthorizationsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *AuthorizationAPIService) searchAuthorizationsExecuteUnmarked(r ApiSearchAuthorizationsRequest) (*AuthorizationSearchResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -523,7 +551,7 @@ func (a *AuthorizationAPIService) SearchAuthorizationsExecute(r ApiSearchAuthori
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AuthorizationAPIService.SearchAuthorizations")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/authorizations/search"
@@ -666,6 +694,13 @@ func (a *AuthorizationAPIService) UpdateAuthorization(ctx context.Context, autho
 
 // Execute executes the request
 func (a *AuthorizationAPIService) UpdateAuthorizationExecute(r ApiUpdateAuthorizationRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.updateAuthorizationExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *AuthorizationAPIService) updateAuthorizationExecuteUnmarked(r ApiUpdateAuthorizationRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPut
 		localVarPostBody   interface{}
@@ -674,7 +709,7 @@ func (a *AuthorizationAPIService) UpdateAuthorizationExecute(r ApiUpdateAuthoriz
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "AuthorizationAPIService.UpdateAuthorization")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/authorizations/{authorizationKey}"

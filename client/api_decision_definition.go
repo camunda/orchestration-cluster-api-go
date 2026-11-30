@@ -59,6 +59,13 @@ func (a *DecisionDefinitionAPIService) EvaluateDecision(ctx context.Context) Api
 //
 //	@return EvaluateDecisionResult
 func (a *DecisionDefinitionAPIService) EvaluateDecisionExecute(r ApiEvaluateDecisionRequest) (*EvaluateDecisionResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.evaluateDecisionExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *DecisionDefinitionAPIService) evaluateDecisionExecuteUnmarked(r ApiEvaluateDecisionRequest) (*EvaluateDecisionResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -68,7 +75,7 @@ func (a *DecisionDefinitionAPIService) EvaluateDecisionExecute(r ApiEvaluateDeci
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DecisionDefinitionAPIService.EvaluateDecision")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/decision-definitions/evaluation"
@@ -210,6 +217,13 @@ func (a *DecisionDefinitionAPIService) GetDecisionDefinition(ctx context.Context
 //
 //	@return DecisionDefinitionResult
 func (a *DecisionDefinitionAPIService) GetDecisionDefinitionExecute(r ApiGetDecisionDefinitionRequest) (*DecisionDefinitionResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getDecisionDefinitionExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *DecisionDefinitionAPIService) getDecisionDefinitionExecuteUnmarked(r ApiGetDecisionDefinitionRequest) (*DecisionDefinitionResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -219,7 +233,7 @@ func (a *DecisionDefinitionAPIService) GetDecisionDefinitionExecute(r ApiGetDeci
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DecisionDefinitionAPIService.GetDecisionDefinition")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/decision-definitions/{decisionDefinitionKey}"
@@ -368,6 +382,13 @@ func (a *DecisionDefinitionAPIService) GetDecisionDefinitionXML(ctx context.Cont
 //
 //	@return string
 func (a *DecisionDefinitionAPIService) GetDecisionDefinitionXMLExecute(r ApiGetDecisionDefinitionXMLRequest) (string, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getDecisionDefinitionXMLExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *DecisionDefinitionAPIService) getDecisionDefinitionXMLExecuteUnmarked(r ApiGetDecisionDefinitionXMLRequest) (string, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -377,7 +398,7 @@ func (a *DecisionDefinitionAPIService) GetDecisionDefinitionXMLExecute(r ApiGetD
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DecisionDefinitionAPIService.GetDecisionDefinitionXML")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/decision-definitions/{decisionDefinitionKey}/xml"
@@ -529,6 +550,13 @@ func (a *DecisionDefinitionAPIService) SearchDecisionDefinitions(ctx context.Con
 //
 //	@return DecisionDefinitionSearchQueryResult
 func (a *DecisionDefinitionAPIService) SearchDecisionDefinitionsExecute(r ApiSearchDecisionDefinitionsRequest) (*DecisionDefinitionSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchDecisionDefinitionsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *DecisionDefinitionAPIService) searchDecisionDefinitionsExecuteUnmarked(r ApiSearchDecisionDefinitionsRequest) (*DecisionDefinitionSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -538,7 +566,7 @@ func (a *DecisionDefinitionAPIService) SearchDecisionDefinitionsExecute(r ApiSea
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DecisionDefinitionAPIService.SearchDecisionDefinitions")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/decision-definitions/search"

@@ -51,6 +51,13 @@ func (a *ExportingAPIService) GetClusterExportingStatus(ctx context.Context) Api
 //
 //	@return ExportingStatusResponse
 func (a *ExportingAPIService) GetClusterExportingStatusExecute(r ApiGetClusterExportingStatusRequest) (*ExportingStatusResponse, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getClusterExportingStatusExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ExportingAPIService) getClusterExportingStatusExecuteUnmarked(r ApiGetClusterExportingStatusRequest) (*ExportingStatusResponse, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -60,7 +67,7 @@ func (a *ExportingAPIService) GetClusterExportingStatusExecute(r ApiGetClusterEx
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ExportingAPIService.GetClusterExportingStatus")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/exporting"
@@ -200,6 +207,13 @@ func (a *ExportingAPIService) GetExportingStatus(ctx context.Context) ApiGetExpo
 //
 //	@return ExportingStatusResponse
 func (a *ExportingAPIService) GetExportingStatusExecute(r ApiGetExportingStatusRequest) (*ExportingStatusResponse, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getExportingStatusExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *ExportingAPIService) getExportingStatusExecuteUnmarked(r ApiGetExportingStatusRequest) (*ExportingStatusResponse, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -209,7 +223,7 @@ func (a *ExportingAPIService) GetExportingStatusExecute(r ApiGetExportingStatusR
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ExportingAPIService.GetExportingStatus")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/exporting"
@@ -350,6 +364,13 @@ func (a *ExportingAPIService) PauseClusterExporting(ctx context.Context) ApiPaus
 
 // Execute executes the request
 func (a *ExportingAPIService) PauseClusterExportingExecute(r ApiPauseClusterExportingRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.pauseClusterExportingExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *ExportingAPIService) pauseClusterExportingExecuteUnmarked(r ApiPauseClusterExportingRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -358,7 +379,7 @@ func (a *ExportingAPIService) PauseClusterExportingExecute(r ApiPauseClusterExpo
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ExportingAPIService.PauseClusterExporting")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/exporting/pause"
@@ -501,6 +522,13 @@ func (a *ExportingAPIService) PauseExporting(ctx context.Context) ApiPauseExport
 
 // Execute executes the request
 func (a *ExportingAPIService) PauseExportingExecute(r ApiPauseExportingRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.pauseExportingExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *ExportingAPIService) pauseExportingExecuteUnmarked(r ApiPauseExportingRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -509,7 +537,7 @@ func (a *ExportingAPIService) PauseExportingExecute(r ApiPauseExportingRequest) 
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ExportingAPIService.PauseExporting")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/exporting/pause"
@@ -641,6 +669,13 @@ func (a *ExportingAPIService) ResumeClusterExporting(ctx context.Context) ApiRes
 
 // Execute executes the request
 func (a *ExportingAPIService) ResumeClusterExportingExecute(r ApiResumeClusterExportingRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.resumeClusterExportingExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *ExportingAPIService) resumeClusterExportingExecuteUnmarked(r ApiResumeClusterExportingRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -649,7 +684,7 @@ func (a *ExportingAPIService) ResumeClusterExportingExecute(r ApiResumeClusterEx
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ExportingAPIService.ResumeClusterExporting")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/cluster/v2/exporting/resume"
@@ -772,6 +807,13 @@ func (a *ExportingAPIService) ResumeExporting(ctx context.Context) ApiResumeExpo
 
 // Execute executes the request
 func (a *ExportingAPIService) ResumeExportingExecute(r ApiResumeExportingRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.resumeExportingExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *ExportingAPIService) resumeExportingExecuteUnmarked(r ApiResumeExportingRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -780,7 +822,7 @@ func (a *ExportingAPIService) ResumeExportingExecute(r ApiResumeExportingRequest
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ExportingAPIService.ResumeExporting")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/exporting/resume"

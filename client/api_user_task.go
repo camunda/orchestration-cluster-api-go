@@ -57,6 +57,13 @@ func (a *UserTaskAPIService) AssignUserTask(ctx context.Context, userTaskKey Use
 
 // Execute executes the request
 func (a *UserTaskAPIService) AssignUserTaskExecute(r ApiAssignUserTaskRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.assignUserTaskExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *UserTaskAPIService) assignUserTaskExecuteUnmarked(r ApiAssignUserTaskRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -65,7 +72,7 @@ func (a *UserTaskAPIService) AssignUserTaskExecute(r ApiAssignUserTaskRequest) (
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "UserTaskAPIService.AssignUserTask")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/user-tasks/{userTaskKey}/assignment"
@@ -225,6 +232,13 @@ func (a *UserTaskAPIService) CompleteUserTask(ctx context.Context, userTaskKey U
 
 // Execute executes the request
 func (a *UserTaskAPIService) CompleteUserTaskExecute(r ApiCompleteUserTaskRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.completeUserTaskExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *UserTaskAPIService) completeUserTaskExecuteUnmarked(r ApiCompleteUserTaskRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPost
 		localVarPostBody   interface{}
@@ -233,7 +247,7 @@ func (a *UserTaskAPIService) CompleteUserTaskExecute(r ApiCompleteUserTaskReques
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "UserTaskAPIService.CompleteUserTask")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/user-tasks/{userTaskKey}/completion"
@@ -386,6 +400,13 @@ func (a *UserTaskAPIService) GetUserTask(ctx context.Context, userTaskKey UserTa
 //
 //	@return UserTaskResult
 func (a *UserTaskAPIService) GetUserTaskExecute(r ApiGetUserTaskRequest) (*UserTaskResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getUserTaskExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *UserTaskAPIService) getUserTaskExecuteUnmarked(r ApiGetUserTaskRequest) (*UserTaskResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -395,7 +416,7 @@ func (a *UserTaskAPIService) GetUserTaskExecute(r ApiGetUserTaskRequest) (*UserT
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "UserTaskAPIService.GetUserTask")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/user-tasks/{userTaskKey}"
@@ -545,6 +566,13 @@ func (a *UserTaskAPIService) GetUserTaskForm(ctx context.Context, userTaskKey Us
 //
 //	@return FormResult
 func (a *UserTaskAPIService) GetUserTaskFormExecute(r ApiGetUserTaskFormRequest) (*FormResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.getUserTaskFormExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *UserTaskAPIService) getUserTaskFormExecuteUnmarked(r ApiGetUserTaskFormRequest) (*FormResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
@@ -554,7 +582,7 @@ func (a *UserTaskAPIService) GetUserTaskFormExecute(r ApiGetUserTaskFormRequest)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "UserTaskAPIService.GetUserTaskForm")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/user-tasks/{userTaskKey}/form"
@@ -729,6 +757,13 @@ func (a *UserTaskAPIService) LookupUserTask(ctx context.Context, userTaskKey Use
 //
 //	@return UserTaskLookupResult
 func (a *UserTaskAPIService) LookupUserTaskExecute(r ApiLookupUserTaskRequest) (*UserTaskLookupResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.lookupUserTaskExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *UserTaskAPIService) lookupUserTaskExecuteUnmarked(r ApiLookupUserTaskRequest) (*UserTaskLookupResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -738,7 +773,7 @@ func (a *UserTaskAPIService) LookupUserTaskExecute(r ApiLookupUserTaskRequest) (
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "UserTaskAPIService.LookupUserTask")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/user-tasks/{userTaskKey}/lookup"
@@ -917,6 +952,13 @@ func (a *UserTaskAPIService) SearchUserTaskAuditLogs(ctx context.Context, userTa
 //
 //	@return AuditLogSearchQueryResult
 func (a *UserTaskAPIService) SearchUserTaskAuditLogsExecute(r ApiSearchUserTaskAuditLogsRequest) (*AuditLogSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchUserTaskAuditLogsExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *UserTaskAPIService) searchUserTaskAuditLogsExecuteUnmarked(r ApiSearchUserTaskAuditLogsRequest) (*AuditLogSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -926,7 +968,7 @@ func (a *UserTaskAPIService) SearchUserTaskAuditLogsExecute(r ApiSearchUserTaskA
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "UserTaskAPIService.SearchUserTaskAuditLogs")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/user-tasks/{userTaskKey}/audit-logs/search"
@@ -1062,6 +1104,13 @@ func (a *UserTaskAPIService) SearchUserTaskEffectiveVariables(ctx context.Contex
 //
 //	@return VariableSearchQueryResult
 func (a *UserTaskAPIService) SearchUserTaskEffectiveVariablesExecute(r ApiSearchUserTaskEffectiveVariablesRequest) (*VariableSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchUserTaskEffectiveVariablesExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *UserTaskAPIService) searchUserTaskEffectiveVariablesExecuteUnmarked(r ApiSearchUserTaskEffectiveVariablesRequest) (*VariableSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1071,7 +1120,7 @@ func (a *UserTaskAPIService) SearchUserTaskEffectiveVariablesExecute(r ApiSearch
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "UserTaskAPIService.SearchUserTaskEffectiveVariables")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/user-tasks/{userTaskKey}/effective-variables/search"
@@ -1211,6 +1260,13 @@ func (a *UserTaskAPIService) SearchUserTaskVariables(ctx context.Context, userTa
 //
 //	@return VariableSearchQueryResult
 func (a *UserTaskAPIService) SearchUserTaskVariablesExecute(r ApiSearchUserTaskVariablesRequest) (*VariableSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchUserTaskVariablesExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *UserTaskAPIService) searchUserTaskVariablesExecuteUnmarked(r ApiSearchUserTaskVariablesRequest) (*VariableSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1220,7 +1276,7 @@ func (a *UserTaskAPIService) SearchUserTaskVariablesExecute(r ApiSearchUserTaskV
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "UserTaskAPIService.SearchUserTaskVariables")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/user-tasks/{userTaskKey}/variables/search"
@@ -1344,6 +1400,13 @@ func (a *UserTaskAPIService) SearchUserTasks(ctx context.Context) ApiSearchUserT
 //
 //	@return UserTaskSearchQueryResult
 func (a *UserTaskAPIService) SearchUserTasksExecute(r ApiSearchUserTasksRequest) (*UserTaskSearchQueryResult, *http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	v, resp, err := a.searchUserTasksExecuteUnmarked(r)
+	return v, resp, markUnsent(probe, err)
+}
+
+func (a *UserTaskAPIService) searchUserTasksExecuteUnmarked(r ApiSearchUserTasksRequest) (*UserTaskSearchQueryResult, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
@@ -1353,7 +1416,7 @@ func (a *UserTaskAPIService) SearchUserTasksExecute(r ApiSearchUserTasksRequest)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "UserTaskAPIService.SearchUserTasks")
 	if err != nil {
-		return localVarReturnValue, nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/user-tasks/search"
@@ -1490,6 +1553,13 @@ func (a *UserTaskAPIService) UnassignUserTask(ctx context.Context, userTaskKey U
 
 // Execute executes the request
 func (a *UserTaskAPIService) UnassignUserTaskExecute(r ApiUnassignUserTaskRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.unassignUserTaskExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *UserTaskAPIService) unassignUserTaskExecuteUnmarked(r ApiUnassignUserTaskRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
@@ -1498,7 +1568,7 @@ func (a *UserTaskAPIService) UnassignUserTaskExecute(r ApiUnassignUserTaskReques
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "UserTaskAPIService.UnassignUserTask")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/user-tasks/{userTaskKey}/assignee"
@@ -1653,6 +1723,13 @@ func (a *UserTaskAPIService) UpdateUserTask(ctx context.Context, userTaskKey Use
 
 // Execute executes the request
 func (a *UserTaskAPIService) UpdateUserTaskExecute(r ApiUpdateUserTaskRequest) (*http.Response, error) {
+	var probe *sendProbe
+	r.ctx, probe = withSendProbe(r.ctx)
+	resp, err := a.updateUserTaskExecuteUnmarked(r)
+	return resp, markUnsent(probe, err)
+}
+
+func (a *UserTaskAPIService) updateUserTaskExecuteUnmarked(r ApiUpdateUserTaskRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodPatch
 		localVarPostBody   interface{}
@@ -1661,7 +1738,7 @@ func (a *UserTaskAPIService) UpdateUserTaskExecute(r ApiUpdateUserTaskRequest) (
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "UserTaskAPIService.UpdateUserTask")
 	if err != nil {
-		return nil, markPreSend(&GenericOpenAPIError{error: err.Error()})
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/user-tasks/{userTaskKey}"
