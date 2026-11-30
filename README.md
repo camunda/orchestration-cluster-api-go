@@ -690,9 +690,18 @@ Their outcome:
 
 An error from a job command (including its retries) is never turned into a
 `failJob` for that job. `failJob` is sent only for errors returned by the handler.
-When the handler itself sent a terminal command for its job that may have been
-applied (it succeeded, or its outcome is unknown), the worker sends no second
-terminal command, whatever the handler returns.
+When the handler itself sent a terminal command for its job (`complete`, `fail`
+or `throwError`) that may have been applied (it succeeded, or its outcome is
+unknown), the worker sends no second terminal command, whatever the handler
+returns: no automatic complete when it returns normally, and no automatic
+`failJob` / `throwError` when it returns an error or panics. The worker consults
+the per-activation command ledger before every automatic command and logs the
+skip at debug level.
+
+> **Behaviour change (11.0.0-alpha):** earlier versions sent the automatic
+> `failJob` when a handler panicked after sending its own terminal command. The
+> rule is the same across all Camunda SDKs
+> (https://github.com/camunda/orchestration-cluster-api-go/issues/262).
 
 **Handlers must be idempotent.** When a job command's outcome stays unknown, the
 job times out and is activated again, so the handler runs again. This is already

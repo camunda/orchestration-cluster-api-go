@@ -451,6 +451,7 @@ func (w *JobWorker) activate(ctx context.Context, maxJobs int) ([]camundaapi.Act
 // can carry job-variable content (see camunda/sdk-infra#89).
 func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Job,
 	jc *JobCommandRetryConfig) (vars map[string]any, err error) {
+	trace := &retry.CommandTrace{}
 	defer func() {
 		r := recover()
 		if r == nil {
@@ -461,15 +462,16 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 		// newline in a panic value — which may be job-variable content — would
 		// otherwise let a handler forge log records. %q escapes newlines and
 		// other control characters while keeping the detail readable.
-		c.logger.Error("job handler panicked; failing the job",
+		c.logger.Error("job handler panicked; failing the job unless it already sent a terminal command",
 			"job", fmt.Sprintf("%q", job.Key()),
 			"type", fmt.Sprintf("%q", job.Type()),
 			"panic", fmt.Sprintf("%q", fmt.Sprintf("%v", r)),
 			"stack", fmt.Sprintf("%q", debug.Stack()))
-		// Discard anything the handler returned before panicking.
-		vars, err = nil, ErrHandlerPanic
+		// Discard anything the handler returned before panicking. A handler
+		// that sent a terminal command for its job before panicking gets no
+		// automatic failJob either.
+		vars, err = c.checkHandlerLedger(job, trace, nil, ErrHandlerPanic)
 	}()
-	trace := &retry.CommandTrace{}
 	if jc != nil {
 		ctx = context.WithValue(ctx, workerJobCommandRetryKey{}, jc)
 	}
@@ -479,10 +481,18 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 			return vars, err
 		}
 	}
-	// The handler sent a terminal command for its own job that may have been
-	// applied (success, settled retry, or an unknown outcome). Whatever the
-	// handler returns, the worker must send no second terminal command (no
-	// completion, and no failJob/throwError follow-up).
+	return c.checkHandlerLedger(job, trace, vars, err)
+}
+
+// checkHandlerLedger consults the per-activation command ledger (the command
+// trace) before the worker sends any automatic terminal command. When the
+// handler sent a terminal command for its own job that may have been applied
+// (success, settled retry, or an unknown outcome), whatever the handler returns
+// (or if it panics), the worker must send no second terminal command (no
+// completion, and no failJob/throwError follow-up); the returned
+// *jobCommandError makes the ack path skip it and log the skip at debug level.
+func (c *CamundaClient) checkHandlerLedger(job *Job, trace *retry.CommandTrace, vars map[string]any,
+	err error) (map[string]any, error) {
 	if tc, ok := trace.PossiblyApplied(job.key); ok {
 		// A failed command with an unknown outcome that no helper logged (for
 		// example the generated CompleteJob, whose error the handler swallowed)
@@ -560,7 +570,7 @@ func (c *CamundaClient) restAck(ctx context.Context, job *Job, vars map[string]a
 // the generated CompleteJob) is logged here, once, with its aggregated outcome.
 func (c *CamundaClient) logOwnJobCommandErr(job *Job, jce *jobCommandError) {
 	if jce.possiblyApplied {
-		c.logger.Debug(jce.command+" sent by the handler may have been applied; not acknowledging the job again",
+		c.logger.Debug("skipping the automatic job command: the handler already sent "+jce.command+" for this job",
 			"job", job.key, "handlerError", jce.err)
 		return
 	}
