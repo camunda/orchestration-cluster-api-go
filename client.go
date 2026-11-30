@@ -521,3 +521,15 @@ func (r jobCommandRouter) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	return r.other.RoundTrip(req)
 }
+
+// CloseIdleConnections forwards to both wrapped transports, so
+// http.Client.CloseIdleConnections still reaches the underlying pool.
+func (r jobCommandRouter) CloseIdleConnections() {
+	type closer interface{ CloseIdleConnections() }
+	if c, ok := r.other.(closer); ok {
+		c.CloseIdleConnections()
+	}
+	if c, ok := r.jobs.(closer); ok && r.jobs != r.other {
+		c.CloseIdleConnections()
+	}
+}

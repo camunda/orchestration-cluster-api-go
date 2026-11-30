@@ -346,3 +346,16 @@ func TestWithHTTPClientPassesNonJobRequestsThrough(t *testing.T) {
 		t.Fatal("non-job response body was wrapped or buffered")
 	}
 }
+
+type idleCloseCounter struct{ n int }
+
+func (c *idleCloseCounter) RoundTrip(*http.Request) (*http.Response, error) { return nil, nil }
+func (c *idleCloseCounter) CloseIdleConnections()                           { c.n++ }
+
+func TestJobCommandRouterForwardsCloseIdleConnections(t *testing.T) {
+	jobs, other := &idleCloseCounter{}, &idleCloseCounter{}
+	(&http.Client{Transport: jobCommandRouter{jobs: jobs, other: other}}).CloseIdleConnections()
+	if jobs.n != 1 || other.n != 1 {
+		t.Fatalf("CloseIdleConnections not forwarded: jobs=%d other=%d", jobs.n, other.n)
+	}
+}
