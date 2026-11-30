@@ -667,7 +667,8 @@ Failures fall into two classes:
 - **not-applied**: `429`, `503`, or a connection failure before the request was
   sent (connect refused, DNS, TLS handshake). Always retried.
 - **unknown**: `502`, `504`, a read timeout, or a connection reset after the
-  request was sent. The command may have been applied.
+  request was sent. The command may have been applied. Any other `5xx`
+  except `503` (e.g. `500`) also counts as unknown, but is not retried.
 
 | Command | Lease token present | No lease token |
 | --- | --- | --- |
