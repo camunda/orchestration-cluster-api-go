@@ -40,6 +40,8 @@ type Options struct {
 	OnSettled func(req *http.Request, status, attempts int)
 	// TraceLookup is passed to retry.Transport.TraceLookup.
 	TraceLookup func(jobKey string) ([]*retry.CommandTrace, func() []*retry.CommandTrace)
+	// TraceLookupSettled is passed to retry.Transport.TraceLookupSettled.
+	TraceLookupSettled func(jobKey string, deliver func(*retry.CommandTrace)) func() []*retry.CommandTrace
 }
 
 // New builds the RoundTripper chain described in the package doc. clock and
@@ -55,7 +57,7 @@ func New(o Options, clock retry.Clock, random retry.Random) http.RoundTripper {
 		o.Auth.Base = inner
 		inner = o.Auth
 	}
-	inner = &retry.Transport{Base: inner, Cfg: o.Retry, Clock: clock, Random: random, NonIdempotent: o.NonIdempotent, OnSettled: o.OnSettled, TraceLookup: o.TraceLookup}
+	inner = &retry.Transport{Base: inner, Cfg: o.Retry, Clock: clock, Random: random, NonIdempotent: o.NonIdempotent, OnSettled: o.OnSettled, TraceLookup: o.TraceLookup, TraceLookupSettled: o.TraceLookupSettled}
 	if o.Backpressure != nil {
 		inner = &BackpressureTransport{Base: inner, Mgr: o.Backpressure, Exempt: o.Exempt}
 	}

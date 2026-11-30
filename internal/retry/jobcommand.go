@@ -235,23 +235,44 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		traceJobCommand(req, result, resp, err, capture, raw)
 		observe(observers, result, err, traced)
 		warned := traced || len(observers) > 0
-		// early holds the late observers already given the outcome when the
-		// response headers established it (see below).
-		var early map[*CommandTrace]bool
+		// seen holds the late observers already given the outcome; one that
+		// registered in more than one window records the command once and
+		// releases its extra reservation.
+		var seenMu sync.Mutex
+		seen := map[*CommandTrace]bool{}
+		deliver := func(ls []*CommandTrace, lres *JobCommandResult, lerr error, w bool) {
+			var trs []*CommandTrace
+			seenMu.Lock()
+			for _, l := range ls {
+				if seen[l] {
+					l.Unobserve(jobKeyOf(req))
+					continue
+				}
+				seen[l] = true
+				trs = append(trs, l)
+			}
+			seenMu.Unlock()
+			observe(trs, lres, lerr, w)
+		}
 		if resp != nil && resp.StatusCode >= 300 && finishPending != nil && t.TraceLookup != nil {
 			// An error status is the command's final outcome: activations
 			// that registered while it was in flight record it now, not
 			// when the caller finishes the body (which may stall). A fresh
 			// registration, taken before the first ends, keeps the command
-			// in flight for activations starting while the body is read.
-			_, next := t.TraceLookup(jobKeyOf(req))
+			// in flight for activations starting while the body is read;
+			// with TraceLookupSettled they receive the known outcome as
+			// they register instead of when the body ends.
+			var next func() []*CommandTrace
+			if t.TraceLookupSettled != nil {
+				next = t.TraceLookupSettled(jobKeyOf(req), func(l *CommandTrace) {
+					deliver([]*CommandTrace{l}, result, err, true)
+				})
+			} else {
+				_, next = t.TraceLookup(jobKeyOf(req))
+			}
 			now := takeLate()
 			finishPending = next
-			early = map[*CommandTrace]bool{}
-			for _, l := range now {
-				early[l] = true
-			}
-			observe(now, result, err, warned)
+			deliver(now, result, err, warned)
 			warned = warned || len(now) > 0
 		}
 		late := func(rerr error) {
@@ -266,17 +287,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 				}
 				lres, lerr = &r, rerr
 			}
-			var trs []*CommandTrace
-			for _, l := range takeLate() {
-				if early[l] {
-					// Registered in both windows: it already recorded
-					// the command; release the second reservation.
-					l.Unobserve(jobKeyOf(req))
-					continue
-				}
-				trs = append(trs, l)
-			}
-			observe(trs, lres, lerr, warned)
+			deliver(takeLate(), lres, lerr, warned)
 		}
 		if resp == nil || resp.Body == nil || resp.Body == http.NoBody {
 			late(nil)

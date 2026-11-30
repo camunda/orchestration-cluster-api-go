@@ -72,6 +72,16 @@ type Transport struct {
 	// while the command was in flight, which the caller has reserved with
 	// Observe. The command's outcome is recorded in each of them.
 	TraceLookup func(jobKey string) (traces []*CommandTrace, finish func() []*CommandTrace)
+
+	// TraceLookupSettled, if set, registers a job command on jobKey whose
+	// final outcome is already known (an error status whose body is still
+	// being read) until finish is called. An activation of the job that
+	// registers meanwhile is reserved with Observe and handed to deliver at
+	// once, outside any registry lock, so it records the outcome without
+	// waiting for the body. finish returns any activation not yet delivered.
+	// When nil, TraceLookup is used and such activations record the outcome
+	// when the body ends.
+	TraceLookupSettled func(jobKey string, deliver func(*CommandTrace)) (finish func() []*CommandTrace)
 }
 
 // IsNotAppliedStatus reports whether a status code means the server did not

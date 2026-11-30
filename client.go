@@ -101,14 +101,15 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 	cc := &CamundaClient{logger: diag.New(logLevel(cfg.LogLevel), nil, clk)}
 
 	rt := transport.New(transport.Options{
-		Base:          base,
-		Auth:          authT,
-		Retry:         retry.Config{MaxAttempts: cfg.Retry.MaxAttempts, BaseDelay: cfg.Retry.BaseDelay, MaxDelay: cfg.Retry.MaxDelay},
-		Backpressure:  bp,
-		Exempt:        exemptDrainOps,
-		NonIdempotent: isJobCommand,
-		OnSettled:     func(req *http.Request, status, attempts int) { logJobCommandSettled(cc.logger, req, status, attempts) },
-		TraceLookup:   cc.handlerTracesFor,
+		Base:               base,
+		Auth:               authT,
+		Retry:              retry.Config{MaxAttempts: cfg.Retry.MaxAttempts, BaseDelay: cfg.Retry.BaseDelay, MaxDelay: cfg.Retry.MaxDelay},
+		Backpressure:       bp,
+		Exempt:             exemptDrainOps,
+		NonIdempotent:      isJobCommand,
+		OnSettled:          func(req *http.Request, status, attempts int) { logJobCommandSettled(cc.logger, req, status, attempts) },
+		TraceLookup:        cc.handlerTracesFor,
+		TraceLookupSettled: cc.handlerTracesSettled,
 	}, clk, rnd)
 
 	oc := camundaapi.NewConfiguration()
@@ -119,7 +120,7 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		// Job commands still go through a single-attempt job-command layer, so
 		// the one-terminal-command-per-activation guard holds without
 		// enabling SDK retries on the supplied client.
-		oc.HTTPClient = withJobCommandTracking(cfg.HTTPClient, clk, rnd, cc.handlerTracesFor)
+		oc.HTTPClient = withJobCommandTracking(cfg.HTTPClient, clk, rnd, cc.handlerTracesFor, cc.handlerTracesSettled)
 	} else {
 		oc.HTTPClient = &http.Client{Transport: rt}
 	}
@@ -503,12 +504,12 @@ func logLevel(l LogLevel) diag.Level {
 // withJobCommandTracking returns a copy of hc whose transport routes job
 // commands through the job-command layer with a single attempt (no retries),
 // so handler commands are reserved and traced. Other requests pass through.
-func withJobCommandTracking(hc *http.Client, clk retry.Clock, rnd retry.Random, lookup func(jobKey string) ([]*retry.CommandTrace, func() []*retry.CommandTrace)) *http.Client {
+func withJobCommandTracking(hc *http.Client, clk retry.Clock, rnd retry.Random, lookup func(jobKey string) ([]*retry.CommandTrace, func() []*retry.CommandTrace), settled func(jobKey string, deliver func(*retry.CommandTrace)) func() []*retry.CommandTrace) *http.Client {
 	cp := *hc
 	base := hc.Transport
 	if base == nil {
 		base = http.DefaultTransport
 	}
-	cp.Transport = &retry.Transport{Base: &retry.PreSendTracer{Base: base}, Cfg: retry.Config{MaxAttempts: 1}, Clock: clk, Random: rnd, NonIdempotent: isJobCommand, TraceLookup: lookup}
+	cp.Transport = &retry.Transport{Base: &retry.PreSendTracer{Base: base}, Cfg: retry.Config{MaxAttempts: 1}, Clock: clk, Random: rnd, NonIdempotent: isJobCommand, TraceLookup: lookup, TraceLookupSettled: settled}
 	return &cp
 }

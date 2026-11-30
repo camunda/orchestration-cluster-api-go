@@ -580,6 +580,12 @@ func (c *CamundaClient) handlerTracesFor(jobKey string) (traces []*retry.Command
 	return c.handlerTraces.lookup(jobKey)
 }
 
+// handlerTracesSettled registers a raw command whose outcome is already known
+// (see handlerTraceRegistry.lookupSettled).
+func (c *CamundaClient) handlerTracesSettled(jobKey string, deliver func(*retry.CommandTrace)) func() []*retry.CommandTrace {
+	return c.handlerTraces.lookupSettled(jobKey, deliver)
+}
+
 // activationTrace returns the CommandTrace of the handler running for this
 // activation of a job, or nil when no handler runs for it.
 func (c *CamundaClient) activationTrace(job *Job) *retry.CommandTrace {
@@ -599,6 +605,9 @@ type handlerTraceRegistry struct {
 // activations that registered while it was in flight.
 type pendingRawCommand struct {
 	late []*retry.CommandTrace
+	// deliver, when set, hands an activation registering meanwhile the
+	// command's already-known outcome at once (see lookupSettled).
+	deliver func(*retry.CommandTrace)
 }
 
 type handlerTraceEntry struct {
@@ -607,6 +616,13 @@ type handlerTraceEntry struct {
 }
 
 func (r *handlerTraceRegistry) add(job *Job, tr *retry.CommandTrace) {
+	var deliveries []func(*retry.CommandTrace)
+	defer func() {
+		// Delivered outside the lock: recording may run warning hooks.
+		for _, d := range deliveries {
+			d(tr)
+		}
+	}()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.m == nil {
@@ -617,7 +633,12 @@ func (r *handlerTraceRegistry) add(job *Job, tr *retry.CommandTrace) {
 	// activation as much as to any other: until it ends, this activation's
 	// worker must not send its own terminal command.
 	for _, p := range r.pending[job.key] {
-		if tr.Observe(job.key) {
+		if !tr.Observe(job.key) {
+			continue
+		}
+		if p.deliver != nil {
+			deliveries = append(deliveries, p.deliver)
+		} else {
 			p.late = append(p.late, tr)
 		}
 	}
@@ -662,7 +683,21 @@ func (r *handlerTraceRegistry) lookup(jobKey string) ([]*retry.CommandTrace, fun
 	for _, e := range r.m[jobKey] {
 		trs = append(trs, e.trace)
 	}
-	p := &pendingRawCommand{}
+	return trs, r.registerLocked(jobKey, &pendingRawCommand{})
+}
+
+// lookupSettled registers a raw command whose final outcome is already known
+// until finish is called: an activation of jobKey registering meanwhile is
+// reserved and handed to deliver at once (see retry.Transport.TraceLookupSettled).
+func (r *handlerTraceRegistry) lookupSettled(jobKey string, deliver func(*retry.CommandTrace)) func() []*retry.CommandTrace {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.registerLocked(jobKey, &pendingRawCommand{deliver: deliver})
+}
+
+// registerLocked adds p to the pending raw commands for jobKey and returns
+// the func that removes it and returns its late observers. r.mu must be held.
+func (r *handlerTraceRegistry) registerLocked(jobKey string, p *pendingRawCommand) func() []*retry.CommandTrace {
 	if r.pending == nil {
 		r.pending = map[string][]*pendingRawCommand{}
 	}
@@ -689,7 +724,7 @@ func (r *handlerTraceRegistry) lookup(jobKey string) ([]*retry.CommandTrace, fun
 		})
 		return late
 	}
-	return trs, finish
+	return finish
 }
 
 // errHandlerAcknowledged stands in for a nil handler error when the handler
