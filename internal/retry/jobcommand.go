@@ -544,14 +544,21 @@ func (t *CommandTrace) RecordHelper(jobKey, kind string, result JobCommandResult
 		return
 	}
 	result.Unknown = result.Unknown || unknown
-	t.record(TracedCommand{JobKey: jobKey, Kind: kind, Result: result, Failed: err != nil, Logged: err != nil, err: err})
+	// A fallback record never acquired a transport reservation (the command
+	// may have failed before reaching the transport), so it must not release
+	// one held by another in-flight command for the same job.
+	t.append(TracedCommand{JobKey: jobKey, Kind: kind, Result: result, Failed: err != nil, Logged: err != nil, err: err}, false)
 }
 
-func (t *CommandTrace) record(c TracedCommand) {
+// record appends a command sent through the transport chain and releases
+// the reservation that begin acquired for it.
+func (t *CommandTrace) record(c TracedCommand) { t.append(c, true) }
+
+func (t *CommandTrace) append(c TracedCommand, release bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.commands = append(t.commands, c)
-	if t.inFlight[c.JobKey] > 0 {
+	if release && t.inFlight[c.JobKey] > 0 {
 		t.inFlight[c.JobKey]--
 	}
 }
