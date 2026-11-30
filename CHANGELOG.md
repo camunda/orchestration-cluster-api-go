@@ -1,3 +1,10 @@
+# [11.0.0-alpha.33](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.32...v11.0.0-alpha.33) (2026-11-30)
+
+
+### Bug Fixes
+
+* send at most one terminal command per job activation ([#253](https://github.com/camunda/orchestration-cluster-api-go/issues/253)) ([08782b5](https://github.com/camunda/orchestration-cluster-api-go/commit/08782b5d46ca861754d395622c95663f544e8771)), closes [#252](https://github.com/camunda/orchestration-cluster-api-go/issues/252)
+
 # [11.0.0-alpha.32](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.31...v11.0.0-alpha.32) (2026-11-30)
 
 
