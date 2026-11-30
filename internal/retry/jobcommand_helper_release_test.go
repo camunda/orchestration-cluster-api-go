@@ -10,11 +10,11 @@ import (
 // worker send a duplicate terminal command.
 func TestRecordHelperDoesNotReleaseInFlightReservation(t *testing.T) {
 	tr := &CommandTrace{}
-	if err := tr.begin("9"); err != nil {
+	if err := tr.begin(reservation{jobKey: "9"}); err != nil {
 		t.Fatal(err)
 	}
 	tr.RecordHelper("9", "completion", JobCommandResult{}, false, errTestSerialize)
-	if err := tr.begin("9"); !errors.Is(err, ErrTerminalCommandRefused) {
+	if err := tr.begin(reservation{jobKey: "9"}); !errors.Is(err, ErrTerminalCommandRefused) {
 		t.Fatalf("second begin = %v, want refusal while first is in flight", err)
 	}
 	if tr.Seal("9") {

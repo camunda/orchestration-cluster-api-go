@@ -46,6 +46,11 @@ type JobCommandPolicy struct {
 	Superseded func() bool
 	// Result, if non-nil, receives what happened to the command.
 	Result *JobCommandResult
+	// JobKey, when set, limits the policy to commands for that job: a worker
+	// attaches its job's policy to the handler context, so a generated-client
+	// command for the job follows the worker's retry rule and lease deadline,
+	// while commands for other jobs sent with the same context do not.
+	JobKey string
 }
 
 // JobCommandResult records the attempts of one job command.
@@ -99,25 +104,31 @@ const maxBodySniff = 8 << 20
 // jobLeaseToken. The body is read from a fresh GetBody copy, so the request
 // itself is left untouched; a body that cannot be re-read counts as unfenced.
 func hasLeaseToken(req *http.Request) bool {
+	return leaseTokenOf(req) != ""
+}
+
+// leaseTokenOf returns the request body's jobLeaseToken, or "" when it has
+// none or the body cannot be re-read.
+func leaseTokenOf(req *http.Request) string {
 	if req.GetBody == nil {
-		return false
+		return ""
 	}
 	body, err := req.GetBody()
 	if err != nil || body == nil {
-		return false
+		return ""
 	}
 	defer func() { _ = body.Close() }()
-	data, err := io.ReadAll(io.LimitReader(body, maxBodySniff))
+	data, err := readLimited(body, maxBodySniff)
 	if err != nil || !bytes.Contains(data, []byte(`"jobLeaseToken"`)) {
-		return false
+		return ""
 	}
 	var b struct {
 		JobLeaseToken *string `json:"jobLeaseToken"`
 	}
 	if json.Unmarshal(data, &b) != nil || b.JobLeaseToken == nil {
-		return false
+		return ""
 	}
-	return *b.JobLeaseToken != ""
+	return *b.JobLeaseToken
 }
 
 // settledResponse replaces a 404/409 received on a retry: the command was
@@ -141,6 +152,9 @@ func settledResponse(req *http.Request) *http.Response {
 func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.Response, err error) {
 	ctx := req.Context()
 	policy := policyFrom(ctx)
+	if policy.JobKey != "" && policy.JobKey != jobKeyOf(req) {
+		policy = JobCommandPolicy{}
+	}
 	fenced := hasLeaseToken(req)
 	kind := jobCommandKind(req)
 	retryUnknown := fenced || kind == "completion"
@@ -211,7 +225,8 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		last := attempt == max-1
 		if err != nil {
 			lastErr, lastResp = err, nil
-			if !IsPreSendError(err) {
+			outcome := Classify(Evidence{Err: err})
+			if outcome == OutcomeUnknown {
 				result.Unknown = true
 			}
 			// Stop when the request itself is done; a transport-local
@@ -219,7 +234,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			if ctx.Err() != nil || errors.Is(err, context.Canceled) || last {
 				return nil, err
 			}
-			if !IsPreSendError(err) && !canRetryUnknown(t.peekBackoff(attempt)) {
+			if outcome == OutcomeUnknown && !canRetryUnknown(t.peekBackoff(attempt)) {
 				return nil, err
 			}
 			continue
@@ -237,12 +252,13 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 
 		// Any 5xx other than a not-applied status (503) may have been applied, whether or not it is
 		// retried (500, 501, 505… are not), matching classifyRESTJobCommandErr.
-		if resp.StatusCode >= 500 && !IsNotAppliedStatus(resp.StatusCode) {
+		outcome := Classify(Evidence{Status: resp.StatusCode})
+		if outcome == OutcomeUnknown {
 			result.Unknown = true
 		}
 		var retryable bool
 		switch {
-		case IsNotAppliedStatus(resp.StatusCode):
+		case outcome == OutcomeNotApplied:
 			retryable = true
 		case resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusGatewayTimeout:
 			retryable = !isTerminalGatewayTimeout(resp) && canRetryUnknown(t.peekBackoff(attempt))
@@ -254,7 +270,9 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		// loop ends without another send (cutoff reached, body not re-readable).
 		// A read error is kept: whoever reads the retained body gets it, so a
 		// truncated response is not mistaken for a complete one.
-		data, rerr := io.ReadAll(io.LimitReader(resp.Body, maxBodySniff))
+		// A body over the limit is kept as a read error (ErrResponseTooLarge):
+		// it was not seen in full, so it classifies as unknown.
+		data, rerr := readLimited(resp.Body, maxBodySniff)
 		_ = resp.Body.Close()
 		var body io.Reader = bytes.NewReader(data)
 		if rerr != nil {
@@ -262,7 +280,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		}
 		resp.Body = io.NopCloser(body)
 		lastResp, lastErr = resp, nil
-		if rerr != nil {
+		if Classify(Evidence{Status: resp.StatusCode, BodyErr: rerr}) == OutcomeUnknown && rerr != nil {
 			// A truncated response leaves the outcome uncertain: record it so a
 			// later response cannot erase it, and retry only where an unknown
 			// outcome may be retried.
@@ -316,6 +334,66 @@ type TracedCommand struct {
 	// when none did), so the outer layer recognises a command an inner retry
 	// layer already recorded without comparing error values.
 	invocation uint64
+	// scope identifies the SDK client (cluster) that sent the command, 0 when
+	// unknown; token is the command's lease token. With JobKey they identify
+	// the activation the command was for.
+	scope uint64
+	token string
+	// command identifies the logical command across the hops of a redirect
+	// chain (each hop is its own invocation), so every hop is attributed to
+	// one command.
+	command uint64
+}
+
+// Outcome classifies the command with the single job-command classifier,
+// folding in an unknown outcome any attempt saw.
+func (c *TracedCommand) Outcome() Outcome {
+	if c.Result.Unknown && c.Result.Settled == 0 {
+		return OutcomeUnknown
+	}
+	if c.Result.Settled != 0 {
+		return OutcomeApplied
+	}
+	if !c.Failed {
+		return OutcomeApplied
+	}
+	if c.resp == nil {
+		// Every recorder classified the transport error into Result.Unknown
+		// already (with Classify, or the SDK's error classifier for a
+		// request that failed before reaching the transport).
+		return OutcomeNotApplied
+	}
+	if c.resp.StatusCode < 300 {
+		// A 2xx whose body or mapping failed: the answer was not read in full.
+		return OutcomeUnknown
+	}
+	return Classify(Evidence{Status: c.resp.StatusCode})
+}
+
+// possiblyApplied reports whether the command may have been applied.
+func (c *TracedCommand) possiblyApplied() bool {
+	o := c.Outcome()
+	return o == OutcomeApplied || o == OutcomeUnknown
+}
+
+// reservation identifies one activation's terminal-command slot: the SDK
+// client (cluster) the command goes to, the job key and the lease token.
+type reservation struct {
+	scope  uint64
+	jobKey string
+	token  string
+}
+
+// conflicts reports whether a and b may be the same activation. An empty
+// token (an unfenced command) cannot be told apart from any activation of the
+// same job on the same cluster, so it conflicts with all of them.
+func (a reservation) conflicts(b reservation) bool {
+	return a.scope == b.scope && a.jobKey == b.jobKey &&
+		(a.token == "" || b.token == "" || a.token == b.token)
+}
+
+func (c *TracedCommand) reservation() reservation {
+	return reservation{scope: c.scope, jobKey: c.JobKey, token: c.token}
 }
 
 // produced reports whether err is, or wraps, the error this command produced.
@@ -355,10 +433,35 @@ func RefusedBy(err error, t *CommandTrace, jobKey string) bool {
 // while another for the same job is in flight, after one that may have been
 // applied, and once the worker has sealed the job.
 type CommandTrace struct {
+	// Scope, when non-zero, is the SDK client the trace belongs to (see
+	// NewScope): the queries the worker makes by job key (Seal,
+	// PossiblyApplied, the log claims) then only see commands sent through
+	// that client, so a same-numbered job on another cluster sharing the
+	// context neither blocks nor suppresses this one's commands.
+	Scope uint64
+
 	mu       sync.Mutex
 	commands []TracedCommand
-	inFlight map[string]int
+	inFlight []reservation
 	sealed   map[string]bool
+}
+
+// scopes numbers SDK clients; 0 is never issued.
+var scopes atomic.Uint64
+
+// NewScope returns a fresh client scope for a TraceTransport and the
+// CommandTraces of the same client.
+func NewScope() uint64 { return scopes.Add(1) }
+
+// inScope reports whether c was sent through the trace's own client. A
+// command with no scope (recorded outside a TraceTransport) is in every scope.
+func (t *CommandTrace) inScope(c *TracedCommand) bool {
+	return t.Scope == 0 || c.scope == 0 || c.scope == t.Scope
+}
+
+// matches reports whether c is an in-scope command for jobKey.
+func (t *CommandTrace) matches(c *TracedCommand, jobKey string) bool {
+	return c.JobKey == jobKey && t.inScope(c)
 }
 
 // jobKeyOf returns the job key of a job-command request path.
@@ -369,19 +472,26 @@ func jobKeyOf(req *http.Request) string {
 // begin reserves the right to send a terminal command for jobKey. It fails
 // with ErrTerminalCommandRefused when the job is sealed, has a command in
 // flight, or has a command that may have been applied.
-func (t *CommandTrace) begin(jobKey string) error {
+//
+// The slot is per activation (r): a command for another job, another lease
+// token of the job, or the same job key on another cluster is not blocked.
+func (t *CommandTrace) begin(r reservation) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.sealed[jobKey] || t.inFlight[jobKey] > 0 {
-		return &refusedError{trace: t, jobKey: jobKey}
+	if t.sealed[r.jobKey] && (t.Scope == 0 || r.scope == 0 || r.scope == t.Scope) {
+		return &refusedError{trace: t, jobKey: r.jobKey}
 	}
-	if _, ok := t.possiblyAppliedLocked(jobKey); ok {
-		return &refusedError{trace: t, jobKey: jobKey}
+	for _, f := range t.inFlight {
+		if f.conflicts(r) {
+			return &refusedError{trace: t, jobKey: r.jobKey}
+		}
 	}
-	if t.inFlight == nil {
-		t.inFlight = map[string]int{}
+	for i := range t.commands {
+		if c := &t.commands[i]; c.reservation().conflicts(r) && c.possiblyApplied() {
+			return &refusedError{trace: t, jobKey: r.jobKey}
+		}
 	}
-	t.inFlight[jobKey]++
+	t.inFlight = append(t.inFlight, r)
 	return nil
 }
 
@@ -399,19 +509,16 @@ func (t *CommandTrace) Seal(jobKey string) bool {
 		t.sealed = map[string]bool{}
 	}
 	t.sealed[jobKey] = true
-	if t.inFlight[jobKey] > 0 {
-		return false
+	for _, f := range t.inFlight {
+		if f.jobKey == jobKey && (t.Scope == 0 || f.scope == 0 || f.scope == t.Scope) {
+			return false
+		}
 	}
 	_, applied := t.possiblyAppliedLocked(jobKey)
 	return !applied
 }
 
 type traceKey struct{}
-
-// traceOwnedKey marks a request whose job command an outer TraceTransport has
-// already reserved, so a nested TraceTransport (an SDK HTTP client reused as
-// another client's transport) does not reserve it again.
-type traceOwnedKey struct{}
 
 // WithCommandTrace attaches t to ctx; job commands sent with ctx are recorded in it.
 func WithCommandTrace(ctx context.Context, t *CommandTrace) context.Context {
@@ -428,7 +535,7 @@ func (t *CommandTrace) FailedWith(jobKey string, err error) (TracedCommand, bool
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for i := len(t.commands) - 1; i >= 0; i-- {
-		if c := &t.commands[i]; c.JobKey == jobKey && c.Failed && c.produced(err) {
+		if c := &t.commands[i]; t.matches(c, jobKey) && c.Failed && c.produced(err) {
 			return *c, true
 		}
 	}
@@ -451,10 +558,7 @@ func (t *CommandTrace) PossiblyApplied(jobKey string) (TracedCommand, bool) {
 func (t *CommandTrace) possiblyAppliedLocked(jobKey string) (TracedCommand, bool) {
 	for i := len(t.commands) - 1; i >= 0; i-- {
 		c := &t.commands[i]
-		if c.JobKey != jobKey {
-			continue
-		}
-		if !c.Failed || c.Result.Unknown || c.Result.Settled != 0 || (c.resp != nil && c.resp.StatusCode < 300) {
+		if t.matches(c, jobKey) && c.possiblyApplied() {
 			return *c, true
 		}
 	}
@@ -480,7 +584,7 @@ func (t *CommandTrace) ClaimLog(jobKey string, err error) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for i := len(t.commands) - 1; i >= 0; i-- {
-		if c := &t.commands[i]; c.JobKey == jobKey && c.Failed && c.produced(err) {
+		if c := &t.commands[i]; t.matches(c, jobKey) && c.Failed && c.produced(err) {
 			if c.Logged {
 				return false
 			}
@@ -502,11 +606,11 @@ func (t *CommandTrace) ClaimUnloggedUnknown(jobKey string) (TracedCommand, bool)
 	defer t.mu.Unlock()
 	for i := len(t.commands) - 1; i >= 0; i-- {
 		c := &t.commands[i]
-		if c.JobKey != jobKey {
+		if !t.matches(c, jobKey) {
 			continue
 		}
-		if !c.Failed || c.Result.Unknown || c.Result.Settled != 0 || (c.resp != nil && c.resp.StatusCode < 300) {
-			if c.Failed && c.Result.Unknown && c.Result.Settled == 0 && !c.Logged {
+		if c.possiblyApplied() {
+			if c.Failed && c.Outcome() == OutcomeUnknown && !c.Logged {
 				c.Logged = true
 				return *c, true
 			}
@@ -529,7 +633,7 @@ func (t *CommandTrace) ClaimFailedKind(jobKey, kind string) (tc TracedCommand, f
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for i := len(t.commands) - 1; i >= 0; i-- {
-		if c := &t.commands[i]; c.JobKey == jobKey && c.Kind == kind && c.Failed {
+		if c := &t.commands[i]; t.matches(c, jobKey) && c.Kind == kind && c.Failed {
 			if c.Logged {
 				return *c, true, false
 			}
@@ -589,7 +693,8 @@ func (t *CommandTrace) RecordHelper(jobKey, kind string, result JobCommandResult
 	// A fallback record never acquired a transport reservation (the command
 	// may have failed before reaching the transport); record never releases
 	// one, so another in-flight command for the same job stays reserved.
-	t.record(TracedCommand{JobKey: jobKey, Kind: kind, Result: result, Failed: err != nil, Logged: err != nil, err: err})
+	t.record(TracedCommand{JobKey: jobKey, Kind: kind, Result: result, Failed: err != nil, Logged: err != nil, err: err,
+		scope: t.Scope})
 }
 
 // AttachResponseReadError records err, an error reading the body of resp, as
@@ -640,15 +745,35 @@ func (t *CommandTrace) record(c TracedCommand) {
 			}
 		}
 	}
+	if c.command != 0 {
+		// A later hop of a redirect chain: one command, every hop's attempts
+		// counted and an unknown outcome on any hop kept.
+		for i := range t.commands {
+			if prev := &t.commands[i]; prev.command == c.command {
+				c.Result.Unknown = c.Result.Unknown || prev.Result.Unknown
+				c.Result.Attempts += prev.Result.Attempts
+				c.Logged = c.Logged || prev.Logged
+				*prev = c
+				return
+			}
+		}
+	}
 	t.commands = append(t.commands, c)
 }
 
-// release frees the reservation begin acquired for jobKey.
-func (t *CommandTrace) release(jobKey string) {
+// release frees the reservation begin acquired for r.
+func (t *CommandTrace) release(r reservation) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.inFlight[jobKey] > 0 {
-		t.inFlight[jobKey]--
+	t.releaseLocked(r)
+}
+
+func (t *CommandTrace) releaseLocked(r reservation) {
+	for i, f := range t.inFlight {
+		if f == r {
+			t.inFlight = append(t.inFlight[:i], t.inFlight[i+1:]...)
+			return
+		}
 	}
 }
 
@@ -677,16 +802,20 @@ func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Res
 		f.Store(true)
 	}
 	p := strings.TrimSuffix(req.URL.Path, "/")
-	inv, _ := req.Context().Value(invocationKey{}).(uint64)
-	t.record(TracedCommand{
-		JobKey:     path.Base(path.Dir(p)),
-		Kind:       path.Base(p),
-		Result:     *result,
-		Failed:     err != nil || resp == nil || resp.StatusCode >= 300,
-		err:        err,
-		resp:       resp,
-		invocation: inv,
-	})
+	tc := TracedCommand{
+		JobKey: path.Base(path.Dir(p)),
+		Kind:   path.Base(p),
+		Result: *result,
+		Failed: err != nil || resp == nil || resp.StatusCode >= 300,
+		err:    err,
+		resp:   resp,
+	}
+	if inv := activeInvocation(req.Context()); inv != nil {
+		tc.invocation, tc.scope, tc.token, tc.command = inv.id, inv.res.scope, inv.res.token, inv.command
+	} else {
+		tc.token = leaseTokenOf(req)
+	}
+	t.record(tc)
 }
 
 // TraceTransport records job commands in the request context's CommandTrace
@@ -700,10 +829,36 @@ type TraceTransport struct {
 	Base http.RoundTripper
 	// IsJobCommand selects the requests to trace.
 	IsJobCommand func(*http.Request) bool
+	// Scope identifies the SDK client this transport belongs to (see
+	// NewScope). Reservations are per client, job key and lease token.
+	Scope uint64
 }
 
 // invocationKey carries the TraceTransport invocation a request belongs to.
 type invocationKey struct{}
+
+// invocation is one outermost TraceTransport call. Nested SDK layers join it
+// only while it is active: a context that escapes the call (for example a
+// response's Request context reused for another command) carries a finished
+// invocation, so the next command through it is reserved and recorded anew
+// instead of inheriting this call's ownership.
+type invocation struct {
+	id uint64
+	// command is shared by every hop of one redirect chain.
+	command uint64
+	trace   *CommandTrace
+	res     reservation
+	active  atomic.Bool
+}
+
+// activeInvocation returns the in-progress invocation ctx belongs to, or nil.
+func activeInvocation(ctx context.Context) *invocation {
+	inv, _ := ctx.Value(invocationKey{}).(*invocation)
+	if inv == nil || !inv.active.Load() {
+		return nil
+	}
+	return inv
+}
 
 // invocations numbers TraceTransport calls; 0 is never issued.
 var invocations atomic.Uint64
@@ -719,50 +874,69 @@ func (t *TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return base.RoundTrip(req)
 	}
 	// At most one terminal command per activation: refuse, before anything is
-	// sent, a command on a job that already has one in flight, one that may
-	// have been applied, or one the worker has sealed. The outermost
-	// TraceTransport owns the reservation and releases it once recorded.
-	// release frees this layer's reservation, if it owns one. It runs once
-	// the command's outcome is final: when its response body is finished
-	// (read to the end, failed, or closed), so a body-read failure is
-	// recorded before another terminal command may be sent.
-	owned := req.Context().Value(traceOwnedKey{}) == nil
-	jobKey := jobKeyOf(req)
-	if owned {
-		if berr := tr.begin(jobKey); berr != nil {
-			// A RoundTripper must close the request body even on error.
-			if req.Body != nil {
-				_ = req.Body.Close()
-			}
-			return nil, berr
+	// sent, a command on an activation that already has one in flight, one
+	// that may have been applied, or one the worker has sealed. The outermost
+	// TraceTransport owns the reservation; a nested one (an SDK HTTP client
+	// reused as another client's transport) joins its active invocation, so
+	// the command is reserved and recorded once. The reservation is released
+	// once the command's outcome is final: when its response body is finished
+	// (read to the end, failed, or closed), so a body-read failure is recorded
+	// before another terminal command may be sent.
+	if outer := activeInvocation(req.Context()); outer != nil && outer.trace == tr {
+		resp, err := base.RoundTrip(req)
+		if !tr.hasInvocation(outer.id) {
+			traceJobCommand(req, singleAttempt(resp, err), resp, err)
 		}
-		req = req.WithContext(context.WithValue(req.Context(), traceOwnedKey{}, true))
+		return resp, err
 	}
-	// A nested TraceTransport joins the outer invocation, so the command is
-	// recorded once however many SDK layers it passes through.
-	inv, nested := req.Context().Value(invocationKey{}).(uint64)
-	if !nested {
-		inv = invocations.Add(1)
-		req = req.WithContext(context.WithValue(req.Context(), invocationKey{}, inv))
+	inv := &invocation{id: invocations.Add(1), trace: tr,
+		res: reservation{scope: t.Scope, jobKey: jobKeyOf(req), token: leaseTokenOf(req)}}
+	inv.command = inv.id
+	// http.Client follows a redirect by sending a new request whose Response
+	// is the redirect it follows: that hop belongs to the same command.
+	if req.Response != nil && req.Response.Request != nil {
+		if prev, _ := req.Response.Request.Context().Value(invocationKey{}).(*invocation); prev != nil && prev.trace == tr {
+			inv.command = prev.command
+		}
 	}
+	if berr := tr.begin(inv.res); berr != nil {
+		// A RoundTripper must close the request body even on error.
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, berr
+	}
+	inv.active.Store(true)
+	req = req.WithContext(context.WithValue(req.Context(), invocationKey{}, inv))
+	resp, err := t.roundTripOwned(base, req, inv)
+	return resp, err
+}
+
+// singleAttempt classifies one unretried attempt with the job-command
+// classifier, so an uncertain outcome is never treated as not applied.
+func singleAttempt(resp *http.Response, err error) *JobCommandResult {
+	result := &JobCommandResult{Attempts: 1}
+	if Classify(Evidence{Status: statusOf(resp), Err: err}) == OutcomeUnknown && (err != nil || resp != nil) {
+		result.Unknown = true
+	}
+	return result
+}
+
+// roundTripOwned sends req for the invocation that holds its reservation.
+func (t *TraceTransport) roundTripOwned(base http.RoundTripper, req *http.Request, inv *invocation) (*http.Response, error) {
+	tr := inv.trace
+	defer inv.active.Store(false)
 	resp, err := base.RoundTrip(req)
-	if !tr.hasInvocation(inv) {
+	if !tr.hasInvocation(inv.id) {
 		// No inner retry layer recorded it (e.g. WithHTTPClient): classify
 		// the single attempt the same way the retry layer would, without
-		// retrying, so an uncertain outcome is never treated as not applied.
-		result := &JobCommandResult{Attempts: 1}
-		if err != nil && !IsPreSendError(err) {
-			result.Unknown = true
-		}
-		if resp != nil && resp.StatusCode >= 500 && !IsNotAppliedStatus(resp.StatusCode) {
-			result.Unknown = true
-		}
-		traceJobCommand(req, result, resp, err)
+		// retrying.
+		traceJobCommand(req, singleAttempt(resp, err), resp, err)
 	}
 	if resp != nil && resp.Body != nil && resp.Body != http.NoBody {
-		resp.Body = &tracedBody{ReadCloser: resp.Body, trace: tr, resp: resp, jobKey: jobKey, owned: owned}
-	} else if owned {
-		tr.release(jobKey)
+		resp.Body = &tracedBody{ReadCloser: resp.Body, trace: tr, resp: resp, res: inv.res}
+	} else {
+		tr.release(inv.res)
 	}
 	return resp, err
 }
@@ -799,11 +973,9 @@ func (t *CommandTrace) hasInvocation(inv uint64) bool {
 // recorded, whichever of Read and Close (possibly concurrent) finishes first.
 type tracedBody struct {
 	io.ReadCloser
-	trace  *CommandTrace
-	resp   *http.Response
-	jobKey string
-	// owned reports whether this layer holds the job's reservation.
-	owned bool
+	trace *CommandTrace
+	resp  *http.Response
+	res   reservation
 
 	mu   sync.Mutex
 	done bool
@@ -840,12 +1012,12 @@ func (b *tracedBody) settle(readErr error, unknown bool) {
 	}
 	b.done = true
 	b.mu.Unlock()
-	b.trace.settleBody(b.resp, b.jobKey, b.owned, readErr, unknown)
+	b.trace.settleBody(b.resp, b.res, readErr, unknown)
 }
 
-// settleBody records the outcome of the command that ended in resp and, when
-// owned, frees jobKey's reservation, under one lock acquisition.
-func (t *CommandTrace) settleBody(resp *http.Response, jobKey string, owned bool, readErr error, unknown bool) {
+// settleBody records the outcome of the command that ended in resp and frees
+// its reservation r, under one lock acquisition.
+func (t *CommandTrace) settleBody(resp *http.Response, r reservation, readErr error, unknown bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for i := range t.commands {
@@ -859,7 +1031,5 @@ func (t *CommandTrace) settleBody(resp *http.Response, jobKey string, owned bool
 			}
 		}
 	}
-	if owned && t.inFlight[jobKey] > 0 {
-		t.inFlight[jobKey]--
-	}
+	t.releaseLocked(r)
 }

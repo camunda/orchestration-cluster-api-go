@@ -461,13 +461,22 @@ func (w *JobWorker) activate(ctx context.Context, maxJobs int) ([]camundaapi.Act
 // can carry job-variable content (see camunda/sdk-infra#89).
 func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Job,
 	jc JobCommandRetryConfig) (vars map[string]any, err error) {
-	trace := &retry.CommandTrace{}
+	// The trace is scoped to this client: a same-numbered job on another
+	// cluster, sent with a shared context, neither blocks nor suppresses
+	// this job's commands.
+	trace := &retry.CommandTrace{Scope: c.traceScope}
 	// The job's own ledger: activated-job helpers record into it whatever
 	// context the handler passes them.
 	job.ledger = trace
 	// The worker's resolved configuration travels by value: a handler's
 	// commands never read state the worker (or anyone else) can change.
 	ctx = context.WithValue(ctx, workerJobCommandRetryKey{}, jc)
+	// A command for this job sent through the generated client (not a
+	// *ActivatedJob helper) follows the same retry rule and lease deadline as
+	// the worker's own commands. Each command keeps its own result.
+	policy := c.jobCommandPolicy(job, jc)
+	policy.Result, policy.JobKey = nil, job.key
+	ctx = retry.WithJobCommandPolicy(ctx, policy)
 	// The panic is recovered inside callHandler, so the one-terminal-command
 	// guard below also runs when a handler completes its job and then panics:
 	// the worker must then not send failJob as a second terminal command.
