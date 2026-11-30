@@ -694,12 +694,23 @@ When the handler itself sent a terminal command for its job that may have been
 applied (it succeeded, or its outcome is unknown), the worker sends no second
 terminal command, whatever the handler returns.
 
-An activation gets **at most one terminal command**. A handler command sent with
-the handler's context is refused with `camunda.ErrTerminalCommandRefused`, and
-nothing is sent, when an earlier one for the same job may have been applied, when
-another is still in flight, or after the handler has returned. A command still in
-flight when the handler returns decides the job, so the worker sends nothing.
-Commands sent with a context not derived from the handler's are not tracked.
+Terminal commands for an activation are tracked in two ways:
+
+- **Attributable commands are guarded.** A handler command sent with the
+  handler's context belongs to that activation, so the worker allows at most one:
+  it is refused with `camunda.ErrTerminalCommandRefused`, and nothing is sent,
+  when an earlier one for the same job may have been applied, when another is
+  still in flight, or after the handler has returned. A command still in flight
+  when the handler returns decides the job, so the worker sends nothing.
+- **Ambiguous raw commands are observed, not refused.** A command for the job sent
+  through the same client with a context not derived from the handler's cannot be
+  attributed to one activation, so it is matched by job key and every overlapping
+  activation of that job observes it. It is not refused because another command
+  is in flight or may have applied (only once an observing activation's handler
+  has returned); the worker counts it conservatively instead: if it
+  may have been applied (succeeded, unknown outcome, or still in flight), the
+  worker sends no `failJob` or other terminal command of its own for that
+  activation. Commands sent through a different client are not seen at all.
 
 A generated command (`CompleteJob`, `FailJob`, `ThrowJobError`) the handler sends
 for its own job with the handler's context follows the same rule as the
