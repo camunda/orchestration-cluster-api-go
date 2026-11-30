@@ -1,3 +1,10 @@
+# [10.5.0](https://github.com/camunda/orchestration-cluster-api-go/compare/v10.4.3...v10.5.0) (2026-11-30)
+
+
+### Features
+
+* fence job-command retries by lease token, add unfenced retry switch (backport [#250](https://github.com/camunda/orchestration-cluster-api-go/issues/250) to stable/10) ([#261](https://github.com/camunda/orchestration-cluster-api-go/issues/261)) ([ca35617](https://github.com/camunda/orchestration-cluster-api-go/commit/ca356170d8da1c7bfa00cc196d5f627d70e8931c))
+
 ## [10.4.3](https://github.com/camunda/orchestration-cluster-api-go/compare/v10.4.2...v10.4.3) (2026-11-28)
 
 
