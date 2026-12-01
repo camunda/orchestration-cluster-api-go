@@ -915,3 +915,33 @@ func TestActivatedJobHelperPreSendFailureStillFailsJob(t *testing.T) {
 		})
 	}
 }
+
+// A leased job's handler that sends fail/error through the generated client
+// without the lease token sends an unfenced command: the inherited policy must
+// not mark it fenced, so it is not retried after an unknown outcome.
+func TestHandlerTokenlessCommandOnLeasedJobIsUnfenced(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		send func(ctx context.Context, c *CamundaClient, key JobKey) error
+		n    func(s *ackServer) int32
+	}{
+		{"fail", func(ctx context.Context, c *CamundaClient, key JobKey) error {
+			return c.FailJob(ctx, key, JobFailRequest{})
+		}, func(s *ackServer) int32 { return s.failures.Load() }},
+		{"throwError", func(ctx context.Context, c *CamundaClient, key JobKey) error {
+			return c.ThrowJobError(ctx, key, JobErrorRequest{ErrorCode: "E"})
+		}, func(s *ackServer) int32 { return s.errorsN.Load() }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newAckServer(t, http.StatusGatewayTimeout, http.StatusNoContent)
+			c, _ := newAckClient(t, srv.URL)
+			job := &Job{key: "9", retries: 3, leaseToken: "tok-9", deadline: c.clock.Now().Add(time.Minute)}
+			_, _ = c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+				return nil, tc.send(ctx, c, JobKey(j.key))
+			}, job, c.resolveJobCommandRetry(nil))
+			if got := tc.n(srv); got != 1 {
+				t.Fatalf("tokenless %s attempts = %d, want 1 (no retry of an unfenced command)", tc.name, got)
+			}
+		})
+	}
+}

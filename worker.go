@@ -401,7 +401,10 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 	// *ActivatedJob helper) follows the same retry rule and lease deadline as
 	// the worker's own commands. Each command keeps its own result.
 	policy := c.jobCommandPolicy(job, jc)
-	policy.Result, policy.JobKey, policy.Scope = nil, job.key, c.traceScope
+	// Fencing is decided by the request itself: a generated FailJob or
+	// ThrowJobError sent without the lease token is unfenced, even for a
+	// leased job, and must not inherit the job's fenced retry rule.
+	policy.Result, policy.JobKey, policy.Scope, policy.Fenced = nil, job.key, c.traceScope, false
 	ctx = retry.WithJobCommandPolicy(ctx, policy)
 	// The panic is recovered inside callHandler, so the one-terminal-command
 	// guard below also runs when a handler completes its job and then panics:
