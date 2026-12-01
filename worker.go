@@ -758,7 +758,14 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 	if err == nil {
 		return nil
 	}
-	marked := c.markTracedJobCommandErrOne(err, job, trace)
+	// A join (possibly wrapped) is never attributed as a whole: the URL
+	// fallback would see every part's request, including a saved error of
+	// another activation, before that part's own boundary is checked. Its
+	// parts are attributed one by one below.
+	marked := err
+	if !isJoinedErr(err) {
+		marked = c.markTracedJobCommandErrOne(err, job, trace)
+	}
 	if _, ok := ownJobCommandErr(marked, job); ok {
 		return marked
 	}
@@ -801,7 +808,11 @@ func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandT
 		if part == nil {
 			continue
 		}
-		if jce, ok := ownJobCommandErr(c.markTracedJobCommandErrOne(part, job, trace), job); ok {
+		if !isJoinedErr(part) {
+			if jce, ok := ownJobCommandErr(c.markTracedJobCommandErrOne(part, job, trace), job); ok {
+				return jce, true
+			}
+		} else if jce, ok := ownJobCommandErr(part, job); ok {
 			return jce, true
 		}
 		if c.foreignTracedErr(part, job, trace) || foreignJobCommandErr(part, job) {
@@ -812,6 +823,22 @@ func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandT
 		}
 	}
 	return nil, false
+}
+
+// isJoinedErr reports whether err is, or wraps through single-error wrappers,
+// an error with several parts (errors.Join, fmt.Errorf with several %w).
+func isJoinedErr(err error) bool {
+	for e := err; e != nil; {
+		switch u := e.(type) {
+		case interface{ Unwrap() []error }:
+			return true
+		case interface{ Unwrap() error }:
+			e = u.Unwrap()
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 // foreignTracedErr reports whether the trace attributes err to a command of

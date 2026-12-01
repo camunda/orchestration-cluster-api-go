@@ -505,6 +505,12 @@ func TestJoinedStaleRefusalAndSavedForeignErrorStillFailsJob(t *testing.T) {
 		{"wrapped join", func(s, v error) error { return fmt.Errorf("h: %w", errors.Join(s, v)) }},
 		{"multi %w", func(s, v error) error { return fmt.Errorf("%w; %w", s, v) }},
 		{"saved alone", func(_, v error) error { return v }},
+		{"nested join", func(s, v error) error { return errors.Join(s, errors.Join(v, errors.New("business failure"))) }},
+		{"nested join saved last", func(s, v error) error { return errors.Join(s, errors.Join(errors.New("business failure"), v)) }},
+		{"wrapped nested join", func(s, v error) error {
+			return fmt.Errorf("h: %w", errors.Join(s, fmt.Errorf("w: %w", errors.Join(v, errors.New("b")))))
+		}},
+		{"nested multi %w", func(s, v error) error { return errors.Join(s, fmt.Errorf("%w; %w", v, errors.New("b"))) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newAckServer(t, http.StatusNoContent)
