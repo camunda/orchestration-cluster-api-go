@@ -58,7 +58,7 @@ func TestRedirectMatrixCustomClientNoRetry(t *testing.T) {
 						t.Fatalf("recorded %d commands, want exactly 1", n)
 					}
 					switch {
-					case crossJob && !(bodyless && code >= 307):
+					case crossJob && (!bodyless || code < 307):
 						if hits.Load() != 0 || !errors.Is(err, ErrTerminalCommandRefused) {
 							t.Fatalf("hits %d err %v, want refused", hits.Load(), err)
 						}
