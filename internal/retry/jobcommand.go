@@ -1199,7 +1199,7 @@ func (t *TraceTransport) noRetrySettlement(req, first *http.Request) func(*http.
 		if err != nil || resp == nil || prior == nil || !prior.unknown {
 			return 0
 		}
-		if resp.StatusCode != http.StatusNotFound && !(fenced && resp.StatusCode == http.StatusConflict) {
+		if resp.StatusCode != http.StatusNotFound && (!fenced || resp.StatusCode != http.StatusConflict) {
 			return 0
 		}
 		if resp.Body != nil {
