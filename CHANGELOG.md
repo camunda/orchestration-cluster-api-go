@@ -1,3 +1,10 @@
+# [11.0.0-alpha.39](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.38...v11.0.0-alpha.39) (2026-12-01)
+
+
+### Bug Fixes
+
+* one redirect policy and trace identity across SDK retries and custom clients ([#305](https://github.com/camunda/orchestration-cluster-api-go/issues/305)) ([b74d161](https://github.com/camunda/orchestration-cluster-api-go/commit/b74d16104fee77203e13b4713ff3f75aeb73d526)), closes [#303](https://github.com/camunda/orchestration-cluster-api-go/issues/303)
+
 # [11.0.0-alpha.38](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.37...v11.0.0-alpha.38) (2026-12-01)
 
 
