@@ -596,7 +596,13 @@ func (c *APIClient) callAPI(request *http.Request) (*http.Response, error) {
 		if request.URL != nil {
 			p.url = request.URL.String()
 		}
-		p.leaseToken, p.tokenKnown = requestLeaseToken(request)
+		// Only a job command carries a lease token: skip the body scan for
+		// every other request (e.g. large deployment uploads).
+		if request.Method == http.MethodPost && request.URL != nil && strings.Contains(request.URL.Path, "/jobs/") {
+			p.leaseToken, p.tokenKnown = requestLeaseToken(request)
+		} else {
+			p.tokenKnown = true
+		}
 	}
 	resp, err := c.cfg.HTTPClient.Do(request)
 	if probe != nil && resp != nil {
