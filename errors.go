@@ -82,6 +82,11 @@ type APIError struct {
 	requestURL string
 	// requestMethod is the HTTP method of that request, when known.
 	requestMethod string
+	// requestLeaseToken is the jobLeaseToken the request carried, when
+	// requestTokenKnown (its body could be re-read). It identifies the job
+	// activation an error from a job command belongs to.
+	requestLeaseToken string
+	requestTokenKnown bool
 }
 
 func (e *APIError) Error() string {

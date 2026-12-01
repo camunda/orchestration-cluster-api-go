@@ -104,6 +104,7 @@ func (c *CamundaClient) postJobAck(ctx context.Context, op, jobKey, suffix strin
 			return rbe
 		}
 		mapped := &APIError{Status: resp.StatusCode, Body: string(b), requestURL: req.URL.String(), requestMethod: req.Method}
+		mapped.requestLeaseToken, mapped.requestTokenKnown = retry.RequestLeaseToken(req)
 		// Let the trace recognise this exact command by its error.
 		retry.AttachResponseError(resp, mapped)
 		return mapped

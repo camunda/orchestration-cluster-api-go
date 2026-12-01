@@ -758,7 +758,161 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 	if err == nil {
 		return nil
 	}
+	// A join (possibly wrapped) is never attributed as a whole: the URL
+	// fallback would see every part's request, including a saved error of
+	// another activation, before that part's own boundary is checked. Its
+	// parts are attributed one by one below.
+	marked := err
+	if !isJoinedErr(err) {
+		marked = c.markTracedJobCommandErrOne(err, job, trace)
+	}
+	if _, ok := ownJobCommandErr(marked, job); ok {
+		return marked
+	}
+	// A joined error (errors.Join, or fmt.Errorf with several %w) can combine
+	// an error that is not this activation's own (for example a refusal of a
+	// command on an earlier activation) with the error of this activation's
+	// own command. The checks above stop at the first error of each kind in
+	// the tree, so the stale part could hide the current one: attribute each
+	// part on its own. If any part is this activation's own command error,
+	// the whole error is (its outcome may be unknown or applied), and the
+	// worker sends no automatic failJob.
+	if c.foreignTracedErr(err, job, trace) || foreignJobCommandErr(err, job) {
+		return marked
+	}
+	if jce, ok := c.ownJoinedPart(err, job, trace); ok {
+		whole := *jce
+		whole.err = err
+		return &whole
+	}
+	return marked
+}
+
+// ownJoinedPart looks for a part of err's tree that, attributed on its own, is
+// this activation's own job-command error. It does not descend into an error
+// the trace attributes to another activation of the job: the children of such
+// an error (for example the parts *ResponseBodyError unwraps to) no longer
+// match the trace's stored error, and the URL fallback would reattribute them
+// to this activation.
+func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandTrace) (*jobCommandError, bool) {
+	if _, ok := err.(interface{ SDKRequest() (string, string) }); ok {
+		return nil, false // one request's error: attributed whole, never split
+	}
+	var parts []error
+	switch u := err.(type) {
+	case interface{ Unwrap() []error }:
+		parts = u.Unwrap()
+	case interface{ Unwrap() error }:
+		parts = []error{u.Unwrap()}
+	default:
+		return nil, false
+	}
+	for _, part := range parts {
+		if part == nil {
+			continue
+		}
+		if !isJoinedErr(part) {
+			if jce, ok := ownJobCommandErr(c.markTracedJobCommandErrOne(part, job, trace), job); ok {
+				return jce, true
+			}
+		} else if jce, ok := ownJobCommandErr(part, job); ok {
+			return jce, true
+		}
+		if c.foreignTracedErr(part, job, trace) || foreignJobCommandErr(part, job) {
+			continue
+		}
+		if jce, ok := c.ownJoinedPart(part, job, trace); ok {
+			return jce, true
+		}
+	}
+	return nil, false
+}
+
+// isJoinedErr reports whether err is, or wraps through single-error wrappers,
+// an error with several parts (errors.Join, fmt.Errorf with several %w).
+// It stops at an error the SDK attributed to its own request (SDKRequest): that
+// error is one request's failure, whatever its cause looks like (a transport
+// cause may itself be a join), and is attributed as a whole so its request URL
+// is not lost.
+func isJoinedErr(err error) bool {
+	for e := err; e != nil; {
+		if _, ok := e.(interface{ SDKRequest() (string, string) }); ok {
+			return false
+		}
+		switch u := e.(type) {
+		case interface{ Unwrap() []error }:
+			return true
+		case interface{ Unwrap() error }:
+			e = u.Unwrap()
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+// foreignTracedErr reports whether the trace attributes err to a command of
+// another activation of job.
+func (c *CamundaClient) foreignTracedErr(err error, job *Job, trace *retry.CommandTrace) bool {
+	if _, own := trace.FailedWithActivation(job.key, job.leaseToken, err); own {
+		return false
+	}
+	if _, other := trace.FailedWith(job.key, err); !other {
+		return false
+	}
+	// FailedWith matches through errors.Is, so it also matches a join that
+	// merely contains the foreign command's error. Only the foreign error's
+	// own subtree is foreign: a join (possibly wrapped) whose match comes from
+	// one of its parts is not, so its independent siblings are still
+	// inspected.
+	for e := err; e != nil; {
+		switch u := e.(type) {
+		case interface{ Unwrap() []error }:
+			for _, part := range u.Unwrap() {
+				if part == nil {
+					continue
+				}
+				if _, other := trace.FailedWith(job.key, part); other {
+					return false
+				}
+			}
+			return true
+		case interface{ Unwrap() error }:
+			e = u.Unwrap()
+		default:
+			return true
+		}
+	}
+	return true
+}
+
+// foreignJobCommandErr reports whether err is (or wraps, through single-error
+// wrappers only) a *jobCommandError that records another activation of job.
+// A join is not foreign as a whole: its parts are attributed independently.
+func foreignJobCommandErr(err error, job *Job) bool {
+	for e := err; e != nil; {
+		if jce, ok := e.(*jobCommandError); ok {
+			return jce.jobKey == job.key && !jce.sameActivation(job)
+		}
+		u, ok := e.(interface{ Unwrap() error })
+		if !ok {
+			return false
+		}
+		e = u.Unwrap()
+	}
+	return false
+}
+
+// markTracedJobCommandErrOne is markTracedJobCommandErr for err as a whole,
+// without looking into the parts of a joined error.
+func (c *CamundaClient) markTracedJobCommandErrOne(err error, job *Job, trace *retry.CommandTrace) error {
 	if _, ok := ownJobCommandErr(err, job); ok {
+		return err
+	}
+	if foreignJobCommandErr(err, job) {
+		// An error a *ActivatedJob method returned for another activation
+		// of the job (e.g. saved from an earlier one): its recorded identity
+		// wins, so the URL fallback must not reattribute it.
 		return err
 	}
 	tc, ok := trace.FailedWithActivation(job.key, job.leaseToken, err)
@@ -810,15 +964,29 @@ func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 	// post-send error to its request, and an *APIError records the request it
 	// answered. A transport error from any other HTTP call the handler made is
 	// an ordinary handler failure, whatever its URL.
-	var rawURL, method string
+	var rawURL, method, token string
+	var tokenKnown bool
 	var sdkReq interface{ SDKRequest() (string, string) }
 	var apiErr *APIError
 	switch {
 	case errors.As(err, &sdkReq):
 		method, rawURL = sdkReq.SDKRequest()
+		// The identity of the request this error belongs to: look only
+		// inside the attributed error, not at a sibling in a join.
+		token, tokenKnown = requestTokenOf(sdkReq.(error))
 	case errors.As(err, &apiErr) && apiErr.requestURL != "":
 		rawURL, method = apiErr.requestURL, apiErr.requestMethod
+		token, tokenKnown = apiErr.requestLeaseToken, apiErr.requestTokenKnown
 	default:
+		return err
+	}
+	// The URL names only the job key; a saved error from another activation
+	// of the job (another lease token) has the same URL. Attribute by
+	// identity: a request whose lease token is known and differs from this
+	// activation's is another activation's command, an ordinary handler
+	// error here. An empty token on either side is a wildcard (an unfenced
+	// command may still have applied to this activation), as in the ledger.
+	if tokenKnown && token != "" && job.leaseToken != "" && token != job.leaseToken {
 		return err
 	}
 	if !strings.EqualFold(method, http.MethodPost) {
@@ -856,6 +1024,20 @@ func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 	}
 	return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, leaseToken: job.leaseToken, err: err,
 		attempts: 1, unknown: classifyRESTJobCommandErr(err) == jobCommandUnknown}
+}
+
+// requestTokenOf returns the lease token recorded for the request err came
+// from (by the SDK transport chain or on its *APIError), and whether one was.
+func requestTokenOf(err error) (string, bool) {
+	var ide *retry.RequestIdentityError
+	if errors.As(err, &ide) {
+		return ide.LeaseToken, true
+	}
+	var apiErr *APIError
+	if errors.As(err, &apiErr) && apiErr.requestTokenKnown {
+		return apiErr.requestLeaseToken, true
+	}
+	return "", false
 }
 
 // clusterJobCommandKind returns the command segment of u when u is
@@ -896,9 +1078,24 @@ func hostPort(u *url.URL) string {
 // ownJobCommandErr reports whether err came from a job command the handler sent
 // for job itself; such an error must not trigger another command on that job.
 func ownJobCommandErr(err error, job *Job) (*jobCommandError, bool) {
-	var jce *jobCommandError
-	if errors.As(err, &jce) && jce.jobKey == job.key && jce.sameActivation(job) {
+	// Walk the whole error tree, not just the first *jobCommandError
+	// errors.As would find: a joined error can carry another activation's
+	// command error (a stale refusal) before this activation's own.
+	if err == nil {
+		return nil, false
+	}
+	if jce, ok := err.(*jobCommandError); ok && jce.jobKey == job.key && jce.sameActivation(job) {
 		return jce, true
+	}
+	switch u := err.(type) {
+	case interface{ Unwrap() []error }:
+		for _, part := range u.Unwrap() {
+			if jce, ok := ownJobCommandErr(part, job); ok {
+				return jce, true
+			}
+		}
+	case interface{ Unwrap() error }:
+		return ownJobCommandErr(u.Unwrap(), job)
 	}
 	return nil, false
 }
