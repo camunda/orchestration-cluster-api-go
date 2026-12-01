@@ -770,30 +770,58 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 	// part on its own. If any part is this activation's own command error,
 	// the whole error is (its outcome may be unknown or applied), and the
 	// worker sends no automatic failJob.
-	for _, part := range joinedParts(err) {
-		if jce, ok := ownJobCommandErr(c.markTracedJobCommandErr(part, job, trace), job); ok {
-			whole := *jce
-			whole.err = err
-			return &whole
-		}
+	if c.foreignTracedErr(err, job, trace) {
+		return marked
+	}
+	if jce, ok := c.ownJoinedPart(err, job, trace); ok {
+		whole := *jce
+		whole.err = err
+		return &whole
 	}
 	return marked
 }
 
-// joinedParts returns the parts of the first multi-error (Unwrap() []error) in
-// err's single-unwrap chain, or nil when there is none.
-func joinedParts(err error) []error {
-	for err != nil {
-		switch u := err.(type) {
-		case interface{ Unwrap() []error }:
-			return u.Unwrap()
-		case interface{ Unwrap() error }:
-			err = u.Unwrap()
-		default:
-			return nil
+// ownJoinedPart looks for a part of err's tree that, attributed on its own, is
+// this activation's own job-command error. It does not descend into an error
+// the trace attributes to another activation of the job: the children of such
+// an error (for example the parts *ResponseBodyError unwraps to) no longer
+// match the trace's stored error, and the URL fallback would reattribute them
+// to this activation.
+func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandTrace) (*jobCommandError, bool) {
+	var parts []error
+	switch u := err.(type) {
+	case interface{ Unwrap() []error }:
+		parts = u.Unwrap()
+	case interface{ Unwrap() error }:
+		parts = []error{u.Unwrap()}
+	default:
+		return nil, false
+	}
+	for _, part := range parts {
+		if part == nil {
+			continue
+		}
+		if jce, ok := ownJobCommandErr(c.markTracedJobCommandErrOne(part, job, trace), job); ok {
+			return jce, true
+		}
+		if c.foreignTracedErr(part, job, trace) {
+			continue
+		}
+		if jce, ok := c.ownJoinedPart(part, job, trace); ok {
+			return jce, true
 		}
 	}
-	return nil
+	return nil, false
+}
+
+// foreignTracedErr reports whether the trace attributes err to a command of
+// another activation of job.
+func (c *CamundaClient) foreignTracedErr(err error, job *Job, trace *retry.CommandTrace) bool {
+	if _, own := trace.FailedWithActivation(job.key, job.leaseToken, err); own {
+		return false
+	}
+	_, other := trace.FailedWith(job.key, err)
+	return other
 }
 
 // markTracedJobCommandErrOne is markTracedJobCommandErr for err as a whole,

@@ -3,6 +3,7 @@ package camunda
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -232,5 +233,43 @@ func TestCommandBodyReadErrorOutsideSDKMappingIsNotAttributedToHandler(t *testin
 				}
 			})
 		}
+	}
+}
+
+// A CompleteJob body-read failure for a stale *Job (another lease of the same
+// key) is that activation's error, not this one's: attributing the parts of the
+// *ResponseBodyError (or of a join around it) must not reattribute it to the
+// current activation, which still gets its automatic failJob.
+func TestForeignLeaseBodyReadErrorStillFailsJob(t *testing.T) {
+	for _, wrap := range []struct {
+		name string
+		f    func(error) error
+	}{
+		{"bare", func(err error) error { return err }},
+		{"joined", func(err error) error { return errors.Join(errors.New("ctx"), err) }},
+		{"wrapped", func(err error) error { return fmt.Errorf("handler: %w", err) }},
+	} {
+		t.Run(wrap.name, func(t *testing.T) {
+			srv, sent, failures := truncatingServer(t, "completion", http.StatusBadRequest)
+			c, _ := newAckClient(t, srv.URL)
+			stale := &Job{key: "9", retries: 3, leaseToken: "tok-a"}
+			job := &Job{key: "9", retries: 3, leaseToken: "tok-b"}
+			vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, _ *Job) (map[string]any, error) {
+				return nil, wrap.f(c.CompleteActivatedJob(ctx, stale, nil))
+			}, job, c.resolveJobCommandRetry(nil))
+			if err == nil {
+				t.Fatal("handler returned nil, want the body read error")
+			}
+			if sent.Load() == 0 {
+				t.Fatal("no completion sent")
+			}
+			if _, own := ownJobCommandErr(err, job); own {
+				t.Fatalf("err = %v attributed to the current activation", err)
+			}
+			c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+			if got := failures.Load(); got != 1 {
+				t.Fatalf("failJob sent %d times, want 1", got)
+			}
+		})
 	}
 }
