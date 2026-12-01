@@ -1,3 +1,18 @@
+# [10.6.0](https://github.com/camunda/orchestration-cluster-api-go/compare/v10.5.1...v10.6.0) (2026-12-01)
+
+
+### Bug Fixes
+
+* attribute job command body-read errors to the command; stop unfenced retries on a newer activation (backport [#270](https://github.com/camunda/orchestration-cluster-api-go/issues/270) to stable/10) ([#282](https://github.com/camunda/orchestration-cluster-api-go/issues/282)) ([a20f86b](https://github.com/camunda/orchestration-cluster-api-go/commit/a20f86bde32b64e4f174cbeb2e9470bd3b1a8be3)), closes [#269](https://github.com/camunda/orchestration-cluster-api-go/issues/269)
+* keep CamundaClient comparable ([#297](https://github.com/camunda/orchestration-cluster-api-go/issues/297)) ([a03bb42](https://github.com/camunda/orchestration-cluster-api-go/commit/a03bb429492eb3fde46c382ca55f4dbf9856b0f5))
+* mark all generated-client pre-send errors at one choke point (backport [#272](https://github.com/camunda/orchestration-cluster-api-go/issues/272) to stable/10) ([#276](https://github.com/camunda/orchestration-cluster-api-go/issues/276)) ([ed33755](https://github.com/camunda/orchestration-cluster-api-go/commit/ed337551963acb85c059c5e9b8ff89f88c075368))
+* send at most one terminal command per job activation (backport [#253](https://github.com/camunda/orchestration-cluster-api-go/issues/253) to stable/10) ([#286](https://github.com/camunda/orchestration-cluster-api-go/issues/286)) ([f7d67a0](https://github.com/camunda/orchestration-cluster-api-go/commit/f7d67a0b3289aa076df513e1e2d62d0fcef87e09))
+
+
+### Features
+
+* skip the automatic job command when the handler already sent a terminal one (backport [#263](https://github.com/camunda/orchestration-cluster-api-go/issues/263) to stable/10) ([#277](https://github.com/camunda/orchestration-cluster-api-go/issues/277)) ([bacb53c](https://github.com/camunda/orchestration-cluster-api-go/commit/bacb53cb36c73cad49816b5e33c9af9751ece5e6))
+
 ## [10.5.1](https://github.com/camunda/orchestration-cluster-api-go/compare/v10.5.0...v10.5.1) (2026-11-30)
 
 
