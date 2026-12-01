@@ -1439,7 +1439,7 @@ func watchRedirectBody(req *http.Request, resp *http.Response) {
 		return
 	}
 	flag := new(atomic.Bool)
-	resp.Body = &redirectBody{ReadCloser: resp.Body, flag: flag}
+	resp.Body = &redirectBody{ReadCloser: resp.Body, flag: flag, length: resp.ContentLength}
 	base := resp.Request
 	if base == nil {
 		base = req
@@ -1447,15 +1447,26 @@ func watchRedirectBody(req *http.Request, resp *http.Response) {
 	resp.Request = base.WithContext(context.WithValue(base.Context(), redirectBodyKey{}, flag))
 }
 
-// redirectBody sets flag unless the body is read to a clean end.
+// redirectSlurpLimit mirrors net/http.Client's maxBodySlurpSize: the client
+// drains at most this many bytes of a redirect body, and closes a body whose
+// declared Content-Length exceeds it without reading it.
+const redirectSlurpLimit = 2 << 10
+
+// redirectBody sets flag on a read error, or when it is closed before the
+// bytes net/http.Client would drain (up to redirectSlurpLimit, or the declared
+// Content-Length if smaller) have arrived. A long body the client stops
+// reading on purpose is not a cut-short body.
 type redirectBody struct {
 	io.ReadCloser
-	flag *atomic.Bool
-	done atomic.Bool
+	flag   *atomic.Bool
+	done   atomic.Bool
+	length int64 // declared Content-Length, -1 if unknown
+	read   atomic.Int64
 }
 
 func (b *redirectBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
+	b.read.Add(int64(n))
 	switch err { //nolint:errorlint // bare io.EOF is the clean-end sentinel
 	case nil:
 	case io.EOF:
@@ -1468,10 +1479,23 @@ func (b *redirectBody) Read(p []byte) (int, error) {
 }
 
 func (b *redirectBody) Close() error {
-	if !b.done.Load() {
+	if !b.done.Load() && !b.complete() {
 		b.flag.Store(true)
 	}
 	return b.ReadCloser.Close()
+}
+
+// complete reports whether the bytes read cover everything net/http.Client
+// drains from a redirect body before closing it.
+func (b *redirectBody) complete() bool {
+	if b.length > redirectSlurpLimit {
+		return true // the client closes such a body unread
+	}
+	want := int64(redirectSlurpLimit)
+	if b.length >= 0 {
+		want = b.length
+	}
+	return b.read.Load() >= want
 }
 
 // hopRefusedErr is a refused redirect hop. It keeps whether an earlier hop of

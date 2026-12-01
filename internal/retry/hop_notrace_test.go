@@ -129,3 +129,38 @@ func TestIdentityTransportForwardsCloseIdleConnections(t *testing.T) {
 		t.Fatal("CloseIdleConnections did not reach the custom transport")
 	}
 }
+
+// A complete redirect body longer than net/http.Client drains (2 KiB) is not
+// a cut-short body: the unfenced hop proceeds, with a declared length or
+// chunked.
+func TestLongCompleteRedirectBodyIsNotUnknown(t *testing.T) {
+	body := strings.Repeat("x", 5000)
+	for name, chunked := range map[string]bool{"content-length": false, "chunked": true} {
+		t.Run(name, func(t *testing.T) {
+			var hits atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v2/jobs/5/failure" {
+					w.Header().Set("Location", "/moved/v2/jobs/5/failure")
+					if !chunked {
+						w.Header().Set("Content-Length", "5000")
+					}
+					w.WriteHeader(http.StatusTemporaryRedirect)
+					_, _ = w.Write([]byte(body))
+					return
+				}
+				hits.Add(1)
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			defer srv.Close()
+			req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, srv.URL+"/v2/jobs/5/failure", strings.NewReader(`{}`))
+			resp, err := customClient(28).Do(req)
+			if err != nil {
+				t.Fatalf("err %v, want the hop to proceed", err)
+			}
+			finish(resp)
+			if hits.Load() != 1 {
+				t.Fatalf("hits %d, want 1", hits.Load())
+			}
+		})
+	}
+}
