@@ -1,3 +1,11 @@
+## [10.6.1](https://github.com/camunda/orchestration-cluster-api-go/compare/v10.6.0...v10.6.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* key job-command errors by activation identity (backport [#289](https://github.com/camunda/orchestration-cluster-api-go/issues/289) to stable/10) ([#290](https://github.com/camunda/orchestration-cluster-api-go/issues/290)) ([dfab474](https://github.com/camunda/orchestration-cluster-api-go/commit/dfab474671c80e6d4941ea9433d9e079aa003b91))
+* one job-command outcome classifier and per-activation reservations (backport [#287](https://github.com/camunda/orchestration-cluster-api-go/issues/287) to stable/10) ([#293](https://github.com/camunda/orchestration-cluster-api-go/issues/293)) ([09c2fc3](https://github.com/camunda/orchestration-cluster-api-go/commit/09c2fc31eee035c2b5e01d7c4a019425fcdba8e4))
+
 # [10.6.0](https://github.com/camunda/orchestration-cluster-api-go/compare/v10.5.1...v10.6.0) (2026-12-01)
 
 
