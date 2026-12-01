@@ -317,7 +317,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		// A resend is any attempt after an earlier one, including the first
 		// attempt of a redirect hop after an earlier hop's unknown outcome:
 		// its 404/409 means the command already landed and settles it.
-		resend := attempt > 0 || (prior != nil && prior.unknown)
+		resend := attempt > 0 || (prior != nil && prior.unknown && hopResendsCommand(req))
 		if resend && (resp.StatusCode == http.StatusNotFound || (fenced && resp.StatusCode == http.StatusConflict)) {
 			_, _ = io.Copy(io.Discard, resp.Body)
 			_ = resp.Body.Close()
@@ -1194,7 +1194,7 @@ func (t *TraceTransport) noRetrySettlement(req, first *http.Request) func(*http.
 		return func(*http.Response, error) int { return 0 }
 	}
 	prior := priorHopEvidence(req)
-	if prior == nil || !prior.unknown {
+	if prior == nil || !prior.unknown || !hopResendsCommand(req) {
 		// No unknown prior hop: settlement cannot run, so skip the
 		// payload-sized lease-token scan of the body.
 		return func(*http.Response, error) int { return 0 }
@@ -1476,10 +1476,30 @@ func hopTargetsOtherRoute(req *http.Request, jobKey, kind string) bool {
 	return n < 3 || segs[n-3] != "jobs" || segs[n-2] != jobKey || segs[n-1] != kind
 }
 
+// hopResendsCommand reports whether a redirect hop re-sends the command: it
+// is still a POST. A hop http.Client turned into a GET (301/302/303) sends no
+// command, so its 404/409 is no evidence that the command landed and never
+// settles it. Both the retry layer and a NoRetry TraceTransport (a custom
+// client) apply this one rule.
+func hopResendsCommand(req *http.Request) bool {
+	return req.Method == http.MethodPost
+}
+
 func closeRequestBody(req *http.Request) {
 	if req.Body != nil {
 		_ = req.Body.Close()
 	}
+}
+
+// OriginalRequest returns the first request of req's redirect chain: the
+// command the caller sent. After a redirect a response's Request is the last
+// hop (another URL, possibly another method); the command's identity is the
+// original request's, on every client path.
+func OriginalRequest(req *http.Request) *http.Request {
+	if req == nil {
+		return nil
+	}
+	return chainFirst(req)
 }
 
 // chainFirst returns the first request of req's redirect chain.
