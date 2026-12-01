@@ -418,3 +418,73 @@ func TestRefusalOnPreviousActivationDoesNotSuppressReactivatedAck(t *testing.T) 
 		})
 	}
 }
+
+// Camunda/orchestration-cluster-api-go#298: an error that joins a refusal of a
+// command on an earlier activation with an error of this activation's own
+// command (whose outcome is unknown or applied) must not lead to failJob: the
+// stale part must not hide the current one from attribution. A joined error
+// with no part from this activation's own command still gets failJob.
+func TestJoinedStaleRefusalAndCurrentErrorNeverLeadsToFailJob(t *testing.T) {
+	untraced := func(srvURL, kind string, apiStatus int) error {
+		reqURL := srvURL + "/v2/jobs/9/" + kind
+		if apiStatus != 0 {
+			return &APIError{Status: apiStatus, requestURL: reqURL, requestMethod: http.MethodPost}
+		}
+		return &testSDKRequestError{err: &url.Error{Op: "Post", URL: reqURL, Err: context.DeadlineExceeded},
+			method: http.MethodPost, url: reqURL}
+	}
+	for _, tc := range []struct {
+		name     string
+		combine  func(stale, current error) error
+		current  func(srvURL string) error
+		wantFail bool
+	}{
+		{"join stale first, complete timeout", func(s, c error) error { return errors.Join(s, c) },
+			func(u string) error { return untraced(u, "completion", 0) }, false},
+		{"join current first, complete timeout", func(s, c error) error { return errors.Join(c, s) },
+			func(u string) error { return untraced(u, "completion", 0) }, false},
+		{"join stale first, fail 502", func(s, c error) error { return errors.Join(s, c) },
+			func(u string) error { return untraced(u, "failure", 502) }, false},
+		{"wrapped join, throw timeout", func(s, c error) error { return fmt.Errorf("handler: %w", errors.Join(s, c)) },
+			func(u string) error { return untraced(u, "error", 0) }, false},
+		{"join of wrapped parts", func(s, c error) error {
+			return errors.Join(fmt.Errorf("old: %w", s), fmt.Errorf("new: %w", c))
+		}, func(u string) error { return untraced(u, "completion", 500) }, false},
+		{"nested join", func(s, c error) error { return errors.Join(errors.New("x"), errors.Join(s, c)) },
+			func(u string) error { return untraced(u, "completion", 0) }, false},
+		{"multi %w", func(s, c error) error { return fmt.Errorf("%w; %w", s, c) },
+			func(u string) error { return untraced(u, "completion", 0) }, false},
+		{"join stale with plain handler error", func(s, c error) error { return errors.Join(s, c) },
+			func(string) error { return errors.New("business failure") }, true},
+		{"join stale with other job's command", func(s, c error) error { return errors.Join(s, c) },
+			func(u string) error {
+				reqURL := u + "/v2/jobs/10/completion"
+				return &testSDKRequestError{err: context.DeadlineExceeded, method: http.MethodPost, url: reqURL}
+			}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newAckServer(t, http.StatusNoContent)
+			c, _ := newAckClient(t, srv.URL)
+			jc := c.resolveJobCommandRetry(nil)
+
+			first := &Job{key: "9", retries: 3}
+			vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+				return nil, c.CompleteActivatedJob(ctx, j, nil)
+			}, first, jc)
+			c.restAck(context.Background(), first, vars, err, jc)
+
+			second := &Job{key: "9", retries: 3}
+			vars, err = c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+				stale := c.CompleteActivatedJob(context.Background(), first, nil)
+				if !errors.Is(stale, ErrTerminalCommandRefused) {
+					t.Fatalf("stale command error = %v, want ErrTerminalCommandRefused", stale)
+				}
+				return nil, tc.combine(stale, tc.current(srv.URL))
+			}, second, jc)
+			c.restAck(context.Background(), second, vars, err, jc)
+			if got := srv.failures.Load() == 1; got != tc.wantFail {
+				t.Fatalf("failJob sent = %v, want %v", got, tc.wantFail)
+			}
+		})
+	}
+}

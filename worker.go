@@ -758,6 +758,47 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 	if err == nil {
 		return nil
 	}
+	marked := c.markTracedJobCommandErrOne(err, job, trace)
+	if _, ok := ownJobCommandErr(marked, job); ok {
+		return marked
+	}
+	// A joined error (errors.Join, or fmt.Errorf with several %w) can combine
+	// an error that is not this activation's own (for example a refusal of a
+	// command on an earlier activation) with the error of this activation's
+	// own command. The checks above stop at the first error of each kind in
+	// the tree, so the stale part could hide the current one: attribute each
+	// part on its own. If any part is this activation's own command error,
+	// the whole error is (its outcome may be unknown or applied), and the
+	// worker sends no automatic failJob.
+	for _, part := range joinedParts(err) {
+		if jce, ok := ownJobCommandErr(c.markTracedJobCommandErr(part, job, trace), job); ok {
+			whole := *jce
+			whole.err = err
+			return &whole
+		}
+	}
+	return marked
+}
+
+// joinedParts returns the parts of the first multi-error (Unwrap() []error) in
+// err's single-unwrap chain, or nil when there is none.
+func joinedParts(err error) []error {
+	for err != nil {
+		switch u := err.(type) {
+		case interface{ Unwrap() []error }:
+			return u.Unwrap()
+		case interface{ Unwrap() error }:
+			err = u.Unwrap()
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
+// markTracedJobCommandErrOne is markTracedJobCommandErr for err as a whole,
+// without looking into the parts of a joined error.
+func (c *CamundaClient) markTracedJobCommandErrOne(err error, job *Job, trace *retry.CommandTrace) error {
 	if _, ok := ownJobCommandErr(err, job); ok {
 		return err
 	}
@@ -896,9 +937,24 @@ func hostPort(u *url.URL) string {
 // ownJobCommandErr reports whether err came from a job command the handler sent
 // for job itself; such an error must not trigger another command on that job.
 func ownJobCommandErr(err error, job *Job) (*jobCommandError, bool) {
-	var jce *jobCommandError
-	if errors.As(err, &jce) && jce.jobKey == job.key && jce.sameActivation(job) {
+	// Walk the whole error tree, not just the first *jobCommandError
+	// errors.As would find: a joined error can carry another activation's
+	// command error (a stale refusal) before this activation's own.
+	if err == nil {
+		return nil, false
+	}
+	if jce, ok := err.(*jobCommandError); ok && jce.jobKey == job.key && jce.sameActivation(job) {
 		return jce, true
+	}
+	switch u := err.(type) {
+	case interface{ Unwrap() []error }:
+		for _, part := range u.Unwrap() {
+			if jce, ok := ownJobCommandErr(part, job); ok {
+				return jce, true
+			}
+		}
+	case interface{ Unwrap() error }:
+		return ownJobCommandErr(u.Unwrap(), job)
 	}
 	return nil, false
 }
