@@ -432,7 +432,7 @@ func TestHasLeaseTokenShapes(t *testing.T) {
 		`{"a":[1,{"b":2}],"jobLeaseToken":"t"}`: true,
 	} {
 		r, _ := http.NewRequest(http.MethodPost, "http://x", strings.NewReader(body))
-		if got := hasLeaseToken(r); got != want {
+		if got := leaseTokenOf(r) != ""; got != want {
 			t.Errorf("%s: got %v, want %v", body, got, want)
 		}
 	}
