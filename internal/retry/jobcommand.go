@@ -317,7 +317,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		// A resend is any attempt after an earlier one, including the first
 		// attempt of a redirect hop after an earlier hop's unknown outcome:
 		// its 404/409 means the command already landed and settles it.
-		resend := attempt > 0 || (prior != nil && prior.unknown && hopResendsCommand(req))
+		resend := hopResendsCommand(req) && (attempt > 0 || (prior != nil && prior.unknown))
 		if resend && (resp.StatusCode == http.StatusNotFound || (fenced && resp.StatusCode == http.StatusConflict)) {
 			_, _ = io.Copy(io.Discard, resp.Body)
 			_ = resp.Body.Close()

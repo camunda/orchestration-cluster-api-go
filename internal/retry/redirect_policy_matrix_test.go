@@ -163,3 +163,59 @@ func runRedirectPolicyCase(t *testing.T, custom bool, attempts, code int, trunca
 		t.Fatalf("second command refused=%v, want %v (outcome %v, err %v)", refused, want, c.Outcome(), err2)
 	}
 }
+
+// Retries within one redirect hop: the target answers 502 and then 404 (or a
+// fenced 409). Only a hop that resends the command (307/308 keep the POST)
+// may settle on the retry; a 301/302/303 GET retry sends no command, so its
+// 404/409 must not turn the unknown outcome into applied.
+func TestRedirectHopRetrySettlesOnlyResentCommand(t *testing.T) {
+	for _, code := range []int{301, 302, 303, 307, 308} {
+		for _, final := range []int{http.StatusNotFound, http.StatusConflict} {
+			t.Run(fmt.Sprintf("%d/502-then-%d", code, final), func(t *testing.T) {
+				var hits atomic.Int32
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					_, _ = io.Copy(io.Discard, r.Body)
+					if r.URL.Path == "/v2/jobs/5/completion" {
+						w.Header().Set("Location", "/moved/v2/jobs/5/completion")
+						w.WriteHeader(code)
+						return
+					}
+					if hits.Add(1) == 1 {
+						w.WriteHeader(http.StatusBadGateway)
+						return
+					}
+					w.WriteHeader(final)
+				}))
+				defer srv.Close()
+				scope := NewScope()
+				tr := &CommandTrace{Scope: scope}
+				ctx := WithCommandTrace(context.Background(), tr)
+				var settled atomic.Int32
+				hc := policyMatrixClient(false, 3, scope, &settled)
+				req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/v2/jobs/5/completion", strings.NewReader(`{"jobLeaseToken":"A"}`))
+				resp, err := hc.Do(req)
+				if err != nil {
+					t.Fatalf("do: %v", err)
+				}
+				status := resp.StatusCode
+				finish(resp)
+				tr.mu.Lock()
+				c := tr.commands[0]
+				tr.mu.Unlock()
+				resends := code == http.StatusTemporaryRedirect || code == http.StatusPermanentRedirect
+				if resends {
+					if status != http.StatusNoContent || c.Result.Settled != final || settled.Load() != 1 {
+						t.Fatalf("status %d settled %d calls %d, want settled by %d", status, c.Result.Settled, settled.Load(), final)
+					}
+					return
+				}
+				if status != final || c.Result.Settled != 0 || settled.Load() != 0 {
+					t.Fatalf("status %d settled %d calls %d, want the GET's %d unsettled", status, c.Result.Settled, settled.Load(), final)
+				}
+				if c.Outcome() != OutcomeUnknown {
+					t.Fatalf("outcome %v, want unknown after a 502 hop", c.Outcome())
+				}
+			})
+		}
+	}
+}
