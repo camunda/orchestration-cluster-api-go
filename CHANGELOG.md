@@ -1,3 +1,10 @@
+# [11.0.0-alpha.38](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.37...v11.0.0-alpha.38) (2026-12-01)
+
+
+### Bug Fixes
+
+* keep lease identity on every client path and refuse cross-job redirects ([#302](https://github.com/camunda/orchestration-cluster-api-go/issues/302)) ([1611b53](https://github.com/camunda/orchestration-cluster-api-go/commit/1611b5335d6373be6cf4e0d9162d3605c0066047)), closes [#300](https://github.com/camunda/orchestration-cluster-api-go/issues/300) [#300](https://github.com/camunda/orchestration-cluster-api-go/issues/300)
+
 # [11.0.0-alpha.37](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.36...v11.0.0-alpha.37) (2026-12-01)
 
 
