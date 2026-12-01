@@ -1281,6 +1281,19 @@ func (t *CommandTrace) settleBody(resp *http.Response, r reservation, readErr er
 	t.releaseLocked(r)
 }
 
+// respUnknown reports whether the traced command that ended in resp has an
+// unknown outcome, including one settled from its body after the round trip.
+func (t *CommandTrace) respUnknown(resp *http.Response) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := range t.commands {
+		if c := &t.commands[i]; c.resp == resp && c.Result.Unknown {
+			return true
+		}
+	}
+	return false
+}
+
 // hopEvidence is what the earlier hops of a redirect chain learned about the
 // command, carried to the next hop on the redirect response's Request context.
 type hopEvidence struct {
@@ -1297,7 +1310,17 @@ func priorHopEvidence(req *http.Request) *hopEvidence {
 		return nil
 	}
 	ev := &hopEvidence{}
-	for r := req.Response; r != nil && r.Request != nil; r = r.Request.Response {
+	t, _ := req.Context().Value(traceKey{}).(*CommandTrace)
+	for r := req.Response; r != nil; r = r.Request.Response {
+		// A redirect body settled after the hop returned (cut short or closed
+		// before its end while http.Client drained it) marks the hop's
+		// outcome unknown only in the trace: consult it too.
+		if t != nil && t.respUnknown(r) {
+			ev.unknown = true
+		}
+		if r.Request == nil {
+			break
+		}
 		if e, _ := r.Request.Context().Value(hopEvidenceKey{}).(hopEvidence); e.unknown {
 			ev.unknown = true
 		}
