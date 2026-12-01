@@ -1050,6 +1050,18 @@ func (b *cappedBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// sendJobCommandHop sends a job-command request (or a redirect hop of one)
+// and restores a Response.Request a supplied RoundTripper omitted. Without it
+// redirect admission would mistake the next hop for the original command, and
+// error mapping would lose the command's identity.
+func sendJobCommandHop(base http.RoundTripper, req *http.Request) (*http.Response, error) {
+	resp, err := base.RoundTrip(req)
+	if resp != nil && resp.Request == nil {
+		resp.Request = req
+	}
+	return resp, err
+}
+
 func (t *TraceTransport) roundTrip(req *http.Request) (*http.Response, error) {
 	base := t.Base
 	if base == nil {
@@ -1070,7 +1082,7 @@ func (t *TraceTransport) roundTrip(req *http.Request) (*http.Response, error) {
 				return nil, rerr
 			}
 		}
-		resp, err := base.RoundTrip(req)
+		resp, err := sendJobCommandHop(base, req)
 		watchRedirectBody(req, resp)
 		return resp, err
 	}
@@ -1097,7 +1109,7 @@ func (t *TraceTransport) roundTrip(req *http.Request) (*http.Response, error) {
 	// (read to the end, failed, or closed), so a body-read failure is recorded
 	// before another terminal command may be sent.
 	if outer := activeInvocation(req.Context()); outer != nil && outer.trace == tr {
-		resp, err := base.RoundTrip(req)
+		resp, err := sendJobCommandHop(base, req)
 		if !tr.hasInvocation(outer.id) {
 			traceJobCommand(req, singleAttempt(resp, err), resp, err)
 		}
@@ -1151,7 +1163,7 @@ func singleAttempt(resp *http.Response, err error) *JobCommandResult {
 func (t *TraceTransport) roundTripOwned(base http.RoundTripper, req *http.Request, inv *invocation) (*http.Response, error) {
 	tr := inv.trace
 	defer inv.active.Store(false)
-	resp, err := base.RoundTrip(req)
+	resp, err := sendJobCommandHop(base, req)
 	if !tr.hasInvocation(inv.id) {
 		// No inner retry layer recorded it (e.g. WithHTTPClient): classify
 		// the single attempt the same way the retry layer would, without

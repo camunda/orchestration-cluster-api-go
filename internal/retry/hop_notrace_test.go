@@ -178,3 +178,51 @@ func TestLongCompleteRedirectBodyIsNotUnknown(t *testing.T) {
 		})
 	}
 }
+
+type stripRequestRT struct{ base http.RoundTripper }
+
+func (s stripRequestRT) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := s.base.RoundTrip(r)
+	if resp != nil {
+		resp.Request = nil
+		if resp.StatusCode == http.StatusTemporaryRedirect {
+			_ = resp.Body.Close()
+			resp.Body = http.NoBody
+		}
+	}
+	return resp, err
+}
+
+// A custom RoundTripper that omits Response.Request (and returns an empty
+// redirect body) must not let a redirect to another job through, traced or not.
+func TestRedirectRefusedWhenTransportOmitsResponseRequest(t *testing.T) {
+	for name, traced := range map[string]bool{"background": false, "traced": true} {
+		t.Run(name, func(t *testing.T) {
+			var hits atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v2/jobs/5/completion" {
+					w.Header().Set("Location", "/v2/jobs/6/completion")
+					w.WriteHeader(http.StatusTemporaryRedirect)
+					return
+				}
+				hits.Add(1)
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			defer srv.Close()
+			c := &http.Client{Transport: &IdentityTransport{Base: &TraceTransport{Base: stripRequestRT{http.DefaultTransport},
+				IsJobCommand: productionIsJobCommand, Scope: 23, NoRetry: true}}}
+			ctx := context.Background()
+			if traced {
+				ctx = WithCommandTrace(ctx, &CommandTrace{})
+			}
+			req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/v2/jobs/5/completion", strings.NewReader(`{}`))
+			resp, err := c.Do(req)
+			if err == nil {
+				finish(resp)
+			}
+			if hits.Load() != 0 || err == nil {
+				t.Fatalf("hits %d err %v, want refused and nothing sent", hits.Load(), err)
+			}
+		})
+	}
+}
