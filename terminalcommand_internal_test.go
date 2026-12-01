@@ -642,3 +642,35 @@ func TestUntracedUnfencedJobCommandErrorSuppressesFailure(t *testing.T) {
 		}
 	}
 }
+
+// A transport cause that is itself a join stays inside the SDK request wrapper:
+// the request error is attributed as a whole (keeping its URL), so the unknown
+// completion outcome suppresses the automatic failJob.
+func TestJoinedTransportCauseKeepsSDKRequestAttribution(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		wrap func(error) error
+	}{
+		{"bare", func(e error) error { return e }},
+		{"wrapped", func(e error) error { return fmt.Errorf("handler: %w", e) }},
+		{"in join", func(e error) error { return errors.Join(errors.New("other"), e) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newAckServer(t, http.StatusNoContent)
+			c, _ := newAckClient(t, srv.URL)
+			jc := c.resolveJobCommandRetry(nil)
+			reqURL := srv.URL + "/v2/jobs/9/completion"
+			cause := errors.Join(context.DeadlineExceeded, errors.New("connection reset"))
+			reqErr := &sdkReqErr{method: http.MethodPost, url: reqURL,
+				err: &url.Error{Op: "Post", URL: reqURL, Err: cause}}
+			job := &Job{key: "9", retries: 3}
+			vars, err := c.invokeHandler(context.Background(), func(context.Context, *Job) (map[string]any, error) {
+				return nil, tc.wrap(reqErr)
+			}, job, jc)
+			c.restAck(context.Background(), job, vars, err, jc)
+			if got := srv.failures.Load(); got != 0 {
+				t.Fatalf("failJob sent %d times, want 0", got)
+			}
+		})
+	}
+}

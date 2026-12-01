@@ -795,6 +795,9 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 // match the trace's stored error, and the URL fallback would reattribute them
 // to this activation.
 func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandTrace) (*jobCommandError, bool) {
+	if _, ok := err.(interface{ SDKRequest() (string, string) }); ok {
+		return nil, false // one request's error: attributed whole, never split
+	}
 	var parts []error
 	switch u := err.(type) {
 	case interface{ Unwrap() []error }:
@@ -827,8 +830,15 @@ func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandT
 
 // isJoinedErr reports whether err is, or wraps through single-error wrappers,
 // an error with several parts (errors.Join, fmt.Errorf with several %w).
+// It stops at an error the SDK attributed to its own request (SDKRequest): that
+// error is one request's failure, whatever its cause looks like (a transport
+// cause may itself be a join), and is attributed as a whole so its request URL
+// is not lost.
 func isJoinedErr(err error) bool {
 	for e := err; e != nil; {
+		if _, ok := e.(interface{ SDKRequest() (string, string) }); ok {
+			return false
+		}
 		switch u := e.(type) {
 		case interface{ Unwrap() []error }:
 			return true
