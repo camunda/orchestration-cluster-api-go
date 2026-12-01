@@ -182,10 +182,14 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 			return rbe
 		}
 		mapped := &APIError{Status: status, Body: body}
-		if resp.Request != nil && resp.Request.URL != nil {
-			mapped.requestURL = resp.Request.URL.String()
-			mapped.requestMethod = resp.Request.Method
-			mapped.requestLeaseToken, mapped.requestTokenKnown = retry.RequestLeaseToken(resp.Request)
+		// After a redirect resp.Request is the last hop (another URL, maybe
+		// another method): record the original command the caller sent, so
+		// the error keeps its identity and an unknown outcome is never
+		// mistaken for a handler failure.
+		if orig := retry.OriginalRequest(resp.Request); orig != nil && orig.URL != nil {
+			mapped.requestURL = orig.URL.String()
+			mapped.requestMethod = orig.Method
+			mapped.requestLeaseToken, mapped.requestTokenKnown = retry.RequestLeaseToken(orig)
 		}
 		retry.AttachResponseError(resp, mapped)
 		return mapped
