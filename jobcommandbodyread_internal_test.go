@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -269,6 +270,43 @@ func TestForeignLeaseBodyReadErrorStillFailsJob(t *testing.T) {
 			c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
 			if got := failures.Load(); got != 1 {
 				t.Fatalf("failJob sent %d times, want 1", got)
+			}
+		})
+	}
+}
+
+// A join of a traced failure of another activation's command with an untraced
+// error of this activation's own command (unknown outcome) must not lead to
+// failJob: only the foreign error's own subtree is pruned, not its siblings.
+func TestForeignTracedJoinedWithCurrentUntracedNeverFailsJob(t *testing.T) {
+	for _, comb := range []struct {
+		name string
+		f    func(foreign, current error) error
+	}{
+		{"join foreign first", func(f, c error) error { return errors.Join(f, c) }},
+		{"join current first", func(f, c error) error { return errors.Join(c, f) }},
+		{"wrapped join", func(f, c error) error { return fmt.Errorf("h: %w", errors.Join(f, c)) }},
+		{"nested join", func(f, c error) error { return errors.Join(errors.New("x"), errors.Join(f, c)) }},
+		{"multi %w", func(f, c error) error { return fmt.Errorf("%w; %w", f, c) }},
+	} {
+		t.Run(comb.name, func(t *testing.T) {
+			srv, _, failures := truncatingServer(t, "completion", http.StatusBadRequest)
+			c, _ := newAckClient(t, srv.URL)
+			stale := &Job{key: "9", retries: 3, leaseToken: "tok-a"}
+			job := &Job{key: "9", retries: 3, leaseToken: "tok-b"}
+			vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, _ *Job) (map[string]any, error) {
+				foreign := c.CompleteActivatedJob(ctx, stale, nil)
+				reqURL := srv.URL + "/v2/jobs/9/completion"
+				current := &testSDKRequestError{err: &url.Error{Op: "Post", URL: reqURL, Err: context.DeadlineExceeded},
+					method: http.MethodPost, url: reqURL}
+				return nil, comb.f(foreign, current)
+			}, job, c.resolveJobCommandRetry(nil))
+			if err == nil {
+				t.Fatal("handler returned nil")
+			}
+			c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+			if got := failures.Load(); got != 0 {
+				t.Fatalf("failJob sent %d times, want 0", got)
 			}
 		})
 	}

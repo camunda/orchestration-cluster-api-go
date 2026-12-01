@@ -820,8 +820,33 @@ func (c *CamundaClient) foreignTracedErr(err error, job *Job, trace *retry.Comma
 	if _, own := trace.FailedWithActivation(job.key, job.leaseToken, err); own {
 		return false
 	}
-	_, other := trace.FailedWith(job.key, err)
-	return other
+	if _, other := trace.FailedWith(job.key, err); !other {
+		return false
+	}
+	// FailedWith matches through errors.Is, so it also matches a join that
+	// merely contains the foreign command's error. Only the foreign error's
+	// own subtree is foreign: a join (possibly wrapped) whose match comes from
+	// one of its parts is not, so its independent siblings are still
+	// inspected.
+	for e := err; e != nil; {
+		switch u := e.(type) {
+		case interface{ Unwrap() []error }:
+			for _, part := range u.Unwrap() {
+				if part == nil {
+					continue
+				}
+				if _, other := trace.FailedWith(job.key, part); other {
+					return false
+				}
+			}
+			return true
+		case interface{ Unwrap() error }:
+			e = u.Unwrap()
+		default:
+			return true
+		}
+	}
+	return true
 }
 
 // markTracedJobCommandErrOne is markTracedJobCommandErr for err as a whole,
