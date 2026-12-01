@@ -124,7 +124,7 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		hc := *cfg.HTTPClient
 		// The identity layer keeps a transport error's lease identity, as in
 		// the SDK chain.
-		hc.Transport = &retry.IdentityTransport{Base: &retry.TraceTransport{Base: hc.Transport, IsJobCommand: isJobCommand, Scope: cc.traceScope}}
+		hc.Transport = &retry.IdentityTransport{Base: &retry.TraceTransport{Base: hc.Transport, IsJobCommand: isJobCommand, Scope: cc.traceScope, NoRetry: true}}
 		oc.HTTPClient = &hc
 	} else {
 		oc.HTTPClient = &http.Client{Transport: &retry.TraceTransport{Base: rt, IsJobCommand: isJobCommand, Scope: cc.traceScope}}

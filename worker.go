@@ -1008,6 +1008,13 @@ func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 	default:
 		return err
 	}
+	if retry.RefusedAfterUnknown(err) {
+		// A refused redirect hop of this command after an earlier hop's
+		// unknown outcome: the command may have been applied, so the worker
+		// must not send failJob after it.
+		return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, leaseToken: job.leaseToken, err: err,
+			attempts: 1, unknown: true}
+	}
 	if errors.Is(err, retry.ErrTerminalCommandRefused) {
 		// A refusal is keyed by activation: only one this job's own ledger
 		// issued means a terminal command for this activation may have
