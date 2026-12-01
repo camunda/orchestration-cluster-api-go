@@ -1112,7 +1112,11 @@ func (t *TraceTransport) roundTrip(req *http.Request) (*http.Response, error) {
 				return nil, rerr
 			}
 		}
+		settle := t.noRetrySettlement(req, first)
 		resp, err := sendJobCommandHop(base, req)
+		if code := settle(resp, err); code != 0 {
+			resp = settledResponse(req)
+		}
 		watchRedirectBody(req, resp)
 		return resp, err
 	}
@@ -1140,7 +1144,7 @@ func (t *TraceTransport) roundTrip(req *http.Request) (*http.Response, error) {
 	// before another terminal command may be sent.
 	if outer := activeInvocation(req.Context()); outer != nil && outer.trace == tr {
 		resp, err := sendJobCommandHop(base, req)
-		if !tr.hasInvocation(outer.id) {
+		if !tr.hasInvocation(outer.id) || errors.Is(err, ErrUnreplayableRedirect) {
 			traceJobCommand(req, singleAttempt(resp, err), resp, err)
 		}
 		return resp, err
@@ -1179,6 +1183,33 @@ func (t *TraceTransport) roundTrip(req *http.Request) (*http.Response, error) {
 	return resp, err
 }
 
+// noRetrySettlement returns, for a TraceTransport with no SDK retry layer
+// below (NoRetry), a check run on the hop's answer: a redirect hop sent after
+// an earlier hop's unknown outcome that is answered 404 (or 409 on a fenced
+// command) means the command already landed, as the retry layer settles it.
+// The check drains and closes such a response and returns its status; it
+// returns 0 otherwise. The prior evidence is read before the hop is sent.
+func (t *TraceTransport) noRetrySettlement(req, first *http.Request) func(*http.Response, error) int {
+	if !t.NoRetry {
+		return func(*http.Response, error) int { return 0 }
+	}
+	prior := priorHopEvidence(req)
+	fenced := leaseTokenOf(first) != ""
+	return func(resp *http.Response, err error) int {
+		if err != nil || resp == nil || prior == nil || !prior.unknown {
+			return 0
+		}
+		if resp.StatusCode != http.StatusNotFound && !(fenced && resp.StatusCode == http.StatusConflict) {
+			return 0
+		}
+		if resp.Body != nil {
+			_, _ = io.CopyN(io.Discard, resp.Body, maxBodySniff)
+			_ = resp.Body.Close()
+		}
+		return resp.StatusCode
+	}
+}
+
 // singleAttempt classifies one unretried attempt with the job-command
 // classifier, so an uncertain outcome is never treated as not applied.
 func singleAttempt(resp *http.Response, err error) *JobCommandResult {
@@ -1193,11 +1224,18 @@ func singleAttempt(resp *http.Response, err error) *JobCommandResult {
 func (t *TraceTransport) roundTripOwned(base http.RoundTripper, req *http.Request, inv *invocation) (*http.Response, error) {
 	tr := inv.trace
 	defer inv.active.Store(false)
+	settle := t.noRetrySettlement(req, chainFirst(req))
 	resp, err := sendJobCommandHop(base, req)
-	if !tr.hasInvocation(inv.id) {
+	if code := settle(resp, err); code != 0 {
+		// A resend after an unknown outcome answered 404 (or 409 when
+		// fenced): the command is done, as the retry layer would settle it.
+		resp = settledResponse(req)
+		traceJobCommand(req, &JobCommandResult{Attempts: 1, Unknown: true, Settled: code}, resp, nil)
+	} else if !tr.hasInvocation(inv.id) || errors.Is(err, ErrUnreplayableRedirect) {
 		// No inner retry layer recorded it (e.g. WithHTTPClient): classify
 		// the single attempt the same way the retry layer would, without
-		// retrying.
+		// retrying. An unreplayable redirect the inner layer recorded as a
+		// rejection is re-recorded here as the unknown outcome it is.
 		traceJobCommand(req, singleAttempt(resp, err), resp, err)
 	}
 	if resp != nil && resp.Body != nil && resp.Body != http.NoBody {
