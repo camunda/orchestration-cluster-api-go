@@ -344,7 +344,28 @@ func (c *TracedCommand) produced(err error) bool {
 // command on a job that already has a terminal command in flight, one that may
 // have been applied, or one the worker has taken over (see CommandTrace.Seal).
 // Sending it could apply a second terminal command to the same activation.
+// The returned value is a *refusedError that matches this sentinel: test it with
+// errors.Is (or RefusedBy), never with ==.
 var ErrTerminalCommandRefused = errors.New("camunda: a terminal command for this job was already sent or is in flight; not sending another")
+
+// refusedError is the ErrTerminalCommandRefused a CommandTrace returns. It
+// records which trace (that is, which activation) refused the command, so a
+// refusal is never attributed to another activation of the same job key.
+type refusedError struct {
+	trace  *CommandTrace
+	jobKey string
+}
+
+func (e *refusedError) Error() string        { return ErrTerminalCommandRefused.Error() }
+func (e *refusedError) Is(target error) bool { return target == ErrTerminalCommandRefused }
+
+// RefusedBy reports whether err is a terminal-command refusal that trace t
+// issued for jobKey. A refusal from any other activation's trace (another
+// activation of the same job key) does not count.
+func RefusedBy(err error, t *CommandTrace, jobKey string) bool {
+	var re *refusedError
+	return t != nil && errors.As(err, &re) && re.trace == t && re.jobKey == jobKey
+}
 
 // CommandTrace records every job command sent with a context, so a worker can
 // recognise an error a handler got from a command on its own job even when the
@@ -371,10 +392,10 @@ func (t *CommandTrace) begin(jobKey string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.sealed[jobKey] || t.inFlight[jobKey] > 0 {
-		return ErrTerminalCommandRefused
+		return &refusedError{trace: t, jobKey: jobKey}
 	}
 	if _, ok := t.possiblyAppliedLocked(jobKey); ok {
-		return ErrTerminalCommandRefused
+		return &refusedError{trace: t, jobKey: jobKey}
 	}
 	if t.inFlight == nil {
 		t.inFlight = map[string]int{}

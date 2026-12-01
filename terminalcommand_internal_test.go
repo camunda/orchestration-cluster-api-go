@@ -354,3 +354,191 @@ type testSDKRequestError struct {
 func (e *testSDKRequestError) Error() string                    { return e.err.Error() }
 func (e *testSDKRequestError) Unwrap() error                    { return e.err }
 func (e *testSDKRequestError) SDKRequest() (method, url string) { return e.method, e.url }
+
+// Camunda/orchestration-cluster-api-go#288: a local refusal is keyed by the
+// activation it targeted. A refusal of a command on an earlier activation of
+// the same job key (sent through that activation's *Job or context) never
+// suppresses the automatic acknowledgement of a later activation.
+func TestRefusalOnPreviousActivationDoesNotSuppressReactivatedAck(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		tokens [2]string
+		stale  func(oldCtx context.Context, c *CamundaClient, old *Job) error
+	}{
+		{"helper with the previous *Job", [2]string{"", ""},
+			func(_ context.Context, c *CamundaClient, old *Job) error {
+				return c.CompleteActivatedJob(context.Background(), old, nil)
+			}},
+		{"helper with the previous *Job (leased)", [2]string{"lease-a", "lease-b"},
+			func(_ context.Context, c *CamundaClient, old *Job) error {
+				return c.FailActivatedJob(context.Background(), old, errors.New("stale"))
+			}},
+		{"generated with the previous context", [2]string{"", ""},
+			func(oldCtx context.Context, c *CamundaClient, old *Job) error {
+				return c.CompleteJob(oldCtx, JobKey(old.key), JobCompletionRequest{})
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newAckServer(t, http.StatusNoContent)
+			c, _ := newAckClient(t, srv.URL)
+			jc := c.resolveJobCommandRetry(nil)
+
+			// Activation 1: the handler completes its job; the worker seals it.
+			first := &Job{key: "9", retries: 3, leaseToken: tc.tokens[0]}
+			var oldCtx context.Context
+			vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+				oldCtx = ctx
+				return nil, c.CompleteActivatedJob(ctx, j, nil)
+			}, first, jc)
+			c.restAck(context.Background(), first, vars, err, jc)
+			if got := totalCommands(srv); got != 1 {
+				t.Fatalf("commands after activation 1 = %d, want 1", got)
+			}
+
+			// Activation 2 of the same job key: the handler sends a command
+			// on the previous activation, which is refused, and returns it.
+			second := &Job{key: "9", retries: 3, leaseToken: tc.tokens[1]}
+			var refused error
+			vars, err = c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+				refused = tc.stale(oldCtx, c, first)
+				return nil, refused
+			}, second, jc)
+			if !errors.Is(refused, ErrTerminalCommandRefused) {
+				t.Fatalf("stale command error = %v, want ErrTerminalCommandRefused", refused)
+			}
+			c.restAck(context.Background(), second, vars, err, jc)
+			// The worker still acknowledges activation 2 (with failJob, as
+			// its handler returned an error).
+			if got := totalCommands(srv); got != 2 {
+				t.Fatalf("commands after activation 2 = %d, want 2 (the automatic acknowledgement)", got)
+			}
+			if srv.failures.Load() != 1 {
+				t.Fatalf("failJob sent %d time(s), want 1", srv.failures.Load())
+			}
+		})
+	}
+}
+
+// A helper's HTTP-error result saved from an earlier activation (its nested
+// *APIError records the job's own command URL) and returned by a later
+// activation of the same job key is not the later activation's own command
+// error: the worker still acknowledges the later activation. The variants
+// cover the saved error returned as is, wrapped, and joined with an error of
+// the later activation's own command.
+func TestSavedHTTPErrorHelperFromPreviousActivationDoesNotSuppressAck(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		tokens  [2]string
+		wrap    func(saved error, c *CamundaClient, ctx context.Context, j *Job) error
+		wantCmd int32 // commands sent in activation 2, incl. the handler's
+		wantOwn bool  // activation 2's error is its own command error
+	}{
+		{"as is", [2]string{"", ""}, func(saved error, _ *CamundaClient, _ context.Context, _ *Job) error { return saved }, 1, false},
+		{"as is (leased)", [2]string{"lease-a", "lease-b"}, func(saved error, _ *CamundaClient, _ context.Context, _ *Job) error { return saved }, 1, false},
+		{"wrapped", [2]string{"", ""}, func(saved error, _ *CamundaClient, _ context.Context, _ *Job) error {
+			return fmt.Errorf("handler: %w", saved)
+		}, 1, false},
+		{"joined with own command error", [2]string{"", ""}, func(saved error, c *CamundaClient, ctx context.Context, j *Job) error {
+			return errors.Join(saved, c.CompleteActivatedJob(ctx, j, nil))
+		}, 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newAckServer(t, http.StatusBadRequest)
+			c, _ := newAckClient(t, srv.URL)
+			jc := c.resolveJobCommandRetry(nil)
+
+			first := &Job{key: "9", retries: 3, leaseToken: tc.tokens[0]}
+			var saved error
+			vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+				saved = c.CompleteActivatedJob(ctx, j, nil)
+				return nil, saved
+			}, first, jc)
+			c.restAck(context.Background(), first, vars, err, jc)
+			before := totalCommands(srv)
+			if before != 1 {
+				t.Fatalf("commands after activation 1 = %d, want 1", before)
+			}
+
+			second := &Job{key: "9", retries: 3, leaseToken: tc.tokens[1]}
+			vars, err = c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+				return nil, tc.wrap(saved, c, ctx, j)
+			}, second, jc)
+			if _, own := ownJobCommandErr(err, second); own != tc.wantOwn {
+				t.Fatalf("own job-command error = %v, want %v (err %v)", own, tc.wantOwn, err)
+			}
+			c.restAck(context.Background(), second, vars, err, jc)
+			if got := totalCommands(srv) - before; got != tc.wantCmd {
+				t.Fatalf("commands in activation 2 = %d, want %d", got, tc.wantCmd)
+			}
+		})
+	}
+}
+
+// Pruning another activation's saved command error serves attribution only:
+// when nothing in the handler error is the current activation's own command
+// error, the handler's error comes back unchanged, keeping its context.
+func TestSavedForeignErrorKeepsHandlerContext(t *testing.T) {
+	srv := newAckServer(t, http.StatusBadRequest)
+	c, _ := newAckClient(t, srv.URL)
+	jc := c.resolveJobCommandRetry(nil)
+	first := &Job{key: "9", retries: 3}
+	var saved error
+	_, _ = c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+		saved = c.CompleteActivatedJob(ctx, j, nil)
+		return nil, saved
+	}, first, jc)
+	second := &Job{key: "9", retries: 3}
+	business := errors.New("business failure")
+	_, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+		return nil, fmt.Errorf("order 123 processing: %w", errors.Join(saved, business))
+	}, second, jc)
+	if err == nil || !strings.Contains(err.Error(), "order 123 processing") || !errors.Is(err, business) {
+		t.Fatalf("handler error lost its context: %v", err)
+	}
+	if _, own := ownJobCommandErr(err, second); own {
+		t.Fatalf("foreign saved error attributed to activation 2: %v", err)
+	}
+}
+
+// An own command error joined with a saved foreign one keeps the handler's
+// message, but unwrapping never reaches the foreign activation's error again.
+func TestOwnErrorJoinedWithForeignUnwrapsPruned(t *testing.T) {
+	srv := newAckServer(t, http.StatusBadRequest)
+	c, _ := newAckClient(t, srv.URL)
+	jc := c.resolveJobCommandRetry(nil)
+	first := &Job{key: "9", retries: 3}
+	var saved error
+	_, _ = c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+		saved = c.CompleteActivatedJob(ctx, j, nil)
+		return nil, saved
+	}, first, jc)
+	second := &Job{key: "9", retries: 3}
+	_, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+		own := c.CompleteActivatedJob(ctx, j, nil)
+		return nil, fmt.Errorf("order 123: %w", errors.Join(saved, own))
+	}, second, jc)
+	if err == nil || !strings.Contains(err.Error(), "order 123") {
+		t.Fatalf("handler context lost: %v", err)
+	}
+	var walk func(error)
+	walk = func(e error) {
+		if e == nil {
+			return
+		}
+		if e == saved {
+			t.Fatalf("foreign activation error reachable by unwrapping: %v", err)
+		}
+		if jce, ok := e.(*jobCommandError); ok && jce.activation != nil && jce.activation != second.ledger {
+			t.Fatalf("foreign jobCommandError reachable by unwrapping: %v", err)
+		}
+		switch u := e.(type) {
+		case interface{ Unwrap() []error }:
+			for _, x := range u.Unwrap() {
+				walk(x)
+			}
+		case interface{ Unwrap() error }:
+			walk(u.Unwrap())
+		}
+	}
+	walk(err)
+}
