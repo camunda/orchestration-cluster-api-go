@@ -674,3 +674,38 @@ func TestJoinedTransportCauseKeepsSDKRequestAttribution(t *testing.T) {
 		})
 	}
 }
+
+// An unfenced FailJob sent with context.Background() through the SDK chain
+// whose redirect body is cut short is refused on the resend hop; the refusal
+// keeps the unknown outcome, so the worker sends no automatic failJob.
+func TestTruncatedRedirectRefusalSuppressesAutomaticFailJob(t *testing.T) {
+	var moved, failures atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v2/jobs/9/failure" && failures.Add(1) == 1:
+			w.Header().Set("Location", "/moved/v2/jobs/9/failure")
+			w.Header().Set("Content-Length", "100")
+			w.WriteHeader(http.StatusTemporaryRedirect)
+			_, _ = w.Write([]byte("short"))
+			if hj, ok := w.(http.Hijacker); ok {
+				conn, _, _ := hj.Hijack()
+				_ = conn.Close()
+			}
+		case strings.HasPrefix(r.URL.Path, "/moved/"):
+			moved.Add(1)
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer srv.Close()
+	c, _ := newAckClient(t, srv.URL)
+	job := &Job{key: "9", retries: 3}
+	vars, err := c.invokeHandler(context.Background(), func(context.Context, *Job) (map[string]any, error) {
+		return nil, c.FailJob(context.Background(), JobKey("9"), JobFailRequest{})
+	}, job, c.resolveJobCommandRetry(nil))
+	c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+	if moved.Load() != 0 || failures.Load() != 1 {
+		t.Fatalf("moved %d failures %d, want the hop refused and no automatic failJob", moved.Load(), failures.Load())
+	}
+}

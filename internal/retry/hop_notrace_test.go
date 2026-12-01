@@ -89,8 +89,8 @@ func TestTruncatedRedirectBodyBlocksUnfencedHopAllPaths(t *testing.T) {
 			if err == nil {
 				finish(resp)
 			}
-			if hits.Load() != 0 || !errors.Is(err, ErrTerminalCommandRefused) {
-				t.Fatalf("hits %d err %v, want refused and nothing sent", hits.Load(), err)
+			if hits.Load() != 0 || !errors.Is(err, ErrTerminalCommandRefused) || !RefusedAfterUnknown(err) {
+				t.Fatalf("hits %d err %v, want refused, nothing sent, and the unknown outcome kept", hits.Load(), err)
 			}
 		})
 	}
@@ -152,14 +152,28 @@ func TestLongCompleteRedirectBodyIsNotUnknown(t *testing.T) {
 				w.WriteHeader(http.StatusNoContent)
 			}))
 			defer srv.Close()
-			req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, srv.URL+"/v2/jobs/5/failure", strings.NewReader(`{}`))
-			resp, err := customClient(28).Do(req)
-			if err != nil {
-				t.Fatalf("err %v, want the hop to proceed", err)
-			}
-			finish(resp)
-			if hits.Load() != 1 {
-				t.Fatalf("hits %d, want 1", hits.Load())
+			for _, path := range []string{"sdk-background", "sdk-traced", "custom-background", "custom-traced"} {
+				t.Run(path, func(t *testing.T) {
+					hits.Store(0)
+					scope := NewScope()
+					ctx := context.Background()
+					if strings.HasSuffix(path, "traced") {
+						ctx = WithCommandTrace(ctx, &CommandTrace{Scope: scope})
+					}
+					c := customClient(scope)
+					if strings.HasPrefix(path, "sdk") {
+						c = redirectClient(scope)
+					}
+					req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/v2/jobs/5/failure", strings.NewReader(`{}`))
+					resp, err := c.Do(req)
+					if err != nil {
+						t.Fatalf("err %v, want the hop to proceed", err)
+					}
+					finish(resp)
+					if hits.Load() != 1 {
+						t.Fatalf("hits %d, want 1", hits.Load())
+					}
+				})
 			}
 		})
 	}

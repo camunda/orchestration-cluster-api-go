@@ -254,14 +254,14 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		// lease cutoff has passed) the stale command could act on it, whatever
 		// the earlier hops' outcome. Nothing is sent.
 		closeRequestBody(req)
-		return nil, errHopStaleActivation
+		return nil, &hopRefusedErr{base: errHopStaleActivation, priorUnknown: prior.unknown}
 	}
 
 	if prior != nil && prior.unknown && !retryUnknown && req.Body != nil && req.Body != http.NoBody && (pastCutoff() || !canRetryUnknown(0)) {
 		// An unfenced failure/error whose earlier hop had an unknown outcome
 		// may not be resent: it could land on a newer activation.
 		closeRequestBody(req)
-		return nil, errHopAfterUnknown
+		return nil, &hopRefusedErr{base: errHopAfterUnknown, priorUnknown: true}
 	}
 
 	var lastResp *http.Response
@@ -1204,8 +1204,9 @@ type tracedBody struct {
 
 	mu   sync.Mutex
 	done bool
-	// read counts the bytes of an error response read so far; see Read.
-	read int64
+	// read counts the bytes read so far: it caps an error response (see
+	// Read) and tells a fully drained redirect body apart (see Close).
+	read atomic.Int64
 }
 
 func (b *tracedBody) Read(p []byte) (int, error) {
@@ -1215,7 +1216,7 @@ func (b *tracedBody) Read(p []byte) (int, error) {
 	// consumer's io.ReadAll buffer an unbounded body.
 	limited := b.resp != nil && b.resp.StatusCode >= 400
 	if limited {
-		if b.read >= maxBodySniff {
+		if b.read.Load() >= maxBodySniff {
 			// Probe one byte: a body of exactly the limit still ends cleanly.
 			var one [1]byte
 			n, err := b.ReadCloser.Read(one[:])
@@ -1230,14 +1231,12 @@ func (b *tracedBody) Read(p []byte) (int, error) {
 			b.settle(ErrResponseTooLarge, true)
 			return 0, ErrResponseTooLarge
 		}
-		if rem := maxBodySniff - b.read; int64(len(p)) > rem {
+		if rem := maxBodySniff - b.read.Load(); int64(len(p)) > rem {
 			p = p[:rem]
 		}
 	}
 	n, err := b.ReadCloser.Read(p)
-	if limited {
-		b.read += int64(n)
-	}
+	b.read.Add(int64(n))
 	switch err { //nolint:errorlint // bare io.EOF is the clean-end sentinel
 	case nil:
 	case io.EOF: // bare io.EOF is the clean-end sentinel
@@ -1253,6 +1252,15 @@ func (b *tracedBody) Read(p []byte) (int, error) {
 // Close settles the command (unknown if its body was not read to the end)
 // before closing the body and freeing the reservation.
 func (b *tracedBody) Close() error {
+	// net/http.Client drains a redirect body only up to redirectSlurpLimit
+	// (and closes a longer declared one unread): such a body closed after the
+	// client's bounded drain is complete, not cut short (as in redirectBody).
+	read := b.read.Load()
+	if b.resp != nil && b.resp.StatusCode >= 300 && b.resp.StatusCode < 400 &&
+		redirectDrained(b.resp.ContentLength, read) {
+		b.settle(nil, false)
+		return b.ReadCloser.Close()
+	}
 	b.settle(nil, true)
 	return b.ReadCloser.Close()
 }
@@ -1488,14 +1496,21 @@ func (b *redirectBody) Close() error {
 // complete reports whether the bytes read cover everything net/http.Client
 // drains from a redirect body before closing it.
 func (b *redirectBody) complete() bool {
-	if b.length > redirectSlurpLimit {
+	return redirectDrained(b.length, b.read.Load())
+}
+
+// redirectDrained reports whether read bytes of a redirect body with declared
+// length (-1 if unknown) cover everything net/http.Client drains before
+// closing it.
+func redirectDrained(length, read int64) bool {
+	if length > redirectSlurpLimit {
 		return true // the client closes such a body unread
 	}
 	want := int64(redirectSlurpLimit)
-	if b.length >= 0 {
-		want = b.length
+	if length >= 0 {
+		want = length
 	}
-	return b.read.Load() >= want
+	return read >= want
 }
 
 // hopRefusedErr is a refused redirect hop. It keeps whether an earlier hop of
