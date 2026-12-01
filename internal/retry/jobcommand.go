@@ -1194,9 +1194,14 @@ func (t *TraceTransport) noRetrySettlement(req, first *http.Request) func(*http.
 		return func(*http.Response, error) int { return 0 }
 	}
 	prior := priorHopEvidence(req)
+	if prior == nil || !prior.unknown {
+		// No unknown prior hop: settlement cannot run, so skip the
+		// payload-sized lease-token scan of the body.
+		return func(*http.Response, error) int { return 0 }
+	}
 	fenced := leaseTokenOf(first) != ""
 	return func(resp *http.Response, err error) int {
-		if err != nil || resp == nil || prior == nil || !prior.unknown {
+		if err != nil || resp == nil {
 			return 0
 		}
 		if resp.StatusCode != http.StatusNotFound && (!fenced || resp.StatusCode != http.StatusConflict) {
