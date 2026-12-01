@@ -770,7 +770,7 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 	// part on its own. If any part is this activation's own command error,
 	// the whole error is (its outcome may be unknown or applied), and the
 	// worker sends no automatic failJob.
-	if c.foreignTracedErr(err, job, trace) {
+	if c.foreignTracedErr(err, job, trace) || foreignJobCommandErr(err, job) {
 		return marked
 	}
 	if jce, ok := c.ownJoinedPart(err, job, trace); ok {
@@ -804,7 +804,7 @@ func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandT
 		if jce, ok := ownJobCommandErr(c.markTracedJobCommandErrOne(part, job, trace), job); ok {
 			return jce, true
 		}
-		if c.foreignTracedErr(part, job, trace) {
+		if c.foreignTracedErr(part, job, trace) || foreignJobCommandErr(part, job) {
 			continue
 		}
 		if jce, ok := c.ownJoinedPart(part, job, trace); ok {
@@ -849,10 +849,33 @@ func (c *CamundaClient) foreignTracedErr(err error, job *Job, trace *retry.Comma
 	return true
 }
 
+// foreignJobCommandErr reports whether err is (or wraps, through single-error
+// wrappers only) a *jobCommandError that records another activation of job.
+// A join is not foreign as a whole: its parts are attributed independently.
+func foreignJobCommandErr(err error, job *Job) bool {
+	for e := err; e != nil; {
+		if jce, ok := e.(*jobCommandError); ok {
+			return jce.jobKey == job.key && !jce.sameActivation(job)
+		}
+		u, ok := e.(interface{ Unwrap() error })
+		if !ok {
+			return false
+		}
+		e = u.Unwrap()
+	}
+	return false
+}
+
 // markTracedJobCommandErrOne is markTracedJobCommandErr for err as a whole,
 // without looking into the parts of a joined error.
 func (c *CamundaClient) markTracedJobCommandErrOne(err error, job *Job, trace *retry.CommandTrace) error {
 	if _, ok := ownJobCommandErr(err, job); ok {
+		return err
+	}
+	if foreignJobCommandErr(err, job) {
+		// An error a *ActivatedJob method returned for another activation
+		// of the job (e.g. saved from an earlier one): its recorded identity
+		// wins, so the URL fallback must not reattribute it.
 		return err
 	}
 	tc, ok := trace.FailedWithActivation(job.key, job.leaseToken, err)

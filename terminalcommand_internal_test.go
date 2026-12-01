@@ -488,3 +488,49 @@ func TestJoinedStaleRefusalAndCurrentErrorNeverLeadsToFailJob(t *testing.T) {
 		})
 	}
 }
+
+// A *jobCommandError saved from an earlier activation keeps that activation's
+// identity when joined with a stale refusal: the URL fallback must not
+// reattribute its HTTP error to the current activation, which sent no command
+// and still gets its automatic failJob.
+func TestJoinedStaleRefusalAndSavedForeignErrorStillFailsJob(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		combine func(stale, saved error) error
+	}{
+		{"join", func(s, v error) error { return errors.Join(s, v) }},
+		{"join saved first", func(s, v error) error { return errors.Join(v, s) }},
+		{"wrapped saved", func(s, v error) error { return errors.Join(s, fmt.Errorf("old: %w", v)) }},
+		{"wrapped join", func(s, v error) error { return fmt.Errorf("h: %w", errors.Join(s, v)) }},
+		{"multi %w", func(s, v error) error { return fmt.Errorf("%w; %w", s, v) }},
+		{"saved alone", func(_, v error) error { return v }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newAckServer(t, http.StatusNoContent)
+			c, _ := newAckClient(t, srv.URL)
+			jc := c.resolveJobCommandRetry(nil)
+
+			first := &Job{key: "9", retries: 3}
+			vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+				return nil, c.CompleteActivatedJob(ctx, j, nil)
+			}, first, jc)
+			c.restAck(context.Background(), first, vars, err, jc)
+			reqURL := srv.URL + "/v2/jobs/9/completion"
+			saved := &jobCommandError{command: "completeJob", jobKey: "9", activation: first.ledger,
+				err: &APIError{Status: http.StatusBadRequest, requestURL: reqURL, requestMethod: http.MethodPost}, logged: true}
+			if first.ledger == nil {
+				t.Fatal("first activation has no ledger")
+			}
+
+			second := &Job{key: "9", retries: 3}
+			vars, err = c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+				stale := c.CompleteActivatedJob(context.Background(), first, nil)
+				return nil, tc.combine(stale, saved)
+			}, second, jc)
+			c.restAck(context.Background(), second, vars, err, jc)
+			if got := srv.failures.Load(); got != 1 {
+				t.Fatalf("failJob sent %d times, want 1", got)
+			}
+		})
+	}
+}
