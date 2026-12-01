@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"path"
@@ -1054,12 +1055,41 @@ func (b *cappedBody) Read(p []byte) (int, error) {
 // and restores a Response.Request a supplied RoundTripper omitted. Without it
 // redirect admission would mistake the next hop for the original command, and
 // error mapping would lose the command's identity.
+//
+// A 307/308 answer to a command whose body cannot be replayed (GetBody nil)
+// is never followed by net/http.Client, and the 3xx would otherwise reach the
+// caller as an ordinary rejection. The server's handling of the sent body is
+// not known, so the answer fails closed with ErrUnreplayableRedirect, which
+// classifies as an unknown outcome.
 func sendJobCommandHop(base http.RoundTripper, req *http.Request) (*http.Response, error) {
 	resp, err := base.RoundTrip(req)
 	if resp != nil && resp.Request == nil {
 		resp.Request = req
 	}
+	if err == nil && unreplayableRedirect(req, resp) {
+		if resp.Body != nil {
+			_, _ = io.CopyN(io.Discard, resp.Body, redirectSlurpLimit)
+			_ = resp.Body.Close()
+		}
+		return nil, fmt.Errorf("%w (HTTP %d to %s)", ErrUnreplayableRedirect, resp.StatusCode, resp.Header.Get("Location"))
+	}
 	return resp, err
+}
+
+// ErrUnreplayableRedirect reports a 307/308 redirect of a job command whose
+// body cannot be re-sent. The command's outcome is unknown.
+var ErrUnreplayableRedirect = errors.New("job command redirected with a body that cannot be re-sent")
+
+// unreplayableRedirect reports whether resp is a 307/308 redirect that
+// net/http.Client cannot follow because req's body has no GetBody.
+func unreplayableRedirect(req *http.Request, resp *http.Response) bool {
+	if resp == nil || (resp.StatusCode != http.StatusTemporaryRedirect && resp.StatusCode != http.StatusPermanentRedirect) {
+		return false
+	}
+	if resp.Header.Get("Location") == "" {
+		return false
+	}
+	return req.GetBody == nil && req.Body != nil && req.Body != http.NoBody
 }
 
 func (t *TraceTransport) roundTrip(req *http.Request) (*http.Response, error) {
