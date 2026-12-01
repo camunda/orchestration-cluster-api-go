@@ -1,3 +1,10 @@
+# [11.0.0-alpha.36](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.35...v11.0.0-alpha.36) (2026-12-01)
+
+
+### Bug Fixes
+
+* keep CamundaClient comparable ([#296](https://github.com/camunda/orchestration-cluster-api-go/issues/296)) ([6e268fa](https://github.com/camunda/orchestration-cluster-api-go/commit/6e268faa48ab275d3cd4d7b13d411e678b6132db)), closes [#270](https://github.com/camunda/orchestration-cluster-api-go/issues/270) [#282](https://github.com/camunda/orchestration-cluster-api-go/issues/282)
+
 # [11.0.0-alpha.35](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.34...v11.0.0-alpha.35) (2026-11-30)
 
 
