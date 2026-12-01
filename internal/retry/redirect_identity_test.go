@@ -2,6 +2,7 @@ package retry
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,9 +18,9 @@ func redirectClient(scope uint64) *http.Client {
 	return &http.Client{Transport: &TraceTransport{Base: t, IsJobCommand: productionIsJobCommand, Scope: scope}}
 }
 
-// An unfenced failure redirected to a ".../completion" path keeps the strict
-// failure rule: a 504 on the redirect target is not retried.
-func TestRedirectToCompletionKeepsFailurePolicy(t *testing.T) {
+// An unfenced failure redirected to a ".../completion" path is another
+// command: the hop is refused and nothing reaches the redirect target.
+func TestRedirectToCompletionOfFailureIsRefused(t *testing.T) {
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v2/jobs/5/failure" {
@@ -40,23 +41,26 @@ func TestRedirectToCompletionKeepsFailurePolicy(t *testing.T) {
 		}
 		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/v2/jobs/5/failure", strings.NewReader(`{}`))
 		resp, err := hc.Do(req)
-		if err != nil {
-			t.Fatal(err)
+		if err == nil {
+			finish(resp)
+			t.Fatalf("traced=%v: redirect to another command admitted", traced)
 		}
-		finish(resp)
-		if n := hits.Load(); n != 1 {
-			t.Fatalf("traced=%v: redirect target sent %d times, want 1 (no unknown-outcome retry for a failure)", traced, n)
+		if !errors.Is(err, ErrTerminalCommandRefused) {
+			t.Fatalf("traced=%v: err %v, want a refusal", traced, err)
+		}
+		if n := hits.Load(); n != 0 {
+			t.Fatalf("traced=%v: redirect target sent %d times, want 0", traced, n)
 		}
 	}
 }
 
-// A hop off the job-command path keeps the job-bound lease policy: within the
+// A hop to another base path keeps the job-bound lease policy: within the
 // lease an unfenced failure's 504 is retried on the redirect target.
-func TestRedirectOffPathKeepsLeasePolicy(t *testing.T) {
+func TestRedirectToOtherBasePathKeepsLeasePolicy(t *testing.T) {
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v2/jobs/5/failure" {
-			w.Header().Set("Location", "/elsewhere")
+			w.Header().Set("Location", "/moved/v2/jobs/5/failure")
 			w.WriteHeader(http.StatusTemporaryRedirect)
 			return
 		}

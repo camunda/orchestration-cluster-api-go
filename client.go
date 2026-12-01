@@ -122,7 +122,9 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		// Only the job-command trace wraps it, so a command sent through it
 		// is still attributed to the command (it adds no retries or auth).
 		hc := *cfg.HTTPClient
-		hc.Transport = &retry.TraceTransport{Base: hc.Transport, IsJobCommand: isJobCommand, Scope: cc.traceScope}
+		// The identity layer keeps a transport error's lease identity, as in
+		// the SDK chain.
+		hc.Transport = &retry.IdentityTransport{Base: &retry.TraceTransport{Base: hc.Transport, IsJobCommand: isJobCommand, Scope: cc.traceScope}}
 		oc.HTTPClient = &hc
 	} else {
 		oc.HTTPClient = &http.Client{Transport: &retry.TraceTransport{Base: rt, IsJobCommand: isJobCommand, Scope: cc.traceScope}}

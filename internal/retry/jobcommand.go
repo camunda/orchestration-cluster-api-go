@@ -197,6 +197,10 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		closeRequestBody(req)
 		return nil, errHopActivationMismatch
 	}
+	if prior != nil && hopTargetsOtherRoute(req, jobKey, kind) {
+		closeRequestBody(req)
+		return nil, errHopRouteMismatch
+	}
 	policy := policyFrom(ctx)
 	if !policy.appliesTo(req, jobKey) {
 		policy = JobCommandPolicy{}
@@ -310,7 +314,11 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			continue
 		}
 
-		if attempt > 0 && (resp.StatusCode == http.StatusNotFound || (fenced && resp.StatusCode == http.StatusConflict)) {
+		// A resend is any attempt after an earlier one, including the first
+		// attempt of a redirect hop after an earlier hop's unknown outcome:
+		// its 404/409 means the command already landed and settles it.
+		resend := attempt > 0 || (prior != nil && prior.unknown)
+		if resend && (resp.StatusCode == http.StatusNotFound || (fenced && resp.StatusCode == http.StatusConflict)) {
 			_, _ = io.Copy(io.Discard, resp.Body)
 			_ = resp.Body.Close()
 			result.Settled = resp.StatusCode
@@ -1089,6 +1097,10 @@ func (t *TraceTransport) roundTrip(req *http.Request) (*http.Response, error) {
 			closeRequestBody(req)
 			return nil, errHopActivationMismatch
 		}
+		if hopTargetsOtherRoute(req, prev.res.jobKey, prev.kind) {
+			closeRequestBody(req)
+			return nil, errHopRouteMismatch
+		}
 		inv.res, inv.kind = prev.res, prev.kind
 		// Only the single admitted continuation keeps the command's
 		// identity; a resent clone is a new send with its own ID, so its
@@ -1279,12 +1291,35 @@ func priorHopEvidence(req *http.Request) *hopEvidence {
 		return nil
 	}
 	ev := &hopEvidence{}
-	for r := req.Response; r != nil && r.Request != nil; r = r.Request.Response {
+	t, _ := req.Context().Value(traceKey{}).(*CommandTrace)
+	for r := req.Response; r != nil; r = r.Request.Response {
+		// A redirect body settled after the hop returned (cut short or closed
+		// before its end while http.Client drained it) marks the hop's
+		// outcome unknown only in the trace: consult it too.
+		if t != nil && t.respUnknown(r) {
+			ev.unknown = true
+		}
+		if r.Request == nil {
+			break
+		}
 		if e, _ := r.Request.Context().Value(hopEvidenceKey{}).(hopEvidence); e.unknown {
 			ev.unknown = true
 		}
 	}
 	return ev
+}
+
+// respUnknown reports whether the traced command that ended in resp has an
+// unknown outcome.
+func (t *CommandTrace) respUnknown(resp *http.Response) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := range t.commands {
+		if c := &t.commands[i]; c.resp == resp && c.Result.Unknown {
+			return true
+		}
+	}
+	return false
 }
 
 // carryHopEvidence attaches ev, merged with the chain's earlier evidence, to
@@ -1319,6 +1354,18 @@ func hopTargetsOtherActivation(req *http.Request, token string) bool {
 	return leaseTokenOf(req) != token
 }
 
+// hopTargetsOtherRoute reports whether a redirect hop leaves the route of the
+// command it continues: its path is not .../jobs/<jobKey>/<kind> for the
+// chain's original job key and command kind. A redirect may move the command
+// to another host or base path, but never to another job or another command
+// (or off the job-command path), where it would act on, or be attributed to,
+// something else.
+func hopTargetsOtherRoute(req *http.Request, jobKey, kind string) bool {
+	segs := strings.Split(strings.TrimSuffix(req.URL.Path, "/"), "/")
+	n := len(segs)
+	return n < 3 || segs[n-3] != "jobs" || segs[n-2] != jobKey || segs[n-1] != kind
+}
+
 func closeRequestBody(req *http.Request) {
 	if req.Body != nil {
 		_ = req.Body.Close()
@@ -1328,6 +1375,10 @@ func closeRequestBody(req *http.Request) {
 // errHopActivationMismatch refuses a redirect hop whose body names another
 // activation than the command it continues. Nothing is sent.
 var errHopActivationMismatch = refusal("redirect hop targets another activation of the job")
+
+// errHopRouteMismatch refuses a redirect hop to another job or another route
+// than the command it continues. Nothing is sent.
+var errHopRouteMismatch = refusal("redirect hop targets another job or route")
 
 // errHopAfterUnknown refuses a redirect hop of an unfenced failure/error after
 // an earlier hop's unknown outcome, where no resend is allowed. Nothing is sent.

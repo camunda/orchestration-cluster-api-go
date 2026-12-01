@@ -1029,6 +1029,15 @@ func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 // requestTokenOf returns the lease token recorded for the request err came
 // from (by the SDK transport chain or on its *APIError), and whether one was.
 func requestTokenOf(err error) (string, bool) {
+	// The generated client records the identity of the request it sent in
+	// the request context (its send probe), on every client path: the SDK
+	// chain, a custom WithHTTPClient client, and a raw Execute() call.
+	var sdk interface{ SDKRequestLeaseToken() (string, bool) }
+	if errors.As(err, &sdk) {
+		if token, known := sdk.SDKRequestLeaseToken(); known {
+			return token, true
+		}
+	}
 	var ide *retry.RequestIdentityError
 	if errors.As(err, &ide) {
 		return ide.LeaseToken, true
