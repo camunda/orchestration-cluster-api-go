@@ -600,3 +600,39 @@ func TestNestedJoinsAttributeUntracedErrorsByLeaseToken(t *testing.T) {
 		}
 	}
 }
+
+// An empty lease token on either side is a wildcard: an unfenced command may
+// have applied to the current activation, so its untraced error (API or
+// transport) suppresses the automatic failJob, as the ledger does.
+func TestUntracedUnfencedJobCommandErrorSuppressesFailure(t *testing.T) {
+	for _, kind := range []string{"api", "transport"} {
+		for _, tc := range []struct{ name, reqTok, jobTok string }{
+			{"unfenced request, leased job", "", "tok"},
+			{"fenced request, unleased job", "tok", ""},
+			{"both unfenced", "", ""},
+		} {
+			t.Run(kind+"/"+tc.name, func(t *testing.T) {
+				srv := newAckServer(t, http.StatusNoContent)
+				c, _ := newAckClient(t, srv.URL)
+				jc := c.resolveJobCommandRetry(nil)
+				reqURL := srv.URL + "/v2/jobs/9/completion"
+				var herr error
+				if kind == "api" {
+					herr = &APIError{Status: http.StatusBadRequest, requestURL: reqURL, requestMethod: http.MethodPost,
+						requestLeaseToken: tc.reqTok, requestTokenKnown: true}
+				} else {
+					herr = &sdkReqErr{method: http.MethodPost, url: reqURL,
+						err: &retry.RequestIdentityError{LeaseToken: tc.reqTok, Err: context.DeadlineExceeded}}
+				}
+				job := &Job{key: "9", retries: 3, leaseToken: tc.jobTok}
+				vars, err := c.invokeHandler(context.Background(), func(context.Context, *Job) (map[string]any, error) {
+					return nil, herr
+				}, job, jc)
+				c.restAck(context.Background(), job, vars, err, jc)
+				if got := srv.failures.Load(); got != 0 {
+					t.Fatalf("failJob sent %d times, want 0", got)
+				}
+			})
+		}
+	}
+}

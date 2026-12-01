@@ -2,8 +2,10 @@ package retry
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"testing"
 )
 
@@ -39,3 +41,31 @@ func TestIdentityTransportTagsJobCommandTransportErrorsWithLeaseToken(t *testing
 		})
 	}
 }
+
+// *url.Error inspects only its immediate cause for Timeout/Temporary, so the
+// identity wrapper must forward both classifications.
+func TestRequestIdentityErrorPreservesTimeoutClassification(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		err     error
+		timeout bool
+	}{
+		{"deadline", context.DeadlineExceeded, true},
+		{"net timeout", timeoutErr{}, true},
+		{"plain", errors.New("reset"), false},
+	} {
+		ue := &url.Error{Op: "Post", URL: "http://x/v2/jobs/1/completion", Err: &RequestIdentityError{LeaseToken: "t", Err: tc.err}}
+		if ue.Timeout() != tc.timeout {
+			t.Errorf("%s: Timeout() = %v, want %v", tc.name, ue.Timeout(), tc.timeout)
+		}
+		if ue.Temporary() != tc.timeout {
+			t.Errorf("%s: Temporary() = %v, want %v", tc.name, ue.Temporary(), tc.timeout)
+		}
+	}
+}
+
+type timeoutErr struct{}
+
+func (timeoutErr) Error() string   { return "i/o timeout" }
+func (timeoutErr) Timeout() bool   { return true }
+func (timeoutErr) Temporary() bool { return true }

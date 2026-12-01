@@ -947,8 +947,9 @@ func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 	// of the job (another lease token) has the same URL. Attribute by
 	// identity: a request whose lease token is known and differs from this
 	// activation's is another activation's command, an ordinary handler
-	// error here.
-	if tokenKnown && token != job.leaseToken {
+	// error here. An empty token on either side is a wildcard (an unfenced
+	// command may still have applied to this activation), as in the ledger.
+	if tokenKnown && token != "" && job.leaseToken != "" && token != job.leaseToken {
 		return err
 	}
 	if !strings.EqualFold(method, http.MethodPost) {

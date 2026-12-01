@@ -1395,6 +1395,23 @@ type RequestIdentityError struct {
 func (e *RequestIdentityError) Error() string { return e.Err.Error() }
 func (e *RequestIdentityError) Unwrap() error { return e.Err }
 
+// Timeout forwards the wrapped error's timeout classification: *url.Error
+// inspects only its immediate cause, so the wrapper must not hide it.
+func (e *RequestIdentityError) Timeout() bool {
+	if t, ok := e.Err.(interface{ Timeout() bool }); ok {
+		return t.Timeout()
+	}
+	return errors.Is(e.Err, context.DeadlineExceeded)
+}
+
+// Temporary forwards the wrapped error's temporary classification.
+func (e *RequestIdentityError) Temporary() bool {
+	if t, ok := e.Err.(interface{ Temporary() bool }); ok {
+		return t.Temporary()
+	}
+	return e.Timeout()
+}
+
 // IdentityTransport wraps the transport error of every POST to a job-command
 // path in a *RequestIdentityError carrying the request's lease token.
 type IdentityTransport struct {
