@@ -1,3 +1,10 @@
+# [11.0.0-alpha.37](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.36...v11.0.0-alpha.37) (2026-12-01)
+
+
+### Bug Fixes
+
+* attribute joined stale-refusal and current job-command errors ([#299](https://github.com/camunda/orchestration-cluster-api-go/issues/299)) ([6a50c61](https://github.com/camunda/orchestration-cluster-api-go/commit/6a50c61db373181671a20723bc1b66512ce65125)), closes [#298](https://github.com/camunda/orchestration-cluster-api-go/issues/298)
+
 # [11.0.0-alpha.36](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.35...v11.0.0-alpha.36) (2026-12-01)
 
 
