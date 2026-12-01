@@ -1365,3 +1365,51 @@ func (t *CommandTrace) ClaimAnyUnloggedUnknown() (TracedCommand, bool) {
 	}
 	return TracedCommand{}, false
 }
+
+// RequestLeaseToken returns the jobLeaseToken in req's body, and whether the
+// body could be read at all (a body that cannot be replayed leaves the token
+// unknown). A readable body without a token reports "" and true.
+func RequestLeaseToken(req *http.Request) (string, bool) {
+	if req == nil {
+		return "", false
+	}
+	if req.Body == nil || req.Body == http.NoBody {
+		return "", true
+	}
+	if req.GetBody == nil {
+		return "", false
+	}
+	return leaseTokenOf(req), true
+}
+
+// RequestIdentityError wraps a transport error of a job command with the
+// lease token its request carried, so an error saved from one activation of
+// a job can be told apart from the current activation's by identity rather
+// than by its URL alone.
+type RequestIdentityError struct {
+	// LeaseToken is the request's jobLeaseToken ("" when it carried none).
+	LeaseToken string
+	Err        error
+}
+
+func (e *RequestIdentityError) Error() string { return e.Err.Error() }
+func (e *RequestIdentityError) Unwrap() error { return e.Err }
+
+// IdentityTransport wraps the transport error of every POST to a job-command
+// path in a *RequestIdentityError carrying the request's lease token.
+type IdentityTransport struct {
+	Base http.RoundTripper
+}
+
+// RoundTrip implements http.RoundTripper.
+func (t *IdentityTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.Base.RoundTrip(req)
+	if err == nil || req.Method != http.MethodPost || !strings.Contains(req.URL.Path, "/jobs/") {
+		return resp, err
+	}
+	token, known := RequestLeaseToken(req)
+	if !known {
+		return resp, err
+	}
+	return resp, &RequestIdentityError{LeaseToken: token, Err: err}
+}

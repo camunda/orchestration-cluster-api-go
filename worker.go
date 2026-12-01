@@ -927,15 +927,28 @@ func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 	// post-send error to its request, and an *APIError records the request it
 	// answered. A transport error from any other HTTP call the handler made is
 	// an ordinary handler failure, whatever its URL.
-	var rawURL, method string
+	var rawURL, method, token string
+	var tokenKnown bool
 	var sdkReq interface{ SDKRequest() (string, string) }
 	var apiErr *APIError
 	switch {
 	case errors.As(err, &sdkReq):
 		method, rawURL = sdkReq.SDKRequest()
+		// The identity of the request this error belongs to: look only
+		// inside the attributed error, not at a sibling in a join.
+		token, tokenKnown = requestTokenOf(sdkReq.(error))
 	case errors.As(err, &apiErr) && apiErr.requestURL != "":
 		rawURL, method = apiErr.requestURL, apiErr.requestMethod
+		token, tokenKnown = apiErr.requestLeaseToken, apiErr.requestTokenKnown
 	default:
+		return err
+	}
+	// The URL names only the job key; a saved error from another activation
+	// of the job (another lease token) has the same URL. Attribute by
+	// identity: a request whose lease token is known and differs from this
+	// activation's is another activation's command, an ordinary handler
+	// error here.
+	if tokenKnown && token != job.leaseToken {
 		return err
 	}
 	if !strings.EqualFold(method, http.MethodPost) {
@@ -973,6 +986,20 @@ func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 	}
 	return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, leaseToken: job.leaseToken, err: err,
 		attempts: 1, unknown: classifyRESTJobCommandErr(err) == jobCommandUnknown}
+}
+
+// requestTokenOf returns the lease token recorded for the request err came
+// from (by the SDK transport chain or on its *APIError), and whether one was.
+func requestTokenOf(err error) (string, bool) {
+	var ide *retry.RequestIdentityError
+	if errors.As(err, &ide) {
+		return ide.LeaseToken, true
+	}
+	var apiErr *APIError
+	if errors.As(err, &apiErr) && apiErr.requestTokenKnown {
+		return apiErr.requestLeaseToken, true
+	}
+	return "", false
 }
 
 // clusterJobCommandKind returns the command segment of u when u is

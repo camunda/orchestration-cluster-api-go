@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
 )
 
 // Camunda/orchestration-cluster-api-go#252: a job activation gets at most one
@@ -532,5 +533,70 @@ func TestJoinedStaleRefusalAndSavedForeignErrorStillFailsJob(t *testing.T) {
 				t.Fatalf("failJob sent %d times, want 1", got)
 			}
 		})
+	}
+}
+
+// sdkReqErr stands in for the generated client's attribution of a transport
+// error to the request it sent.
+type sdkReqErr struct {
+	err         error
+	method, url string
+}
+
+func (e *sdkReqErr) Error() string                    { return e.err.Error() }
+func (e *sdkReqErr) Unwrap() error                    { return e.err }
+func (e *sdkReqErr) SDKRequest() (method, url string) { return e.method, e.url }
+
+// An untraced job-command error is attributed to the current activation by
+// identity (job key plus lease token), never by its presence in the error
+// tree: a prior activation's saved error, however deeply nested or joined,
+// neither suppresses nor stands in for the current activation's own.
+func TestNestedJoinsAttributeUntracedErrorsByLeaseToken(t *testing.T) {
+	const prior, current = "tok-prior", "tok-current"
+	for _, kind := range []string{"api", "transport"} {
+		for _, tc := range []struct {
+			name     string
+			combine  func(p, c error) error
+			wantFail int32
+		}{
+			{"prior alone", func(p, _ error) error { return p }, 1},
+			{"prior wrapped", func(p, _ error) error { return fmt.Errorf("a: %w", fmt.Errorf("b: %w", p)) }, 1},
+			{"prior nested joins", func(p, _ error) error {
+				return errors.Join(errors.New("x"), fmt.Errorf("w: %w", errors.Join(errors.New("y"), p)))
+			}, 1},
+			{"current alone", func(_, c error) error { return c }, 0},
+			{"prior then current", func(p, c error) error { return errors.Join(p, c) }, 0},
+			{"current then prior", func(p, c error) error { return errors.Join(c, p) }, 0},
+			{"prior outer, current nested", func(p, c error) error {
+				return fmt.Errorf("h: %w", errors.Join(p, fmt.Errorf("w: %w", errors.Join(errors.New("z"), c))))
+			}, 0},
+			{"current outer, prior nested", func(p, c error) error {
+				return errors.Join(fmt.Errorf("w: %w", c), errors.Join(errors.New("z"), fmt.Errorf("q: %w", p)))
+			}, 0},
+			{"multi %w", func(p, c error) error { return fmt.Errorf("%w; %w", p, c) }, 0},
+		} {
+			t.Run(kind+"/"+tc.name, func(t *testing.T) {
+				srv := newAckServer(t, http.StatusNoContent)
+				c, _ := newAckClient(t, srv.URL)
+				jc := c.resolveJobCommandRetry(nil)
+				reqURL := srv.URL + "/v2/jobs/9/completion"
+				mk := func(token string) error {
+					if kind == "api" {
+						return &APIError{Status: http.StatusBadRequest, requestURL: reqURL, requestMethod: http.MethodPost,
+							requestLeaseToken: token, requestTokenKnown: true}
+					}
+					return &sdkReqErr{method: http.MethodPost, url: reqURL,
+						err: &retry.RequestIdentityError{LeaseToken: token, Err: errors.New("connection reset")}}
+				}
+				job := &Job{key: "9", retries: 3, leaseToken: current}
+				vars, err := c.invokeHandler(context.Background(), func(context.Context, *Job) (map[string]any, error) {
+					return nil, tc.combine(mk(prior), mk(current))
+				}, job, jc)
+				c.restAck(context.Background(), job, vars, err, jc)
+				if got := srv.failures.Load(); got != tc.wantFail {
+					t.Fatalf("failJob sent %d times, want %d", got, tc.wantFail)
+				}
+			})
+		}
 	}
 }
