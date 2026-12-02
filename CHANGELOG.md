@@ -1,3 +1,10 @@
+# [11.0.0-alpha.40](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.39...v11.0.0-alpha.40) (2026-12-02)
+
+
+### Features
+
+* add example coverage for getVariableHistoryItem ([#280](https://github.com/camunda/orchestration-cluster-api-go/issues/280)) ([fc42f7f](https://github.com/camunda/orchestration-cluster-api-go/commit/fc42f7faabd53c7f29df02b4988dcc519b1ccab9))
+
 # [11.0.0-alpha.39](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.38...v11.0.0-alpha.39) (2026-12-01)
 
 
