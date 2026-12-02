@@ -52,6 +52,7 @@ var eventuallyConsistentOps = map[string]bool{
 	"getUserTask":                                       true,
 	"getUserTaskForm":                                   true,
 	"getVariable":                                       true,
+	"getVariableHistoryItem":                            true,
 	"searchAgentDefinitions":                            true,
 	"searchAgentInstanceHistory":                        true,
 	"searchAgentInstances":                              true,

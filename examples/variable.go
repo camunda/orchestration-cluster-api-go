@@ -45,6 +45,17 @@ func searchVariableHistoryExample(ctx context.Context, client *camunda.CamundaCl
 	return nil
 }
 
+func getVariableHistoryItemExample(ctx context.Context, client *camunda.CamundaClient) error {
+	// region GetVariableHistoryItem
+	item, err := client.GetVariableHistoryItem(ctx, camunda.MustVariableHistoryItemKey("2251799813685391"))
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s changed to %s at %s\n", item.GetName(), item.GetValue(), item.GetTimestamp())
+	// endregion GetVariableHistoryItem
+	return nil
+}
+
 func getVariableExample(ctx context.Context, client *camunda.CamundaClient) error {
 	// region GetVariable
 	variable, err := client.GetVariable(ctx, camunda.MustVariableKey("2251799813685390"))
