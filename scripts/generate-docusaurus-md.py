@@ -156,6 +156,14 @@ _URL_PATH_OVERRIDES: dict[str, str] = {
     "camunda-api-rest": "orchestration-cluster-api-rest",
 }
 
+# docs.camunda.io serves a page stored as <dir>/<dir>.md at <dir>/, so for these
+# the URL path alone does not name the file a relative link must point at.
+_FOLDER_NAMED_PAGES: frozenset[str] = frozenset(
+    {
+        "components/modeler/bpmn/ad-hoc-subprocesses",
+    }
+)
+
 _DOCS_LINK_RE = re.compile(r"\[([^\]]*)\]\(https?://docs\.camunda\.io/docs/(?:next/)?(.*?)\)")
 
 
@@ -168,6 +176,8 @@ def _rewrite_docs_links(content: str, depth: int) -> str:
         url_path = m.group(2).rstrip("/")
         for old, new in _URL_PATH_OVERRIDES.items():
             url_path = url_path.replace(old, new)
+        if url_path in _FOLDER_NAMED_PAGES:
+            url_path = f"{url_path}/{url_path.rsplit('/', 1)[-1]}"
         return f"[{text}]({prefix}{url_path}.md)"
 
     return _DOCS_LINK_RE.sub(_replace, content)
