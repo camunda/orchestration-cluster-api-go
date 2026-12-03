@@ -802,6 +802,13 @@ func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 	default:
 		return err
 	}
+	if retry.RefusedAfterUnknown(err) {
+		// A refused redirect hop of this command after an earlier hop's
+		// unknown outcome: the command may have been applied, so the worker
+		// must not send failJob after it.
+		return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, leaseToken: job.leaseToken, err: err,
+			attempts: 1, unknown: true}
+	}
 	if errors.Is(err, retry.ErrTerminalCommandRefused) {
 		// A refusal is keyed by activation: only one this job's own ledger
 		// issued means a terminal command for this activation may have
@@ -816,8 +823,36 @@ func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 		return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, activation: job.ledger,
 			leaseToken: job.leaseToken, err: err, logged: true, possiblyApplied: true}
 	}
+<<<<<<< HEAD
 	return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, activation: job.ledger,
 		leaseToken: job.leaseToken, err: err, attempts: 1, unknown: classifyRESTJobCommandErr(err) == jobCommandUnknown}
+=======
+	return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, leaseToken: job.leaseToken, err: err,
+		attempts: 1, unknown: classifyRESTJobCommandErr(err) == jobCommandUnknown}
+}
+
+// requestTokenOf returns the lease token recorded for the request err came
+// from (by the SDK transport chain or on its *APIError), and whether one was.
+func requestTokenOf(err error) (string, bool) {
+	// The generated client records the identity of the request it sent in
+	// the request context (its send probe), on every client path: the SDK
+	// chain, a custom WithHTTPClient client, and a raw Execute() call.
+	var sdk interface{ SDKRequestLeaseToken() (string, bool) }
+	if errors.As(err, &sdk) {
+		if token, known := sdk.SDKRequestLeaseToken(); known {
+			return token, true
+		}
+	}
+	var ide *retry.RequestIdentityError
+	if errors.As(err, &ide) {
+		return ide.LeaseToken, true
+	}
+	var apiErr *APIError
+	if errors.As(err, &apiErr) && apiErr.requestTokenKnown {
+		return apiErr.requestLeaseToken, true
+	}
+	return "", false
+>>>>>>> 1611b53 (fix: keep lease identity on every client path and refuse cross-job redirects (#302))
 }
 
 // clusterJobCommandKind returns the command segment of u when u is

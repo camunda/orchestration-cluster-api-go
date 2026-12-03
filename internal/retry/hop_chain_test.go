@@ -41,9 +41,9 @@ func TestRedirectHopLeaseTokenCheckedOnEveryHop(t *testing.T) {
 				first, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://x/v2/jobs/5/failure", strings.NewReader(tc.original))
 				var hop *http.Request
 				if tc.hop == nil {
-					hop, _ = http.NewRequestWithContext(ctx, http.MethodGet, "http://y/moved", nil)
+					hop, _ = http.NewRequestWithContext(ctx, http.MethodGet, "http://y/v2/jobs/5/failure", nil)
 				} else {
-					hop, _ = http.NewRequestWithContext(ctx, http.MethodPost, "http://y/moved", strings.NewReader(*tc.hop))
+					hop, _ = http.NewRequestWithContext(ctx, http.MethodPost, "http://y/v2/jobs/5/failure", strings.NewReader(*tc.hop))
 				}
 				var err error
 				if layer == "retry" {
@@ -103,7 +103,7 @@ func TestRedirectChainKeepsUnknownEvidence(t *testing.T) {
 							return
 						}
 						superseded.Store(tc.superseded)
-						w.Header().Set("Location", "/moved")
+						w.Header().Set("Location", "/moved/v2/jobs/5/failure")
 						w.WriteHeader(http.StatusTemporaryRedirect)
 						return
 					}
@@ -220,7 +220,7 @@ func TestRedirectHopAfterReactivationNotSent(t *testing.T) {
 					if r.URL.Path == "/v2/jobs/5/failure" {
 						superseded.Store(tc.reactivate)
 						expired.Store(tc.pastLease)
-						w.Header().Set("Location", "/moved")
+						w.Header().Set("Location", "/moved/v2/jobs/5/failure")
 						w.WriteHeader(http.StatusTemporaryRedirect)
 						return
 					}

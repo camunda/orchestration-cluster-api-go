@@ -26,18 +26,17 @@ func productionIsJobCommand(req *http.Request) bool {
 	return false
 }
 
-// A redirect hop that changes the method (303: POST to GET) or leaves the
-// job-command path still belongs to the original command: its unknown
-// outcome is recorded against the original job and kind.
+// A redirect hop that changes the method (303: POST to GET) or the base path
+// still belongs to the original command: its unknown outcome is recorded
+// against the original job and kind.
 func TestRedirectHopOffJobCommandPathIsTraced(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		status int
 		target string
 	}{
-		{"303 POST to GET", http.StatusSeeOther, "/v2/jobs/5/completion-moved"},
-		{"307 to other path", http.StatusTemporaryRedirect, "/elsewhere"},
 		{"303 same path", http.StatusSeeOther, "/v2/jobs/5/completion"},
+		{"307 other base path", http.StatusTemporaryRedirect, "/b/v2/jobs/5/completion"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
