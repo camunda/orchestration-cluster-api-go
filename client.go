@@ -213,20 +213,10 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 func buildAuthTransport(cfg *Config, clk auth.Clock) (*auth.Transport, error) {
 	switch cfg.AuthStrategy {
 	case AuthOAuth:
-		hc, err := oauthHTTPClient(cfg)
+		ts, err := newOAuthTokenSource(cfg, clk)
 		if err != nil {
 			return nil, err
 		}
-		ts := auth.NewTokenSource(auth.OAuthConfig{
-			TokenURL:     cfg.OAuthURL,
-			ClientID:     cfg.ClientID,
-			ClientSecret: cfg.ClientSecret,
-			Audience:     cfg.TokenAudience,
-			Scope:        cfg.OAuthScope,
-			CacheDir:     cfg.OAuthCacheDir,
-			UserAgent:    userAgent(cfg),
-			HTTPClient:   hc,
-		}, clk)
 		return &auth.Transport{Strategy: auth.OAuth, TokenSource: ts}, nil
 	case AuthBasic:
 		return &auth.Transport{
@@ -237,6 +227,26 @@ func buildAuthTransport(cfg *Config, clk auth.Clock) (*auth.Transport, error) {
 	default:
 		return &auth.Transport{Strategy: auth.None}, nil
 	}
+}
+
+// newOAuthTokenSource builds the OAuth token source from cfg. Every token
+// source in the SDK (REST, gRPC streaming, Falcon) is built here so each one
+// uses oauthHTTPClient and gets the same TLS material and transport.
+func newOAuthTokenSource(cfg *Config, clk auth.Clock) (*auth.TokenSource, error) {
+	hc, err := oauthHTTPClient(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return auth.NewTokenSource(auth.OAuthConfig{
+		TokenURL:     cfg.OAuthURL,
+		ClientID:     cfg.ClientID,
+		ClientSecret: cfg.ClientSecret,
+		Audience:     cfg.TokenAudience,
+		Scope:        cfg.OAuthScope,
+		CacheDir:     cfg.OAuthCacheDir,
+		UserAgent:    userAgent(cfg),
+		HTTPClient:   hc,
+	}, clk), nil
 }
 
 // oauthHTTPClient returns the HTTP client the OAuth token source uses. The token

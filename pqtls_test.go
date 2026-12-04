@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -161,5 +162,31 @@ func TestNoPinnedTLSKeyExchangeInSource(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestOAuthTokenSourcesUseSharedConstructor guards that every OAuth token source
+// is built through newOAuthTokenSource, so none of them (REST, gRPC streaming,
+// Falcon) silently drops the SDK's TLS material or custom transport.
+func TestOAuthTokenSourcesUseSharedConstructor(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := strings.Count(string(src), "auth.NewTokenSource(")
+		if f == "client.go" && n == 1 {
+			continue
+		}
+		if n > 0 {
+			t.Errorf("%s calls auth.NewTokenSource directly %d time(s); use newOAuthTokenSource", f, n)
+		}
 	}
 }

@@ -58,15 +58,10 @@ func (c *CamundaClient) grpcConn() (*grpc.ClientConn, error) {
 
 	opts := []grpc.DialOption{grpc.WithTransportCredentials(creds), grpc.WithUserAgent(userAgent(c.cfg))}
 	if c.cfg.AuthStrategy == AuthOAuth {
-		ts := auth.NewTokenSource(auth.OAuthConfig{
-			TokenURL:     c.cfg.OAuthURL,
-			ClientID:     c.cfg.ClientID,
-			ClientSecret: c.cfg.ClientSecret,
-			Audience:     c.cfg.TokenAudience,
-			Scope:        c.cfg.OAuthScope,
-			CacheDir:     c.cfg.OAuthCacheDir,
-			UserAgent:    userAgent(c.cfg),
-		}, c.clock)
+		ts, err := newOAuthTokenSource(c.cfg, c.clock)
+		if err != nil {
+			return nil, err
+		}
 		opts = append(opts, grpc.WithPerRPCCredentials(&oauthPerRPC{ts: ts, secure: secure}))
 	}
 	return grpc.NewClient(c.cfg.GrpcAddress, opts...)
