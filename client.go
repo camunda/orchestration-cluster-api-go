@@ -213,6 +213,10 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 func buildAuthTransport(cfg *Config, clk auth.Clock) (*auth.Transport, error) {
 	switch cfg.AuthStrategy {
 	case AuthOAuth:
+		hc, err := oauthHTTPClient(cfg)
+		if err != nil {
+			return nil, err
+		}
 		ts := auth.NewTokenSource(auth.OAuthConfig{
 			TokenURL:     cfg.OAuthURL,
 			ClientID:     cfg.ClientID,
@@ -221,6 +225,7 @@ func buildAuthTransport(cfg *Config, clk auth.Clock) (*auth.Transport, error) {
 			Scope:        cfg.OAuthScope,
 			CacheDir:     cfg.OAuthCacheDir,
 			UserAgent:    userAgent(cfg),
+			HTTPClient:   hc,
 		}, clk)
 		return &auth.Transport{Strategy: auth.OAuth, TokenSource: ts}, nil
 	case AuthBasic:
@@ -234,6 +239,43 @@ func buildAuthTransport(cfg *Config, clk auth.Clock) (*auth.Transport, error) {
 	}
 }
 
+// oauthHTTPClient returns the HTTP client the OAuth token source uses. The token
+// endpoint gets the same TLS material (custom CA, mTLS client certificate) as
+// REST, and a caller-supplied WithTransport (proxy, dialer, CA) is honoured, so
+// a private-CA or mTLS deployment can fetch tokens. Under WithHTTPClient the SDK
+// auth layer is bypassed for REST; the token client then falls back to the
+// default.
+func oauthHTTPClient(cfg *Config) (*http.Client, error) {
+	const timeout = 30 * time.Second
+	if cfg.HTTPClient != nil {
+		return &http.Client{Timeout: timeout}, nil
+	}
+	if cfg.Transport != nil {
+		return &http.Client{Timeout: timeout, Transport: cfg.Transport}, nil
+	}
+	tlsConf, err := buildTLSConfig(cfg.TLS)
+	if err != nil {
+		return nil, err
+	}
+	tr, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return nil, configErrorf("unexpected default transport type")
+	}
+	clone := tr.Clone()
+	if tlsConf != nil {
+		clone.TLSClientConfig = tlsConf
+	}
+	return &http.Client{Timeout: timeout, Transport: clone}, nil
+}
+
+// systemTLSConfig is the TLS config for a secure connection without SDK TLS
+// material (system roots). Like buildTLSConfig it leaves CurvePreferences,
+// CipherSuites and MaxVersion unset so Go negotiates its defaults, including the
+// post-quantum hybrid X25519MLKEM768 key exchange (see pqtls_test.go).
+func systemTLSConfig() *tls.Config {
+	return &tls.Config{MinVersion: tls.VersionTLS12}
+}
+
 // buildTLSConfig builds a *tls.Config from the configured TLS material, or nil
 // when no TLS material is configured. It is shared by the REST base transport
 // and the gRPC streaming worker.
@@ -244,7 +286,7 @@ func buildTLSConfig(t TLSConfig) (*tls.Config, error) {
 	if t.KeyPassphrase != "" {
 		return nil, configErrorf("encrypted mTLS keys (CAMUNDA_MTLS_KEY_PASSPHRASE) are not supported yet")
 	}
-	tlsConf := &tls.Config{MinVersion: tls.VersionTLS12}
+	tlsConf := systemTLSConfig()
 
 	certPEM, err := pemBytes(t.Cert, t.CertPath)
 	if err != nil {

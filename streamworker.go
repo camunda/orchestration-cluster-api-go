@@ -2,7 +2,6 @@ package camunda
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -51,7 +50,7 @@ func (c *CamundaClient) grpcConn() (*grpc.ClientConn, error) {
 		creds = credentials.NewTLS(tlsConf)
 		secure = true
 	case strings.HasPrefix(strings.ToLower(c.cfg.RestAddress), "https"):
-		creds = credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12})
+		creds = credentials.NewTLS(systemTLSConfig())
 		secure = true
 	default:
 		creds = insecure.NewCredentials()
