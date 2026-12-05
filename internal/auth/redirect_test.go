@@ -31,7 +31,7 @@ func TestTransportDoesNotLeakCredentialsOnCrossHostRedirect(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			if gotOrigin == "" {
 				t.Fatal("origin did not receive credentials")
 			}
@@ -44,8 +44,7 @@ func TestTransportDoesNotLeakCredentialsOnCrossHostRedirect(t *testing.T) {
 
 func TestTransportKeepsCredentialsOnSameHostRedirect(t *testing.T) {
 	var got string
-	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" {
 			http.Redirect(w, r, "/next", http.StatusFound)
 			return
@@ -57,7 +56,7 @@ func TestTransportKeepsCredentialsOnSameHostRedirect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if got != "Bearer secret" {
 		t.Fatalf("got %q", got)
 	}

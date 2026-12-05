@@ -26,7 +26,7 @@ func TestFalconAuthTransportDoesNotLeakOnCrossHostRedirect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if gotOrigin != "Bearer secret" {
 		t.Fatalf("origin got %q", gotOrigin)
 	}
