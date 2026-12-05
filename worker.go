@@ -857,13 +857,16 @@ func (c *CamundaClient) markUntracedRequestErr(err, cand error, job *Job) (error
 	default:
 		return err, false
 	}
-	if errors.Is(err, retry.ErrTerminalCommandRefused) {
+	// Classify by cand, the request error attributed here, never by the
+	// whole join: a stale activation's refusal next to this activation's
+	// own unknown-outcome command must not decide this candidate.
+	if errors.Is(cand, retry.ErrTerminalCommandRefused) {
 		// A refusal is keyed by activation: only one this job's own ledger
 		// issued means a terminal command for this activation may have
 		// landed. A refusal from another activation of the same job key (a
 		// stale context or *Job from an earlier activation) never suppresses
 		// this activation's acknowledgement; it is an ordinary handler error.
-		if !retry.RefusedByActivation(err, job.ledger, job.key, job.leaseToken) {
+		if !retry.RefusedByActivation(cand, job.ledger, job.key, job.leaseToken) {
 			return err, false
 		}
 		// Nothing was sent: an earlier terminal command for this activation

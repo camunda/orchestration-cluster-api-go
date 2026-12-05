@@ -518,30 +518,45 @@ func TestJoinedStaleRefusalAndCurrentErrorNeverLeadsToFailJob(t *testing.T) {
 				return &testSDKRequestError{err: context.DeadlineExceeded, method: http.MethodPost, url: reqURL}
 			}, true},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			srv := newAckServer(t, http.StatusNoContent)
-			c, _ := newAckClient(t, srv.URL)
-			jc := c.resolveJobCommandRetry(nil)
-
-			first := &Job{key: "9", retries: 3}
-			vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
-				return nil, c.CompleteActivatedJob(ctx, j, nil)
-			}, first, jc)
-			c.restAck(context.Background(), first, vars, err, jc)
-
-			second := &Job{key: "9", retries: 3}
-			vars, err = c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
-				stale := c.CompleteActivatedJob(context.Background(), first, nil)
-				if !errors.Is(stale, ErrTerminalCommandRefused) {
-					t.Fatalf("stale command error = %v, want ErrTerminalCommandRefused", stale)
-				}
-				return nil, tc.combine(stale, tc.current(srv.URL))
-			}, second, jc)
-			c.restAck(context.Background(), second, vars, err, jc)
-			if got := srv.failures.Load() == 1; got != tc.wantFail {
-				t.Fatalf("failJob sent = %v, want %v", got, tc.wantFail)
+		for _, generated := range []bool{false, true} {
+			name := tc.name
+			if generated {
+				name += ", stale saved-context generated call"
 			}
-		})
+			t.Run(name, func(t *testing.T) {
+				srv := newAckServer(t, http.StatusNoContent)
+				c, _ := newAckClient(t, srv.URL)
+				jc := c.resolveJobCommandRetry(nil)
+
+				first := &Job{key: "9", retries: 3}
+				var oldCtx context.Context
+				vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+					oldCtx = ctx
+					return nil, c.CompleteActivatedJob(ctx, j, nil)
+				}, first, jc)
+				c.restAck(context.Background(), first, vars, err, jc)
+
+				second := &Job{key: "9", retries: 3}
+				vars, err = c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+					var stale error
+					if generated {
+						// A refusal from the generated client is an SDK-request
+						// wrapper, not a foreign jobCommandError.
+						stale = c.CompleteJob(oldCtx, JobKey(first.key), JobCompletionRequest{})
+					} else {
+						stale = c.CompleteActivatedJob(context.Background(), first, nil)
+					}
+					if !errors.Is(stale, ErrTerminalCommandRefused) {
+						t.Fatalf("stale command error = %v, want ErrTerminalCommandRefused", stale)
+					}
+					return nil, tc.combine(stale, tc.current(srv.URL))
+				}, second, jc)
+				c.restAck(context.Background(), second, vars, err, jc)
+				if got := srv.failures.Load() == 1; got != tc.wantFail {
+					t.Fatalf("failJob sent = %v, want %v", got, tc.wantFail)
+				}
+			})
+		}
 	}
 }
 
