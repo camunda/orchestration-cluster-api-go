@@ -411,15 +411,25 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 // SameOriginAsInitial reports whether req targets the same scheme and host as
 // the first request of its redirect chain. http.Client sets req.Response on
 // every redirected request, so a request without one is the initial request.
+// Incomplete redirect ancestry (a Response without its Request) fails closed.
 // Transports that inject credentials must skip injection when this is false,
 // or a redirect to an unrelated host would receive the token.
 func SameOriginAsInitial(req *http.Request) bool {
+	if req.Response == nil {
+		return true // initial request of the chain
+	}
+	// Walk to the initial request. Fail closed if the ancestry is incomplete
+	// (a custom RoundTripper may omit Response.Request): without the origin we
+	// cannot prove the redirect target is the same origin.
 	first := req
-	for first.Response != nil && first.Response.Request != nil {
+	for first.Response != nil {
+		if first.Response.Request == nil {
+			return false
+		}
 		first = first.Response.Request
 	}
-	if first == req || first.URL == nil || req.URL == nil {
-		return true
+	if first.URL == nil || req.URL == nil {
+		return false
 	}
 	return strings.EqualFold(first.URL.Scheme, req.URL.Scheme) && strings.EqualFold(first.URL.Host, req.URL.Host)
 }
