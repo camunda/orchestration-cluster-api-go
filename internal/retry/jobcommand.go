@@ -401,6 +401,10 @@ type TracedCommand struct {
 	// Logged is set when the caller already logged the command's failure
 	// (see ClaimLog), so the worker does not log it again.
 	Logged bool
+	// UnknownWarned is set when OnUnknown claimed the command: its
+	// unknown-outcome warning was already emitted when the outcome became
+	// unknown.
+	UnknownWarned bool
 
 	// err is the transport error the command ended in, if any.
 	err error
@@ -421,6 +425,9 @@ type TracedCommand struct {
 	// chain (each hop is its own invocation), so every hop is attributed to
 	// one command.
 	command uint64
+	// helper is set for a command an activated-job helper sent: the helper
+	// logs its own failure, so OnUnknown never claims it.
+	helper bool
 }
 
 // Outcome classifies the command with the single job-command classifier,
@@ -533,6 +540,12 @@ type CommandTrace struct {
 	// that client, so a same-numbered job on another cluster sharing the
 	// context neither blocks nor suppresses this one's commands.
 	Scope uint64
+	// OnUnknown, when set, is called once for each command sent outside an
+	// activated-job helper (the raw or generated client) at the moment its
+	// outcome becomes unknown, so the warning never waits for the handler to
+	// return. The command is claimed as logged first, so no other path warns
+	// about it again. It is called without the trace's lock held.
+	OnUnknown func(TracedCommand)
 
 	mu       sync.Mutex
 	commands []TracedCommand
@@ -781,12 +794,17 @@ func AttachResponseError(resp *http.Response, mapped error) {
 	if t == nil {
 		return
 	}
+	var claimed []TracedCommand
+	defer func() { t.notifyUnknown(claimed) }()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for i := range t.commands {
 		if t.commands[i].resp == resp {
 			t.commands[i].mapped = mapped
 			t.commands[i].Failed = true
+			if tc, ok := t.claimUnknownLocked(&t.commands[i]); ok {
+				claimed = append(claimed, tc)
+			}
 		}
 	}
 }
@@ -821,7 +839,7 @@ func (t *CommandTrace) RecordHelper(jobKey, kind string, result JobCommandResult
 	// may have failed before reaching the transport); record never releases
 	// one, so another in-flight command for the same job stays reserved.
 	t.record(TracedCommand{JobKey: jobKey, Kind: kind, Result: result, Failed: err != nil, Logged: err != nil, err: err,
-		scope: t.Scope})
+		scope: t.Scope, helper: true})
 }
 
 // AttachResponseReadError records err, an error reading the body of resp, as
@@ -836,6 +854,8 @@ func AttachResponseReadError(resp *http.Response, err error) {
 	if t == nil {
 		return
 	}
+	var claimed []TracedCommand
+	defer func() { t.notifyUnknown(claimed) }()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for i := range t.commands {
@@ -843,6 +863,9 @@ func AttachResponseReadError(resp *http.Response, err error) {
 			t.commands[i].mapped = err
 			t.commands[i].Failed = true
 			t.commands[i].Result.Unknown = true
+			if tc, ok := t.claimUnknownLocked(&t.commands[i]); ok {
+				claimed = append(claimed, tc)
+			}
 		}
 	}
 }
@@ -857,7 +880,17 @@ func AttachResponseReadError(resp *http.Response, err error) {
 // outcome an inner layer saw is kept.
 func (t *CommandTrace) record(c TracedCommand) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
+	prev := t.recordLocked(c)
+	tc, ok := t.claimUnknownLocked(prev)
+	t.mu.Unlock()
+	if ok {
+		t.OnUnknown(tc)
+	}
+}
+
+// recordLocked is record's update; it returns the stored command. t.mu must
+// be held.
+func (t *CommandTrace) recordLocked(c TracedCommand) *TracedCommand {
 	if c.invocation != 0 {
 		for i := range t.commands {
 			if prev := &t.commands[i]; prev.invocation == c.invocation {
@@ -867,8 +900,10 @@ func (t *CommandTrace) record(c TracedCommand) {
 					c.Result.Settled = prev.Result.Settled
 				}
 				c.Logged = c.Logged || prev.Logged
+				c.helper = c.helper || prev.helper
+				c.UnknownWarned = c.UnknownWarned || prev.UnknownWarned
 				*prev = c
-				return
+				return prev
 			}
 		}
 	}
@@ -880,12 +915,34 @@ func (t *CommandTrace) record(c TracedCommand) {
 				c.Result.Unknown = c.Result.Unknown || prev.Result.Unknown
 				c.Result.Attempts += prev.Result.Attempts
 				c.Logged = c.Logged || prev.Logged
+				c.helper = c.helper || prev.helper
+				c.UnknownWarned = c.UnknownWarned || prev.UnknownWarned
 				*prev = c
-				return
+				return prev
 			}
 		}
 	}
 	t.commands = append(t.commands, c)
+	return &t.commands[len(t.commands)-1]
+}
+
+// claimUnknownLocked claims c for OnUnknown when its outcome just became
+// unknown and nobody has logged it. It returns the command to report and
+// true only once per command. t.mu must be held.
+func (t *CommandTrace) claimUnknownLocked(c *TracedCommand) (TracedCommand, bool) {
+	if t.OnUnknown == nil || c.helper || c.Logged || !c.Failed || c.Outcome() != OutcomeUnknown {
+		return TracedCommand{}, false
+	}
+	c.Logged = true
+	c.UnknownWarned = true
+	return *c, true
+}
+
+// notifyUnknown reports the claimed commands to OnUnknown, outside the lock.
+func (t *CommandTrace) notifyUnknown(claimed []TracedCommand) {
+	for _, c := range claimed {
+		t.OnUnknown(c)
+	}
 }
 
 // release frees the reservation begin acquired for r.
@@ -925,7 +982,8 @@ func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Res
 	if resp != nil && resp.Request == nil {
 		resp.Request = req
 	}
-	if f, _ := req.Context().Value(recordProbeKey{}).(*atomic.Bool); f != nil {
+	f, _ := req.Context().Value(recordProbeKey{}).(*atomic.Bool)
+	if f != nil {
 		f.Store(true)
 	}
 	p := strings.TrimSuffix(req.URL.Path, "/")
@@ -936,6 +994,7 @@ func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Res
 		Failed: err != nil || resp == nil || resp.StatusCode >= 300,
 		err:    err,
 		resp:   resp,
+		helper: f != nil,
 	}
 	if inv := activeInvocation(req.Context()); inv != nil {
 		tc.invocation, tc.scope, tc.token, tc.command = inv.id, inv.res.scope, inv.res.token, inv.command
@@ -1366,6 +1425,8 @@ func (b *tracedBody) settle(readErr error, unknown bool) {
 // settleBody records the outcome of the command that ended in resp and frees
 // its reservation r, under one lock acquisition.
 func (t *CommandTrace) settleBody(resp *http.Response, r reservation, readErr error, unknown bool) {
+	var claimed []TracedCommand
+	defer func() { t.notifyUnknown(claimed) }()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for i := range t.commands {
@@ -1376,6 +1437,9 @@ func (t *CommandTrace) settleBody(resp *http.Response, r reservation, readErr er
 			}
 			if unknown {
 				c.Result.Unknown = true
+			}
+			if tc, ok := t.claimUnknownLocked(c); ok {
+				claimed = append(claimed, tc)
 			}
 		}
 	}
