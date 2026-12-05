@@ -12,12 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-<<<<<<< HEAD
 	camundaapi "github.com/camunda/orchestration-cluster-api-go/v10/client"
-=======
-	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
-	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
->>>>>>> 6a50c61 (fix: attribute joined stale-refusal and current job-command errors (#299))
+	"github.com/camunda/orchestration-cluster-api-go/v10/internal/retry"
 )
 
 // Camunda/orchestration-cluster-api-go#252: a job activation gets at most one
@@ -424,7 +420,6 @@ func TestRefusalOnPreviousActivationDoesNotSuppressReactivatedAck(t *testing.T) 
 	}
 }
 
-<<<<<<< HEAD
 // A helper's HTTP-error result saved from an earlier activation (its nested
 // *APIError records the job's own command URL) and returned by a later
 // activation of the same job key is not the later activation's own command
@@ -475,7 +470,11 @@ func TestSavedHTTPErrorHelperFromPreviousActivationDoesNotSuppressAck(t *testing
 			c.restAck(context.Background(), second, vars, err, jc)
 			if got := totalCommands(srv) - before; got != tc.wantCmd {
 				t.Fatalf("commands in activation 2 = %d, want %d", got, tc.wantCmd)
-=======
+			}
+		})
+	}
+}
+
 // Camunda/orchestration-cluster-api-go#298: an error that joins a refusal of a
 // command on an earlier activation with an error of this activation's own
 // command (whose outcome is unknown or applied) must not lead to failJob: the
@@ -541,13 +540,11 @@ func TestJoinedStaleRefusalAndCurrentErrorNeverLeadsToFailJob(t *testing.T) {
 			c.restAck(context.Background(), second, vars, err, jc)
 			if got := srv.failures.Load() == 1; got != tc.wantFail {
 				t.Fatalf("failJob sent = %v, want %v", got, tc.wantFail)
->>>>>>> 6a50c61 (fix: attribute joined stale-refusal and current job-command errors (#299))
 			}
 		})
 	}
 }
 
-<<<<<<< HEAD
 // Pruning another activation's saved command error serves attribution only:
 // when nothing in the handler error is the current activation's own command
 // error, the handler's error comes back unchanged, keeping its context.
@@ -615,7 +612,8 @@ func TestOwnErrorJoinedWithForeignUnwrapsPruned(t *testing.T) {
 		}
 	}
 	walk(err)
-=======
+}
+
 // A *jobCommandError saved from an earlier activation keeps that activation's
 // identity when joined with a stale refusal: the URL fallback must not
 // reattribute its HTTP error to the current activation, which sent no command
@@ -799,5 +797,4 @@ func TestJoinedTransportCauseKeepsSDKRequestAttribution(t *testing.T) {
 			}
 		})
 	}
->>>>>>> 6a50c61 (fix: attribute joined stale-refusal and current job-command errors (#299))
 }

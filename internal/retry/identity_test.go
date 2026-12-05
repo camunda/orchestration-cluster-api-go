@@ -9,13 +9,13 @@ import (
 	"testing"
 )
 
-type errRT struct{ err error }
+type identityErrRT struct{ err error }
 
-func (e errRT) RoundTrip(*http.Request) (*http.Response, error) { return nil, e.err }
+func (e identityErrRT) RoundTrip(*http.Request) (*http.Response, error) { return nil, e.err }
 
 func TestIdentityTransportTagsJobCommandTransportErrorsWithLeaseToken(t *testing.T) {
 	base := errors.New("reset")
-	rt := &IdentityTransport{Base: errRT{base}}
+	rt := &IdentityTransport{Base: identityErrRT{base}}
 	for _, tc := range []struct {
 		name, method, path, body, token string
 		tagged                          bool
