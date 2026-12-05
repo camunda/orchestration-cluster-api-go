@@ -24,8 +24,10 @@ import (
 // jobCompletionBody is the wire form of JobCompletionRequest for the fields the
 // worker sets.
 type jobCompletionBody struct {
-	Variables     map[string]any `json:"variables,omitempty"`
+	// JobLeaseToken precedes Variables so the retry layer's lease-token
+	// scanner finds it without walking the variables payload.
 	JobLeaseToken string         `json:"jobLeaseToken,omitempty"`
+	Variables     map[string]any `json:"variables,omitempty"`
 }
 
 // jobFailBody is the wire form of JobFailRequest for the fields the worker sets.
@@ -39,10 +41,12 @@ type jobFailBody struct {
 
 // jobErrorBody is the wire form of JobErrorRequest for the fields the worker sets.
 type jobErrorBody struct {
-	ErrorCode     string         `json:"errorCode"`
-	ErrorMessage  *string        `json:"errorMessage,omitempty"`
-	Variables     map[string]any `json:"variables,omitempty"`
+	ErrorCode    string  `json:"errorCode"`
+	ErrorMessage *string `json:"errorMessage,omitempty"`
+	// JobLeaseToken precedes Variables so the retry layer's lease-token
+	// scanner finds it without walking the variables payload.
 	JobLeaseToken string         `json:"jobLeaseToken,omitempty"`
+	Variables     map[string]any `json:"variables,omitempty"`
 }
 
 // emptyObject is the body of a completion with no variables, result, or lease.
@@ -107,8 +111,9 @@ func (c *CamundaClient) postJobAck(ctx context.Context, op, jobKey, suffix strin
 		retry.AttachResponseError(resp, mapped)
 		return mapped
 	}
-	if resp.ContentLength != 0 {
-		// Propagate drain errors (truncated body, deadline expiry) exactly as
+	if resp.Body != http.NoBody {
+		// Drain unless the body is known-empty (a custom RoundTripper may
+		// leave ContentLength at 0 on a real body). Propagate drain errors (truncated body, deadline expiry) exactly as
 		// the generated path's io.ReadAll would.
 		if _, err := io.Copy(io.Discard, resp.Body); err != nil {
 			rbe := &ResponseBodyError{Status: resp.StatusCode, Err: err}
