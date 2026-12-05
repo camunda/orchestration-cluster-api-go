@@ -63,6 +63,8 @@ const (
 	None Strategy = iota
 	Basic
 	OAuth
+	// Bearer sends a static bearer token (Transport.BearerToken).
+	Bearer
 )
 
 // OAuthConfig holds the OAuth 2.0 client-credentials parameters.
@@ -362,6 +364,8 @@ type Transport struct {
 	// BasicUsername/BasicPassword are used when Strategy == Basic.
 	BasicUsername string
 	BasicPassword string
+	// BearerToken is the static token used when Strategy == Bearer.
+	BearerToken string
 	// TokenSource supplies bearer tokens when Strategy == OAuth.
 	TokenSource *TokenSource
 }
@@ -379,6 +383,8 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	switch t.Strategy {
 	case Basic:
 		r.SetBasicAuth(t.BasicUsername, t.BasicPassword)
+	case Bearer:
+		r.Header.Set("Authorization", "Bearer "+t.BearerToken)
 	case OAuth:
 		if t.TokenSource == nil {
 			return nil, preSend(fmt.Errorf("oauth strategy selected but no token source configured"))

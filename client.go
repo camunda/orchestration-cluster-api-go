@@ -122,6 +122,15 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		// Only the job-command trace wraps it, so a command sent through it
 		// is still attributed to the command (it adds no retries or auth).
 		hc := *cfg.HTTPClient
+		if cfg.AuthStrategy == AuthBearer {
+			// A static bearer token is applied even on a caller-supplied
+			// client, so BEARER means "every request carries the token".
+			inner := hc.Transport
+			if inner == nil {
+				inner = http.DefaultTransport
+			}
+			hc.Transport = &auth.Transport{Base: inner, Strategy: auth.Bearer, BearerToken: cfg.BearerToken}
+		}
 		// The identity layer keeps a transport error's lease identity, as in
 		// the SDK chain.
 		hc.Transport = &retry.IdentityTransport{Base: &retry.TraceTransport{Base: hc.Transport, IsJobCommand: isJobCommand, Scope: cc.traceScope, NoRetry: true}}
@@ -229,6 +238,8 @@ func buildAuthTransport(cfg *Config, clk auth.Clock) (*auth.Transport, error) {
 			BasicUsername: cfg.BasicAuthUsername,
 			BasicPassword: cfg.BasicAuthPassword,
 		}, nil
+	case AuthBearer:
+		return &auth.Transport{Strategy: auth.Bearer, BearerToken: cfg.BearerToken}, nil
 	default:
 		return &auth.Transport{Strategy: auth.None}, nil
 	}

@@ -139,7 +139,13 @@ func (c *CamundaClient) buildFalconDialer() (*falcon.Dialer, error) {
 		if base == nil {
 			base = http.DefaultTransport
 		}
-		hc.Transport = &falconAuthTransport{base: base, userAgent: userAgent(c.cfg)}
+		ft := &falconAuthTransport{base: base, userAgent: userAgent(c.cfg)}
+		if c.cfg.AuthStrategy == AuthBearer {
+			// The static bearer token is applied on the caller's client too,
+			// so the probe and WebSocket upgrade authenticate (as REST does).
+			ft.header, _ = c.falconAuthHeader()
+		}
+		hc.Transport = ft
 		return &falcon.Dialer{HTTPClient: &hc, Random: c.random}, nil
 	}
 	if c.cfg.Transport != nil {
@@ -196,6 +202,11 @@ func (c *CamundaClient) falconAuthHeader() (func(context.Context) (http.Header, 
 		cred := base64.StdEncoding.EncodeToString([]byte(c.cfg.BasicAuthUsername + ":" + c.cfg.BasicAuthPassword))
 		return func(context.Context) (http.Header, error) {
 			return http.Header{"Authorization": {"Basic " + cred}}, nil
+		}, nil
+	case AuthBearer:
+		tok := c.cfg.BearerToken
+		return func(context.Context) (http.Header, error) {
+			return http.Header{"Authorization": {"Bearer " + tok}}, nil
 		}, nil
 	default:
 		return nil, nil

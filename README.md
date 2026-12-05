@@ -115,9 +115,10 @@ client, err := camunda.New(
 
 ## Authentication
 
-Three strategies are supported: OAuth 2.0 client credentials, HTTP Basic, and
-none. The strategy is inferred from the credentials you supply, or set explicitly
-with `CAMUNDA_AUTH_STRATEGY=OAUTH|BASIC|NONE`.
+Four strategies are supported: OAuth 2.0 client credentials, HTTP Basic, a static
+bearer token, and none. The strategy is inferred from the credentials you supply
+(OAuth, then Basic, then a bearer token), or set explicitly with
+`CAMUNDA_AUTH_STRATEGY=OAUTH|BASIC|BEARER|NONE`.
 
 <!-- snippet-source: examples/readme.go | regions: Authentication -->
 ```go
@@ -139,9 +140,34 @@ basicClient, err := camunda.New(
 	camunda.WithBasicAuth("demo", "demo"),
 )
 
+// Static bearer token — e.g. a remote Nano >= 0.16.0 started with
+// NANOBPM_API_TOKEN. Sent as "Authorization: Bearer <token>"; never refreshed.
+bearerClient, err := camunda.New(
+	camunda.WithBearerToken(os.Getenv("NANOBPM_API_TOKEN")),
+)
+
 // No authentication — a local development cluster with auth disabled.
 openClient, err := camunda.New(camunda.WithNoAuth())
 ```
+
+### Connecting to a remote Nano (>= 0.16.0)
+
+Nano 0.16.0 listens on loopback only unless `NANOBPM_API_TOKEN` is set, and then
+requires `Authorization: Bearer <token>` from every non-loopback peer. Use the
+same token on the client side:
+
+```sh
+# server: start Nano bound to a non-loopback address with
+export NANOBPM_API_TOKEN=change-me
+# client
+export CAMUNDA_REST_ADDRESS=http://nano.example:8080
+export CAMUNDA_BEARER_TOKEN=change-me   # CAMUNDA_AUTH_STRATEGY=BEARER is inferred
+```
+
+With `BEARER` the token is sent on every REST call, the Falcon topology probe and
+WebSocket upgrade, and gRPC streaming calls — also when you supply your own client
+with `WithHTTPClient`. `BEARER` without a token fails at `camunda.New` with
+`ErrConfig`.
 
 The OAuth token cache is two-tier: an in-memory cache backed by an on-disk cache
 (`CAMUNDA_OAUTH_CACHE_DIR`), so short-lived processes and CLI invocations reuse a
@@ -190,7 +216,7 @@ precedence over both.
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `CAMUNDA_AUTH_STRATEGY` | inferred | `OAUTH`, `BASIC`, or `NONE`. Inferred from the supplied credentials when unset. |
+| `CAMUNDA_AUTH_STRATEGY` | inferred | `OAUTH`, `BASIC`, `BEARER`, or `NONE`. Inferred from the supplied credentials when unset. |
 | `CAMUNDA_CLIENT_ID` / `ZEEBE_CLIENT_ID` | — | OAuth 2.0 client id (client-credentials grant). |
 | `CAMUNDA_CLIENT_SECRET` / `ZEEBE_CLIENT_SECRET` | — | OAuth 2.0 client secret. |
 | `CAMUNDA_OAUTH_URL` / `ZEEBE_AUTHORIZATION_SERVER_URL` | — | OAuth 2.0 token endpoint URL. |
@@ -199,6 +225,7 @@ precedence over both.
 | `CAMUNDA_OAUTH_CACHE_DIR` | — | Directory for the on-disk OAuth token cache. |
 | `CAMUNDA_BASIC_AUTH_USERNAME` | — | HTTP Basic authentication username. |
 | `CAMUNDA_BASIC_AUTH_PASSWORD` | — | HTTP Basic authentication password. |
+| `CAMUNDA_BEARER_TOKEN` | — | Static bearer token for the `BEARER` strategy (secret; redacted in config dumps). |
 
 ### Reliability
 
