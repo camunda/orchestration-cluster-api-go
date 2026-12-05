@@ -380,6 +380,12 @@ func (t *Transport) base() http.RoundTripper {
 // RoundTrip implements http.RoundTripper. It never mutates the caller's request.
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	r := req.Clone(req.Context())
+	if !SameOriginAsInitial(req) {
+		// A redirect to another origin: never attach credentials, matching
+		// net/http's own Authorization stripping on cross-host redirects.
+		r.Header.Del("Authorization")
+		return t.base().RoundTrip(r)
+	}
 	switch t.Strategy {
 	case Basic:
 		r.SetBasicAuth(t.BasicUsername, t.BasicPassword)
@@ -400,6 +406,22 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		// no-op
 	}
 	return t.base().RoundTrip(r)
+}
+
+// SameOriginAsInitial reports whether req targets the same scheme and host as
+// the first request of its redirect chain. http.Client sets req.Response on
+// every redirected request, so a request without one is the initial request.
+// Transports that inject credentials must skip injection when this is false,
+// or a redirect to an unrelated host would receive the token.
+func SameOriginAsInitial(req *http.Request) bool {
+	first := req
+	for first.Response != nil && first.Response.Request != nil {
+		first = first.Response.Request
+	}
+	if first == req || first.URL == nil || req.URL == nil {
+		return true
+	}
+	return strings.EqualFold(first.URL.Scheme, req.URL.Scheme) && strings.EqualFold(first.URL.Host, req.URL.Host)
 }
 
 // decodeError describes a token-response decoding failure without the

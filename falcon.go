@@ -224,7 +224,11 @@ type falconAuthTransport struct {
 }
 
 func (t *falconAuthTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	if t.header != nil {
+	if t.header != nil && !auth.SameOriginAsInitial(r) {
+		// Cross-origin redirect: never forward credentials.
+		r = r.Clone(r.Context())
+		r.Header.Del("Authorization")
+	} else if t.header != nil {
 		h, err := t.header(r.Context())
 		if err != nil {
 			return nil, err
