@@ -577,3 +577,42 @@ func TestTruncatedRedirectRefusalSuppressesAutomaticFailJob(t *testing.T) {
 		t.Fatalf("moved %d failures %d, want the hop refused and no automatic failJob", moved.Load(), failures.Load())
 	}
 }
+
+// testLeasedRequestError is a testSDKRequestError that also records the
+// lease token its request carried.
+type testLeasedRequestError struct {
+	testSDKRequestError
+	token string
+}
+
+func (e *testLeasedRequestError) SDKRequestLeaseToken() (string, bool) { return e.token, true }
+
+// A joined error is attributed branch by branch: a foreign activation's
+// request error joined in either order with this activation's own unknown
+// outcome command error must still mark the own command (no failJob).
+func TestJoinedLeaseErrorsAttributedPerBranch(t *testing.T) {
+	srv := newAckServer(t, http.StatusNoContent)
+	c, _ := newAckClient(t, srv.URL)
+	base := v2BaseURL(c.cfg.RestAddress, c.cfg.ExactRestAddress)
+	job := &Job{key: "9", retries: 3, leaseToken: "lease-a"}
+	mk := func(token string) error {
+		return &testLeasedRequestError{testSDKRequestError{err: errors.New("connection reset"),
+			method: http.MethodPost, url: base + "/jobs/9/completion"}, token}
+	}
+	for name, err := range map[string]error{
+		"foreign first": errors.Join(mk("lease-b"), mk("lease-a")),
+		"own first":     errors.Join(mk("lease-a"), mk("lease-b")),
+		"wrapped":       fmt.Errorf("handler: %w", errors.Join(mk("lease-b"), mk("lease-a"))),
+	} {
+		got := c.markUntracedJobCommandErr(err, job)
+		jce, ok := got.(*jobCommandError)
+		if !ok || !jce.unknown {
+			t.Errorf("%s: got %#v, want own unknown-outcome jobCommandError", name, got)
+		}
+	}
+	if got := c.markUntracedJobCommandErr(errors.Join(mk("lease-b"), errors.New("x")), job); got != nil {
+		if _, own := got.(*jobCommandError); own {
+			t.Errorf("foreign-only join marked as own command error")
+		}
+	}
+}

@@ -765,6 +765,34 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 // It is marked as an own job-command error (logged once, with a warning for an
 // unknown outcome) and the worker sends nothing.
 func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
+	// A joined error is attributed branch by branch: errors.As would pick the
+	// first matching branch only, so a foreign activation's request error
+	// joined ahead of this activation's own command error would hide it (and
+	// the worker would send failJob despite an unknown outcome).
+	for e := err; e != nil; e = errors.Unwrap(e) {
+		multi, ok := e.(interface{ Unwrap() []error })
+		if !ok {
+			continue
+		}
+		for _, branch := range multi.Unwrap() {
+			if branch == nil {
+				continue
+			}
+			if jce, own := c.markUntracedJobCommandErr(branch, job).(*jobCommandError); own {
+				if jce.display == nil {
+					jce.display = err
+				}
+				return jce
+			}
+		}
+		return err
+	}
+	return c.markUntracedOne(err, job)
+}
+
+// markUntracedOne is markUntracedJobCommandErr for an error with no joined
+// branches.
+func (c *CamundaClient) markUntracedOne(err error, job *Job) error {
 	// Only a POST can be a terminal job command; a failed GET (or other
 	// method) to a matching URL is an ordinary handler failure.
 	// Only an error attributed to a request this SDK sent counts: the
