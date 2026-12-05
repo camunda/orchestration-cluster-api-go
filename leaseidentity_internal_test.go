@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
+	camundaapi "github.com/camunda/orchestration-cluster-api-go/v10/client"
 )
 
 // The lease identity of a job command travels with its request on every client

@@ -185,6 +185,7 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 		if resp.Request != nil && resp.Request.URL != nil {
 			mapped.requestURL = resp.Request.URL.String()
 			mapped.requestMethod = resp.Request.Method
+			mapped.requestLeaseToken, mapped.requestTokenKnown = retry.RequestLeaseToken(resp.Request)
 		}
 		retry.AttachResponseError(resp, mapped)
 		return mapped

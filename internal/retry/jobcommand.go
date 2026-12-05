@@ -1450,19 +1450,6 @@ func priorHopEvidence(req *http.Request) *hopEvidence {
 	return ev
 }
 
-// respUnknown reports whether the traced command that ended in resp has an
-// unknown outcome.
-func (t *CommandTrace) respUnknown(resp *http.Response) bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	for i := range t.commands {
-		if c := &t.commands[i]; c.resp == resp && c.Result.Unknown {
-			return true
-		}
-	}
-	return false
-}
-
 // carryHopEvidence attaches ev, merged with the chain's earlier evidence, to
 // resp's Request, so a redirect hop http.Client sends next keeps it.
 func carryHopEvidence(req *http.Request, resp *http.Response, ev hopEvidence) {
@@ -1513,12 +1500,11 @@ func closeRequestBody(req *http.Request) {
 	}
 }
 
-<<<<<<< HEAD
 // errReader yields err on every read, after the buffered bytes of a failed peek.
 type errReader struct{ err error }
 
 func (e errReader) Read([]byte) (int, error) { return 0, e.err }
-=======
+
 // chainFirst returns the first request of req's redirect chain.
 func chainFirst(req *http.Request) *http.Request {
 	first := req
@@ -1654,7 +1640,6 @@ func RefusedAfterUnknown(err error) bool {
 	var h *hopRefusedErr
 	return errors.As(err, &h) && h.priorUnknown
 }
->>>>>>> 1611b53 (fix: keep lease identity on every client path and refuse cross-job redirects (#302))
 
 // errHopActivationMismatch refuses a redirect hop whose body names another
 // activation than the command it continues. Nothing is sent.
@@ -1700,8 +1685,6 @@ func (t *CommandTrace) ClaimAnyUnloggedUnknown() (TracedCommand, bool) {
 	}
 	return TracedCommand{}, false
 }
-<<<<<<< HEAD
-=======
 
 // RequestLeaseToken returns the jobLeaseToken in req's body, and whether the
 // body could be read at all (a body that cannot be replayed leaves the token
@@ -1775,4 +1758,3 @@ func (t *IdentityTransport) CloseIdleConnections() {
 		c.CloseIdleConnections()
 	}
 }
->>>>>>> 1611b53 (fix: keep lease identity on every client path and refuse cross-job redirects (#302))

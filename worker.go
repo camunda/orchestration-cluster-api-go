@@ -783,6 +783,14 @@ func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 	default:
 		return err
 	}
+	// The URL names only the job key; an error from another activation of
+	// the job (another lease token) has the same URL. Attribute by identity:
+	// a request whose lease token is known and differs from this
+	// activation's is another activation's command, an ordinary handler
+	// error here. An empty token on either side is a wildcard.
+	if token, known := requestTokenOf(err); known && token != "" && job.leaseToken != "" && token != job.leaseToken {
+		return err
+	}
 	if !strings.EqualFold(method, http.MethodPost) {
 		return err
 	}
@@ -806,8 +814,8 @@ func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 		// A refused redirect hop of this command after an earlier hop's
 		// unknown outcome: the command may have been applied, so the worker
 		// must not send failJob after it.
-		return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, leaseToken: job.leaseToken, err: err,
-			attempts: 1, unknown: true}
+		return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, activation: job.ledger,
+			leaseToken: job.leaseToken, err: err, attempts: 1, unknown: true}
 	}
 	if errors.Is(err, retry.ErrTerminalCommandRefused) {
 		// A refusal is keyed by activation: only one this job's own ledger
@@ -823,20 +831,15 @@ func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 		return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, activation: job.ledger,
 			leaseToken: job.leaseToken, err: err, logged: true, possiblyApplied: true}
 	}
-<<<<<<< HEAD
 	return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, activation: job.ledger,
 		leaseToken: job.leaseToken, err: err, attempts: 1, unknown: classifyRESTJobCommandErr(err) == jobCommandUnknown}
-=======
-	return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, leaseToken: job.leaseToken, err: err,
-		attempts: 1, unknown: classifyRESTJobCommandErr(err) == jobCommandUnknown}
 }
 
 // requestTokenOf returns the lease token recorded for the request err came
-// from (by the SDK transport chain or on its *APIError), and whether one was.
+// from, and whether one was. The generated client records the identity of
+// the request it sent (its send probe) on every client path: the SDK chain, a
+// custom WithHTTPClient client, and a raw Execute() call.
 func requestTokenOf(err error) (string, bool) {
-	// The generated client records the identity of the request it sent in
-	// the request context (its send probe), on every client path: the SDK
-	// chain, a custom WithHTTPClient client, and a raw Execute() call.
 	var sdk interface{ SDKRequestLeaseToken() (string, bool) }
 	if errors.As(err, &sdk) {
 		if token, known := sdk.SDKRequestLeaseToken(); known {
@@ -852,7 +855,6 @@ func requestTokenOf(err error) (string, bool) {
 		return apiErr.requestLeaseToken, true
 	}
 	return "", false
->>>>>>> 1611b53 (fix: keep lease identity on every client path and refuse cross-job redirects (#302))
 }
 
 // clusterJobCommandKind returns the command segment of u when u is
