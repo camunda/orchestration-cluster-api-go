@@ -38,7 +38,7 @@ var ConfigSchema = []ConfigField{
 	{Keys: []string{"CAMUNDA_REST_ADDRESS_EXACT"}, Description: "Use CAMUNDA_REST_ADDRESS exactly as provided, without appending the /v2 suffix (for gateway/reverse-proxy fronted deployments)."},
 	{Keys: []string{"CAMUNDA_GRPC_ADDRESS", "ZEEBE_GRPC_ADDRESS"}, Default: defaultGrpcAddress, Description: "Zeebe gRPC gateway address (host:port) for the streaming job worker."},
 
-	{Keys: []string{"CAMUNDA_AUTH_STRATEGY"}, Description: "Authentication strategy: OAUTH, BASIC, or NONE. Inferred from credentials when unset."},
+	{Keys: []string{"CAMUNDA_AUTH_STRATEGY"}, Description: "Authentication strategy: OAUTH, BASIC, BEARER, or NONE. Inferred from credentials when unset."},
 	{Keys: []string{"CAMUNDA_CLIENT_ID", "ZEEBE_CLIENT_ID"}, Description: "OAuth 2.0 client id (client-credentials grant)."},
 	{Keys: []string{"CAMUNDA_CLIENT_SECRET", "ZEEBE_CLIENT_SECRET"}, Secret: true, Description: "OAuth 2.0 client secret."},
 	{Keys: []string{"CAMUNDA_OAUTH_URL", "ZEEBE_AUTHORIZATION_SERVER_URL"}, Description: "OAuth 2.0 token endpoint URL."},
@@ -47,6 +47,7 @@ var ConfigSchema = []ConfigField{
 	{Keys: []string{"CAMUNDA_OAUTH_CACHE_DIR"}, Description: "Directory for the on-disk OAuth token cache."},
 	{Keys: []string{"CAMUNDA_BASIC_AUTH_USERNAME"}, Description: "HTTP Basic authentication username."},
 	{Keys: []string{"CAMUNDA_BASIC_AUTH_PASSWORD"}, Secret: true, Description: "HTTP Basic authentication password."},
+	{Keys: []string{"CAMUNDA_BEARER_TOKEN"}, Secret: true, Description: "Static bearer token sent as Authorization: Bearer <token> (BEARER strategy, e.g. a remote Nano >= 0.16.0 with NANOBPM_API_TOKEN). Never refreshed."},
 
 	{Keys: []string{"CAMUNDA_DEFAULT_TENANT_ID", "CAMUNDA_TENANT_ID"}, Description: "Default tenant id applied to operations that accept one."},
 
