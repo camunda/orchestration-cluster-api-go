@@ -48,6 +48,9 @@ const (
 	AuthNone AuthStrategy = iota
 	AuthBasic
 	AuthOAuth
+	// AuthBearer sends a static, pre-issued bearer token (CAMUNDA_BEARER_TOKEN)
+	// as "Authorization: Bearer <token>" on every request. It is never refreshed.
+	AuthBearer
 )
 
 func (s AuthStrategy) String() string {
@@ -56,6 +59,8 @@ func (s AuthStrategy) String() string {
 		return "BASIC"
 	case AuthOAuth:
 		return "OAUTH"
+	case AuthBearer:
+		return "BEARER"
 	default:
 		return "NONE"
 	}
@@ -68,10 +73,12 @@ func ParseAuthStrategy(s string) (AuthStrategy, error) {
 		return AuthOAuth, nil
 	case "BASIC":
 		return AuthBasic, nil
+	case "BEARER":
+		return AuthBearer, nil
 	case "NONE", "":
 		return AuthNone, nil
 	default:
-		return AuthNone, configErrorf("unknown CAMUNDA_AUTH_STRATEGY %q (expected OAUTH, BASIC or NONE)", s)
+		return AuthNone, configErrorf("unknown CAMUNDA_AUTH_STRATEGY %q (expected OAUTH, BASIC, BEARER or NONE)", s)
 	}
 }
 
@@ -249,6 +256,8 @@ type Config struct {
 	OAuthCacheDir     string
 	BasicAuthUsername string
 	BasicAuthPassword string
+	// BearerToken is the static token sent when AuthStrategy == AuthBearer.
+	BearerToken string
 
 	// DefaultTenantID is the tenant id tenant-scoped commands (deploy, create
 	// process instance, publish/correlate message, broadcast signal, evaluate
@@ -367,6 +376,7 @@ func resolveFromEnv(getenv func(string) string, overrides map[string]string) (*C
 		OAuthCacheDir:       get("CAMUNDA_OAUTH_CACHE_DIR"),
 		BasicAuthUsername:   get("CAMUNDA_BASIC_AUTH_USERNAME"),
 		BasicAuthPassword:   get("CAMUNDA_BASIC_AUTH_PASSWORD"),
+		BearerToken:         get("CAMUNDA_BEARER_TOKEN"),
 		DefaultTenantID:     get("CAMUNDA_DEFAULT_TENANT_ID", "CAMUNDA_TENANT_ID"),
 		UserAgent:           get("CAMUNDA_USER_AGENT"),
 		EventualPollDefault: defaultEventualPollDefault,
@@ -589,6 +599,10 @@ func (c *Config) Validate() error {
 		if c.BasicAuthUsername == "" || c.BasicAuthPassword == "" {
 			return configErrorf("Basic strategy requires CAMUNDA_BASIC_AUTH_USERNAME and CAMUNDA_BASIC_AUTH_PASSWORD")
 		}
+	case AuthBearer:
+		if strings.TrimSpace(c.BearerToken) == "" {
+			return configErrorf("Bearer strategy requires CAMUNDA_BEARER_TOKEN (or WithBearerToken)")
+		}
 	}
 	if c.Retry.MaxAttempts < 1 {
 		return configErrorf("retry max attempts must be >= 1, got %d", c.Retry.MaxAttempts)
@@ -639,6 +653,8 @@ func inferAuthStrategy(c *Config) AuthStrategy {
 		return AuthOAuth
 	case c.BasicAuthUsername != "" && c.BasicAuthPassword != "":
 		return AuthBasic
+	case c.BearerToken != "":
+		return AuthBearer
 	default:
 		return AuthNone
 	}

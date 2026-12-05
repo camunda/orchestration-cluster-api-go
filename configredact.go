@@ -30,6 +30,7 @@ type secretFieldRef struct {
 var secretConfigFields = map[string]secretFieldRef{
 	"CAMUNDA_CLIENT_SECRET":       {Struct: "Config", Field: "ClientSecret"},
 	"CAMUNDA_BASIC_AUTH_PASSWORD": {Struct: "Config", Field: "BasicAuthPassword"},
+	"CAMUNDA_BEARER_TOKEN":        {Struct: "Config", Field: "BearerToken"},
 	"CAMUNDA_MTLS_CERT":           {Struct: "TLSConfig", Field: "Cert"},
 	"CAMUNDA_MTLS_KEY":            {Struct: "TLSConfig", Field: "Key"},
 	"CAMUNDA_MTLS_KEY_PASSPHRASE": {Struct: "TLSConfig", Field: "KeyPassphrase"},

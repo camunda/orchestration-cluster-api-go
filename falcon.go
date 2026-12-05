@@ -139,7 +139,13 @@ func (c *CamundaClient) buildFalconDialer() (*falcon.Dialer, error) {
 		if base == nil {
 			base = http.DefaultTransport
 		}
-		hc.Transport = &falconAuthTransport{base: base, userAgent: userAgent(c.cfg)}
+		ft := &falconAuthTransport{base: base, userAgent: userAgent(c.cfg)}
+		if c.cfg.AuthStrategy == AuthBearer {
+			// The static bearer token is applied on the caller's client too,
+			// so the probe and WebSocket upgrade authenticate (as REST does).
+			ft.header, _ = c.falconAuthHeader()
+		}
+		hc.Transport = ft
 		return &falcon.Dialer{HTTPClient: &hc, Random: c.random}, nil
 	}
 	if c.cfg.Transport != nil {
@@ -197,6 +203,11 @@ func (c *CamundaClient) falconAuthHeader() (func(context.Context) (http.Header, 
 		return func(context.Context) (http.Header, error) {
 			return http.Header{"Authorization": {"Basic " + cred}}, nil
 		}, nil
+	case AuthBearer:
+		tok := c.cfg.BearerToken
+		return func(context.Context) (http.Header, error) {
+			return http.Header{"Authorization": {"Bearer " + tok}}, nil
+		}, nil
 	default:
 		return nil, nil
 	}
@@ -213,7 +224,11 @@ type falconAuthTransport struct {
 }
 
 func (t *falconAuthTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	if t.header != nil {
+	if t.header != nil && !auth.SameOriginAsInitial(r) {
+		// Cross-origin redirect: never forward credentials.
+		r = r.Clone(r.Context())
+		r.Header.Del("Authorization")
+	} else if t.header != nil {
 		h, err := t.header(r.Context())
 		if err != nil {
 			return nil, err
@@ -463,4 +478,12 @@ func (c *CamundaClient) resolveTenant(provided *string) string {
 		return c.cfg.DefaultTenantID
 	}
 	return "<default>"
+}
+
+// CloseIdleConnections forwards to the base transport so
+// http.Client.CloseIdleConnections reaches the wrapped pool.
+func (t *falconAuthTransport) CloseIdleConnections() {
+	if c, ok := t.base.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
 }

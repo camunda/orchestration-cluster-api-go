@@ -285,10 +285,16 @@ func authentication() error {
 		camunda.WithBasicAuth("demo", "demo"),
 	)
 
+	// Static bearer token — e.g. a remote Nano >= 0.16.0 started with
+	// NANOBPM_API_TOKEN. Sent as "Authorization: Bearer <token>"; never refreshed.
+	bearerClient, err := camunda.New(
+		camunda.WithBearerToken(os.Getenv("NANOBPM_API_TOKEN")),
+	)
+
 	// No authentication — a local development cluster with auth disabled.
 	openClient, err := camunda.New(camunda.WithNoAuth())
 	// endregion Authentication
-	_, _, _, _ = oauthClient, basicClient, openClient, err
+	_, _, _, _, _ = oauthClient, basicClient, bearerClient, openClient, err
 	return nil
 }
 

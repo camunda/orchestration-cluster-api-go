@@ -68,6 +68,17 @@ func WithBasicAuth(username, password string) Option {
 	}
 }
 
+// WithBearerToken selects the static bearer-token strategy: every request (REST,
+// the Falcon topology probe and WebSocket upgrade, and gRPC streaming) carries
+// "Authorization: Bearer <token>". The token is never refreshed. Unlike the other
+// strategies it is also applied on top of a [WithHTTPClient] client.
+func WithBearerToken(token string) Option {
+	return func(c *Config) {
+		c.AuthStrategy = AuthBearer
+		c.BearerToken = token
+	}
+}
+
 // WithNoAuth selects the no-authentication strategy (e.g. local development).
 func WithNoAuth() Option {
 	return func(c *Config) { c.AuthStrategy = AuthNone }
@@ -194,7 +205,7 @@ func WithMaxIdleConnsPerHost(n int) Option {
 
 // WithHTTPClient supplies the *http.Client used for all REST calls. The client
 // is used as-is: the SDK's retry, backpressure, auth, and TLS layers are
-// bypassed, so the supplied client must carry everything the deployment needs.
+// bypassed (except a static [WithBearerToken] token, which is still added), so the supplied client must carry everything the deployment needs.
 // The SDK only wraps a copy of it in a passive job-command trace (no retries,
 // no headers), so workers can attribute job-command errors and truncated
 // responses to the command rather than to the handler, and enforce at most one terminal job command per
