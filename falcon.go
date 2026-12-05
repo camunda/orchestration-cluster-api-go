@@ -11,7 +11,6 @@ import (
 	"time"
 
 	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
-	"github.com/camunda/orchestration-cluster-api-go/v11/internal/auth"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/falcon"
 )
 
@@ -182,15 +181,10 @@ func (c *CamundaClient) buildFalconDialer() (*falcon.Dialer, error) {
 func (c *CamundaClient) falconAuthHeader() (func(context.Context) (http.Header, error), error) {
 	switch c.cfg.AuthStrategy {
 	case AuthOAuth:
-		ts := auth.NewTokenSource(auth.OAuthConfig{
-			TokenURL:     c.cfg.OAuthURL,
-			ClientID:     c.cfg.ClientID,
-			ClientSecret: c.cfg.ClientSecret,
-			Audience:     c.cfg.TokenAudience,
-			Scope:        c.cfg.OAuthScope,
-			CacheDir:     c.cfg.OAuthCacheDir,
-			UserAgent:    userAgent(c.cfg),
-		}, c.clock)
+		ts, err := newOAuthTokenSource(c.cfg, c.clock)
+		if err != nil {
+			return nil, err
+		}
 		return func(ctx context.Context) (http.Header, error) {
 			tok, err := ts.Token(ctx)
 			if err != nil {
