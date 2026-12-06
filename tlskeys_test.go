@@ -165,6 +165,7 @@ func TestWeakTLSKeyWarnings(t *testing.T) {
 		weak string
 	}{
 		{testKeyKind{"P-256", ecKey(elliptic.P256())}, "ECDSA P-256"},
+		{testKeyKind{"P-224", ecKey(elliptic.P224())}, "ECDSA P-224"},
 		{testKeyKind{"RSA-2048", rsaKey(2048)}, "RSA-2048"},
 		{testKeyKind{"P-384", ecKey(elliptic.P384())}, ""},
 		{testKeyKind{"RSA-3072", rsaKey(3072)}, ""},

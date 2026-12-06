@@ -2,7 +2,6 @@ package camunda
 
 import (
 	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
@@ -14,7 +13,10 @@ import (
 )
 
 // cnsaMinRSABits is the smallest RSA modulus CNSA 1.0 accepts.
-const cnsaMinRSABits = 3072
+const (
+	cnsaMinRSABits = 3072
+	cnsaMinECBits  = 384
+)
 
 // weakTLSKeyWarnings inspects user-supplied mTLS material (client key pair and
 // CA certificates) and returns one message per key below CNSA 1.0 strength:
@@ -64,8 +66,8 @@ func weakTLSKeyWarnings(t TLSConfig) []string {
 func weakKeyDescription(pub any) string {
 	switch k := pub.(type) {
 	case *ecdsa.PublicKey:
-		if k.Curve == elliptic.P256() {
-			return "ECDSA P-256"
+		if p := k.Curve.Params(); p.BitSize < cnsaMinECBits {
+			return "ECDSA " + p.Name
 		}
 	case *rsa.PublicKey:
 		if bits := k.N.BitLen(); bits < cnsaMinRSABits {
