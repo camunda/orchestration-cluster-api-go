@@ -205,8 +205,15 @@ func TestRawUnknownWarnedOnceWithClientTimeout(t *testing.T) {
 	c, buf := newAckClient(t, srv.URL, WithHTTPClient(&http.Client{Timeout: time.Minute}))
 	job := &Job{key: "9", retries: 3}
 	jc := c.resolveJobCommandRetry(nil)
+	// Distinct lease tokens fence each command, so the trace admits the
+	// second one after the first's unknown outcome and it reaches the server.
+	req := func(token string) JobCompletionRequest {
+		var r JobCompletionRequest
+		r.SetJobLeaseToken(JobLeaseToken(token))
+		return r
+	}
 	vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
-		resp, err := c.Raw().JobAPI.CompleteJob(ctx, JobKey(j.key)).JobCompletionRequest(JobCompletionRequest{}).Execute()
+		resp, err := c.Raw().JobAPI.CompleteJob(ctx, JobKey(j.key)).JobCompletionRequest(req("lease-a")).Execute()
 		if resp != nil && resp.Body != nil {
 			_ = resp.Body.Close()
 		}
@@ -215,9 +222,12 @@ func TestRawUnknownWarnedOnceWithClientTimeout(t *testing.T) {
 		}
 		// A second, definite failure (400) of the same kind is recorded
 		// after the warned one; the returned error is still the first's.
-		resp2, _ := c.Raw().JobAPI.CompleteJob(ctx, JobKey(j.key)).JobCompletionRequest(JobCompletionRequest{}).Execute()
+		resp2, err2 := c.Raw().JobAPI.CompleteJob(ctx, JobKey(j.key)).JobCompletionRequest(req("lease-b")).Execute()
 		if resp2 != nil && resp2.Body != nil {
 			_ = resp2.Body.Close()
+		}
+		if resp2 == nil || resp2.StatusCode != http.StatusBadRequest || err2 == nil {
+			t.Fatalf("second command: resp=%v err=%v, want a 400 from the server", resp2, err2)
 		}
 		return nil, err
 	}, job, jc)
