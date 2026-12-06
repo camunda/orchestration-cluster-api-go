@@ -291,7 +291,11 @@ func (w *JobWorker) handleFalcon(ctx context.Context, sw *falcon.StreamWorker, j
 func (c *CamundaClient) falconAck(ctx context.Context, sw *falcon.StreamWorker, job *Job, vars map[string]any,
 	handlerErr error, jc JobCommandRetryConfig) error {
 	run := func(command string, send func(context.Context) error) error {
-		return c.runJobCommandLoop(ctx, job, command, jc, c.falconAttemptBudget(send), falconAttemptClass)
+		// Split the ack deadline only when the loop may retry an unknown
+		// outcome; otherwise one attempt keeps the whole budget.
+		splits := job.leaseToken != "" || command == "completeJob" ||
+			(jc.UnfencedFailAndError == UnfencedRetryWithinLease && !job.deadline.IsZero())
+		return c.runJobCommandLoop(ctx, job, command, jc, c.falconAttemptBudget(send, splits), falconAttemptClass)
 	}
 	if handlerErr == nil && job.result != nil {
 		c.logger.Error("job result not sent: "+falconJobResultUnsupported, "job", job.Key())
@@ -320,17 +324,20 @@ func (c *CamundaClient) falconAck(ctx context.Context, sw *falcon.StreamWorker, 
 // falconAttemptBudget splits the remaining ack deadline across the attempts
 // left, so a missing commandResult on one attempt cannot use up the whole
 // budget and leave nothing for the retry an unknown outcome calls for.
-func (c *CamundaClient) falconAttemptBudget(send func(context.Context) error) func(context.Context) error {
+//
+// The budget is I/O time measured against a real-time context deadline, so it
+// uses wall-clock time, never the injected engine clock.
+func (c *CamundaClient) falconAttemptBudget(send func(context.Context) error, split bool) func(context.Context) error {
 	maxAttempts := max(c.cmdRetry.MaxAttempts, 1)
 	sent := 0
 	return func(ctx context.Context) error {
 		left := max(maxAttempts-sent, 1)
 		sent++
 		dl, ok := ctx.Deadline()
-		if !ok || left == 1 {
+		if !split || !ok || left == 1 {
 			return send(ctx)
 		}
-		per := dl.Sub(c.clock.Now()) / time.Duration(left)
+		per := dl.Sub(LiveClock{}.Now()) / time.Duration(left)
 		if per <= 0 {
 			return send(ctx)
 		}
@@ -345,6 +352,11 @@ func falconAttemptClass(err error) attemptClass {
 	switch {
 	case errors.As(err, &ce):
 		ac := attemptClass{outcome: classifyRESTJobCommandStatus(ce.Status)}
+		// As on REST, only a 502/504 unknown outcome is retried; any other
+		// unknown 5xx (500, 501, 505…) may have been applied and is final.
+		if ac.outcome == jobCommandUnknown && ce.Status != http.StatusBadGateway && ce.Status != http.StatusGatewayTimeout {
+			ac.final = true
+		}
 		switch retry.Classify(retry.Evidence{Status: ce.Status}) {
 		case retry.OutcomeNotApplied:
 			ac.notApplied = true

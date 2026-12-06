@@ -404,3 +404,58 @@ func TestFalconAckRetriesAfterAckTimeout(t *testing.T) {
 		t.Fatalf("got %d completeJob frames, want a retry", len(cmds))
 	}
 }
+
+// Only a 502/504 unknown outcome is retried; other unknown 5xx are final, as on REST.
+func TestFalconAttemptClassFinalUnknown(t *testing.T) {
+	for _, st := range []int{500, 501, 505} {
+		if ac := falconAttemptClass(&falcon.CommandError{Status: st}); !ac.final || ac.outcome != jobCommandUnknown {
+			t.Errorf("%d: got %+v, want final unknown", st, ac)
+		}
+	}
+	for _, st := range []int{502, 504} {
+		if ac := falconAttemptClass(&falcon.CommandError{Status: st}); ac.final {
+			t.Errorf("%d: got final, want retryable", st)
+		}
+	}
+}
+
+func TestFalconAckDoesNotRetry500(t *testing.T) {
+	g := newAckGateway(t, 0, func(map[string]any) int { return 500 })
+	c, _ := newFalconAckClient(t, g)
+	sw := falconAckFixture(t, g, 0)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_ = c.falconAck(ctx, sw, &Job{key: "5", retries: 3}, nil, nil, c.resolveJobCommandRetry(nil))
+	if cmds, _, _ := g.snapshot(); len(cmds) != 1 {
+		t.Fatalf("got %d completeJob frames, want 1 (500 is final)", len(cmds))
+	}
+}
+
+type pinnedClock struct{ t time.Time }
+
+func (p pinnedClock) Now() time.Time                                   { return p.t }
+func (p pinnedClock) Sleep(ctx context.Context, d time.Duration) error { return nil }
+func (p pinnedClock) After(d time.Duration) <-chan time.Time           { return nil }
+
+func TestFalconAttemptBudget(t *testing.T) {
+	c := &CamundaClient{clock: pinnedClock{time.Now().Add(time.Hour)}}
+	c.cmdRetry.MaxAttempts = 4
+	var got time.Duration
+	probe := func(ctx context.Context) error {
+		dl, _ := ctx.Deadline()
+		got = time.Until(dl)
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	// Engine clock ahead of wall time must not eat the I/O budget.
+	_ = c.falconAttemptBudget(probe, true)(ctx)
+	if got < 500*time.Millisecond || got > 1100*time.Millisecond {
+		t.Errorf("split attempt budget = %v, want ~1s", got)
+	}
+	// No split when unknown outcomes are not retried.
+	_ = c.falconAttemptBudget(probe, false)(ctx)
+	if got < 3*time.Second {
+		t.Errorf("unsplit attempt budget = %v, want the whole deadline", got)
+	}
+}

@@ -210,6 +210,9 @@ type attemptClass struct {
 	notApplied bool
 	// canceled means the attempt ended because the send was canceled.
 	canceled bool
+	// final means the attempt must not be retried even if its outcome is
+	// unknown (e.g. a 500 the REST path also stops on).
+	final bool
 }
 
 func grpcAttemptClass(err error) attemptClass {
@@ -280,7 +283,7 @@ func (c *CamundaClient) runJobCommandLoop(ctx context.Context, job *Job, command
 		if ac.notApplied {
 			continue
 		}
-		if ac.outcome != jobCommandUnknown || ac.canceled {
+		if ac.outcome != jobCommandUnknown || ac.canceled || ac.final {
 			break
 		}
 		if retryUnknown {

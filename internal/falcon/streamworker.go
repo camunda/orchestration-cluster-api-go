@@ -43,6 +43,11 @@ type StreamWorker struct {
 	ackTimeout time.Duration
 	mu         sync.Mutex
 	pending    map[uint64]chan jobAck
+	// outstanding counts pushed jobs whose delivery credit has not yet been
+	// replenished (buffered, in flight, or awaiting their commandResult).
+	// A reconnect subscribes with only the remaining window, so replenishing
+	// those jobs later on the new socket never overgrants credits.
+	outstanding atomic.Int64
 }
 
 // Subscribe connects over the failover directory endpoints (≥1), subscribes to
@@ -88,6 +93,7 @@ func Subscribe(endpoints []string, d *Dialer, args SubscribeArgs) (*StreamWorker
 		if f.Type != "job" || len(f.Job) == 0 {
 			return
 		}
+		w.outstanding.Add(1)
 		select {
 		case w.jobs <- f.Job:
 		default:
@@ -113,11 +119,16 @@ func Subscribe(endpoints []string, d *Dialer, args SubscribeArgs) (*StreamWorker
 	if len(args.TenantIDs) > 0 {
 		sub["tenantIds"] = args.TenantIDs
 	}
-	subFrame, _ := json.Marshal(sub)
-
 	hooks := linkHooks{
-		onFrame:      onFrame,
-		onConnect:    func(send func([]byte)) { send(subFrame) },
+		onFrame: onFrame,
+		onConnect: func(send func([]byte)) {
+			// A fresh socket starts with no credits granted: grant only the
+			// window not held by jobs from an earlier socket. Their credits are
+			// returned through Replenish as they settle.
+			sub["jobCredits"] = max(credits-w.outstanding.Load(), 0)
+			subFrame, _ := json.Marshal(sub)
+			send(subFrame)
+		},
 		onDisconnect: w.onDisconnect,
 	}
 	link, err := startLink(endpoints, d, hooks)
@@ -145,6 +156,7 @@ func (w *StreamWorker) NextJob(ctx context.Context, wait time.Duration) (json.Ra
 
 // Replenish grants the gateway n more delivery credits for this worker's job type.
 func (w *StreamWorker) Replenish(n int64) {
+	w.outstanding.Add(-n)
 	frame, _ := json.Marshal(map[string]any{"type": "jobCredits", "jobType": w.jobType, "n": n})
 	_ = w.link.send(frame)
 }
@@ -224,11 +236,25 @@ func (w *StreamWorker) command(ctx context.Context, name string, frame map[strin
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrNotSent, err)
 	}
+	// Bind the command to one socket: register, then enqueue on that socket
+	// only. If it drops in between, onDisconnect has closed ch and the frame
+	// is never moved to a successor socket whose commandResult we would ignore.
+	c := w.link.writerConn()
+	if c == nil {
+		return fmt.Errorf("%w: %w", ErrNotSent, errLinkReconnecting)
+	}
 	ch := make(chan jobAck, 1)
 	w.mu.Lock()
 	w.pending[corr] = ch
 	w.mu.Unlock()
-	if err := w.link.send(payload); err != nil {
+	if w.link.writerConn() != c {
+		w.discard(corr)
+		return fmt.Errorf("%w: %w", ErrNotSent, errLinkReconnecting)
+	}
+	// The enqueue is bounded by the caller's context: a backpressured writer
+	// cannot hold the command past its deadline, and a cancel before enqueue
+	// sends nothing.
+	if err := sendOn(ctx, c, payload); err != nil {
 		w.discard(corr)
 		return fmt.Errorf("%w: %w", ErrNotSent, err)
 	}

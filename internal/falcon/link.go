@@ -226,6 +226,32 @@ func (l *SupervisedLink) send(data []byte) error {
 	}
 }
 
+// writerConn returns the current live socket, or nil while disconnected.
+func (l *SupervisedLink) writerConn() *conn {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.writer
+}
+
+// sendOn enqueues a frame on socket c only (never a successor socket), bounded
+// by ctx. It errors if c is nil or dead, or ctx ends before the enqueue.
+func sendOn(ctx context.Context, c *conn, data []byte) error {
+	if c == nil {
+		return errLinkReconnecting
+	}
+	if c.ctx.Err() != nil {
+		return errLinkClosed
+	}
+	select {
+	case c.send <- data:
+		return nil
+	case <-c.ctx.Done():
+		return errLinkClosed
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // close stops the supervisor and tears down the current socket.
 func (l *SupervisedLink) close() {
 	l.cancel()
