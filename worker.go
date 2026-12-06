@@ -943,6 +943,12 @@ func (c *CamundaClient) markTracedJobCommandErrOne(err error, job *Job, trace *r
 			// new outcome. Fail loud: keep this error's own claim then.
 			// A command already warned about when its outcome became unknown
 			// (OnUnknown) is this error's own too: its warning was the log.
+			// That holds only for an error from a request this trace recorded:
+			// a command sent without the trace (e.g. with context.Background())
+			// is never the warned command, so it keeps its own warning.
+			if requestOutsideTrace(err, trace) {
+				return marked
+			}
 			if tc, found, claimed := trace.ClaimFailedKind(job.key, jobCommandSegment(jce.command)); found && (claimed || tc.UnknownWarned) {
 				jce.attempts = tc.Result.Attempts
 				jce.unknown = jce.unknown || tc.Result.Unknown
@@ -1041,6 +1047,22 @@ func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 	}
 	return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, leaseToken: job.leaseToken, err: err,
 		attempts: 1, unknown: classifyRESTJobCommandErr(err) == jobCommandUnknown}
+}
+
+// requestOutsideTrace reports whether err is known to come from a request
+// that was not sent with trace (so trace cannot have recorded it).
+func requestOutsideTrace(err error, trace *retry.CommandTrace) bool {
+	var sdk interface{ SDKRequestContext() context.Context }
+	if errors.As(err, &sdk) {
+		if ctx := sdk.SDKRequestContext(); ctx != nil {
+			return retry.FromContext(ctx) != trace
+		}
+	}
+	var apiErr *APIError
+	if errors.As(err, &apiErr) && apiErr.requestTraceKnown {
+		return apiErr.requestTrace != trace
+	}
+	return false
 }
 
 // requestTokenOf returns the lease token recorded for the request err came

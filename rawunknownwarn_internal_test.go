@@ -91,3 +91,40 @@ func TestRawUnknownOutcomeWarnedWhileHandlerBlocked(t *testing.T) {
 		})
 	}
 }
+
+// A command sent without the handler's trace (context.Background()) is never
+// the trace's already-warned command of the same kind: its returned error keeps
+// its own unknown-outcome warning.
+func TestUntracedUnknownNotSilencedByWarnedTracedCommand(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		send func(ctx context.Context, c *CamundaClient, key string) error
+	}{
+		{"raw", func(ctx context.Context, c *CamundaClient, key string) error {
+			resp, err := c.Raw().JobAPI.CompleteJob(ctx, JobKey(key)).JobCompletionRequest(JobCompletionRequest{}).Execute()
+			if resp != nil && resp.Body != nil {
+				_ = resp.Body.Close()
+			}
+			return err
+		}},
+		{"facade", func(ctx context.Context, c *CamundaClient, key string) error {
+			return c.CompleteJob(ctx, JobKey(key), JobCompletionRequest{})
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, buf := newAckClient(t, newAckServer(t, 504).URL)
+			job := &Job{key: "9", retries: 3}
+			jc := c.resolveJobCommandRetry(nil)
+			vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+				if e := tc.send(ctx, c, j.key); e == nil {
+					t.Fatal("traced command succeeded, want an error")
+				}
+				return nil, tc.send(context.Background(), c, j.key)
+			}, job, jc)
+			c.restAck(context.Background(), job, vars, err, jc)
+			if n := countLines(buf.String(), "outcome unknown"); n != 2 {
+				t.Fatalf("warnings = %d, want 2 (one per command); log:\n%s", n, buf.String())
+			}
+		})
+	}
+}

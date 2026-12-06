@@ -87,6 +87,10 @@ type APIError struct {
 	// activation an error from a job command belongs to.
 	requestLeaseToken string
 	requestTokenKnown bool
+	// requestTrace is the job command trace the request was sent with (nil
+	// for none), when requestTraceKnown.
+	requestTrace      *retry.CommandTrace
+	requestTraceKnown bool
 }
 
 func (e *APIError) Error() string {
