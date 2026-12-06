@@ -182,7 +182,17 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 			return rbe
 		}
 		mapped := &APIError{Status: status, Body: body}
-		if resp.Request != nil && resp.Request.URL != nil {
+		// Prefer the attribution the generated client recorded for the request
+		// it sent: after a followed redirect resp.Request is the final hop,
+		// whose URL (and body) no longer identify the original command.
+		var sdkReq interface{ SDKRequest() (string, string) }
+		var sdkTok interface{ SDKRequestLeaseToken() (string, bool) }
+		if errors.As(err, &sdkReq) {
+			mapped.requestMethod, mapped.requestURL = sdkReq.SDKRequest()
+			if errors.As(err, &sdkTok) {
+				mapped.requestLeaseToken, mapped.requestTokenKnown = sdkTok.SDKRequestLeaseToken()
+			}
+		} else if resp.Request != nil && resp.Request.URL != nil {
 			mapped.requestURL = resp.Request.URL.String()
 			mapped.requestMethod = resp.Request.Method
 			mapped.requestLeaseToken, mapped.requestTokenKnown = retry.RequestLeaseToken(resp.Request)

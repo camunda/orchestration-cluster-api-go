@@ -640,3 +640,24 @@ func TestJoinedLeaseErrorsAttributedPerBranch(t *testing.T) {
 		}
 	}
 }
+
+type attributedTestErr struct{ error }
+
+func (attributedTestErr) Unwrap() error { return &camundaapi.GenericOpenAPIError{} }
+func (attributedTestErr) SDKRequest() (string, string) {
+	return http.MethodPost, "http://h/v2/jobs/9/completion"
+}
+func (attributedTestErr) SDKRequestLeaseToken() (string, bool) { return "lease-1", true }
+
+// After a followed redirect resp.Request is the final hop; the error's own
+// request attribution (original URL and lease token) must win.
+func TestWrapErrorPrefersSDKRequestAttributionOverRedirectHop(t *testing.T) {
+	final, _ := http.NewRequest(http.MethodPost, "http://other/base/v2/jobs/9/completion", nil)
+	c := &CamundaClient{}
+	err := c.wrapError(&http.Response{StatusCode: 500, Request: final}, attributedTestErr{errors.New("500")})
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.requestURL != "http://h/v2/jobs/9/completion" ||
+		apiErr.requestMethod != http.MethodPost || apiErr.requestLeaseToken != "lease-1" || !apiErr.requestTokenKnown {
+		t.Fatalf("got %#v", err)
+	}
+}
