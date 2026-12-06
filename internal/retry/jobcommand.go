@@ -443,6 +443,10 @@ type TracedCommand struct {
 	// chain (each hop is its own invocation), so every hop is attributed to
 	// one command.
 	command uint64
+	// priorHops is the number of attempts the earlier hops of the redirect
+	// chain contributed to Result.Attempts, so a later record of the current
+	// hop (same invocation) adds its own attempts to them exactly once.
+	priorHops int
 	// helper is set for a command an activated-job helper sent: the helper
 	// logs its own failure, so OnUnknown never claims it.
 	helper bool
@@ -941,7 +945,8 @@ func (t *CommandTrace) recordLocked(c TracedCommand) *TracedCommand {
 		for i := range t.commands {
 			if prev := &t.commands[i]; prev.invocation == c.invocation {
 				c.Result.Unknown = c.Result.Unknown || prev.Result.Unknown
-				c.Result.Attempts = max(c.Result.Attempts, prev.Result.Attempts)
+				c.priorHops = prev.priorHops
+				c.Result.Attempts = max(c.Result.Attempts+prev.priorHops, prev.Result.Attempts)
 				if c.Result.Settled == 0 {
 					c.Result.Settled = prev.Result.Settled
 				}
@@ -959,6 +964,7 @@ func (t *CommandTrace) recordLocked(c TracedCommand) *TracedCommand {
 		for i := range t.commands {
 			if prev := &t.commands[i]; prev.command == c.command {
 				c.Result.Unknown = c.Result.Unknown || prev.Result.Unknown
+				c.priorHops = prev.Result.Attempts
 				c.Result.Attempts += prev.Result.Attempts
 				c.Logged = c.Logged || prev.Logged
 				c.helper = c.helper || prev.helper

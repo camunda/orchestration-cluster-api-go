@@ -113,6 +113,17 @@ func (c *CamundaClient) logJobCommandFailure(command, jobKey string, outcome job
 	}
 }
 
+// logProvisionalUnknownJobCommand warns that an attempt of a job command had
+// an unknown outcome while the command may still be retrying: it predicts
+// nothing about the final outcome, which a later retry may still settle.
+func (c *CamundaClient) logProvisionalUnknownJobCommand(command, jobKey string, attempts int) {
+	if attempts < 1 {
+		attempts = 1
+	}
+	c.logger.Warn(fmt.Sprintf("job %s: %s outcome unknown after attempt %d; it may still be retried and succeed",
+		jobKey, command, attempts), "job", jobKey, "error", errUnknownJobCommandOutcome)
+}
+
 // snapshotJobCommandConfig copies the retry settings job commands read on the
 // hot path out of cfg, so a later change to the *Config (Config() returns it)
 // neither races with in-flight acks nor leaks into workers already built.

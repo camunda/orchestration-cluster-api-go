@@ -469,8 +469,7 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 	// client) is warned about the moment its outcome becomes unknown, so a
 	// slow or blocked handler never delays or suppresses the warning.
 	trace.OnUnknown = func(tc retry.TracedCommand) {
-		c.logJobCommandFailure(jobCommandName(tc.Kind), tc.JobKey, jobCommandUnknown, tc.Result.Attempts,
-			errUnknownJobCommandOutcome)
+		c.logProvisionalUnknownJobCommand(jobCommandName(tc.Kind), tc.JobKey, tc.Result.Attempts)
 	}
 	// The job's own ledger: activated-job helpers record into it whatever
 	// context the handler passes them.
