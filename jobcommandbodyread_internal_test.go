@@ -356,3 +356,49 @@ func TestForeignGeneratedTracedJoinedWithCurrentUntracedNeverFailsJob(t *testing
 		})
 	}
 }
+
+// The foreign error is recorded in this activation's own trace (a completion
+// sent with lease A's token from activation B's handler), so the trace reports
+// it as another activation's. It must be excluded per request: the current
+// activation's untraced command error joined with it is still attributed as
+// an own job-command error and no failJob is sent.
+func TestForeignTracedInSameTraceJoinedWithCurrentUntracedIsOwn(t *testing.T) {
+	for _, comb := range []struct {
+		name string
+		f    func(foreign, current error) error
+	}{
+		{"join foreign first", func(f, c error) error { return errors.Join(f, c) }},
+		{"join current first", func(f, c error) error { return errors.Join(c, f) }},
+		{"wrapped join", func(f, c error) error { return fmt.Errorf("h: %w", errors.Join(f, c)) }},
+		{"multi %w", func(f, c error) error { return fmt.Errorf("%w; %w", f, c) }},
+	} {
+		t.Run(comb.name, func(t *testing.T) {
+			srv := newAckServer(t, http.StatusBadRequest)
+			c, _ := newAckClient(t, srv.URL)
+			jc := c.resolveJobCommandRetry(nil)
+			job := &Job{key: "9", retries: 3, leaseToken: "tok-b"}
+			tokA := JobLeaseToken("tok-a")
+			var foreign error
+			var marked error
+			vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, _ *Job) (map[string]any, error) {
+				foreign = c.CompleteJob(ctx, JobKey("9"), JobCompletionRequest{JobLeaseToken: *NewNullableJobLeaseToken(&tokA)})
+				if foreign == nil {
+					t.Fatal("foreign completion succeeded, want 400")
+				}
+				reqURL := srv.URL + "/v2/jobs/9/completion"
+				current := &testSDKRequestError{err: &url.Error{Op: "Post", URL: reqURL, Err: context.DeadlineExceeded},
+					method: http.MethodPost, url: reqURL}
+				return nil, comb.f(foreign, current)
+			}, job, jc)
+			marked = err
+			if _, own := ownJobCommandErr(marked, job); !own {
+				t.Fatalf("joined error not marked as own job command: %v", marked)
+			}
+			before := srv.failures.Load()
+			c.restAck(context.Background(), job, vars, err, jc)
+			if got := srv.failures.Load() - before; got != 0 {
+				t.Fatalf("failJob sent %d times, want 0", got)
+			}
+		})
+	}
+}
