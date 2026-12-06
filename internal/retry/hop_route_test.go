@@ -174,3 +174,44 @@ func TestTruncatedRedirectBodyBlocksUnfencedHop(t *testing.T) {
 		t.Fatal("trace lost the unknown outcome")
 	}
 }
+
+// A 301/302/303 turns the POST into a GET on the same route. That hop resends
+// no command, so its 404 must never settle the command as landed.
+func TestRedirectHopAsGetNeverSettles(t *testing.T) {
+	for _, code := range []int{http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther} {
+		for _, traced := range []bool{true, false} {
+			t.Run(http.StatusText(code), func(t *testing.T) {
+				var calls atomic.Int32
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					switch n := calls.Add(1); n {
+					case 1:
+						w.WriteHeader(http.StatusGatewayTimeout)
+					case 2:
+						w.Header().Set("Location", "/moved/v2/jobs/5/completion")
+						w.WriteHeader(code)
+					default:
+						w.WriteHeader(http.StatusNotFound)
+					}
+				}))
+				defer srv.Close()
+				ctx := context.Background()
+				if traced {
+					ctx = WithCommandTrace(ctx, &CommandTrace{Scope: 13})
+				}
+				res := &JobCommandResult{}
+				ctx = WithJobCommandPolicy(ctx, JobCommandPolicy{Result: res})
+				req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/v2/jobs/5/completion", strings.NewReader(`{}`))
+				resp, err := redirectClient(13).Do(req)
+				if err == nil {
+					finish(resp)
+					if resp.StatusCode == http.StatusNoContent {
+						t.Fatal("GET hop's 404 settled the command as 204")
+					}
+				}
+				if res.Settled != 0 {
+					t.Fatalf("settled by %d, want unsettled", res.Settled)
+				}
+			})
+		}
+	}
+}

@@ -333,7 +333,9 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		// A resend is any attempt after an earlier one, including the first
 		// attempt of a redirect hop after an earlier hop's unknown outcome:
 		// its 404/409 means the command already landed and settles it.
-		resend := attempt > 0 || (prior != nil && prior.unknown)
+		// Only a POST resends the command: a 301/302/303 hop that became a GET
+		// sent nothing, so its 404 says nothing about the job.
+		resend := req.Method == http.MethodPost && (attempt > 0 || (prior != nil && prior.unknown))
 		if resend && (resp.StatusCode == http.StatusNotFound || (fenced && resp.StatusCode == http.StatusConflict)) {
 			_, _ = io.Copy(io.Discard, resp.Body)
 			_ = resp.Body.Close()
@@ -1212,7 +1214,7 @@ func (t *TraceTransport) noRetrySettlement(req, first *http.Request) func(*http.
 		return func(*http.Response, error) int { return 0 }
 	}
 	prior := priorHopEvidence(req)
-	if prior == nil || !prior.unknown {
+	if prior == nil || !prior.unknown || req.Method != http.MethodPost {
 		// No unknown prior hop: settlement cannot run, so skip the
 		// payload-sized lease-token scan of the body.
 		return func(*http.Response, error) int { return 0 }
