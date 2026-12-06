@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -70,8 +71,9 @@ func WithRequestTimeout(d time.Duration) WorkerOption {
 	return func(w *JobWorker) { w.requestTimeout = d }
 }
 
-// WithPollInterval sets the pause between polls when idle, at capacity, or after
-// an activation error.
+// WithPollInterval sets the pause after an empty poll or an activation error. A
+// worker at capacity does not wait this interval: it polls again as soon as
+// enough slots free up.
 func WithPollInterval(d time.Duration) WorkerOption {
 	return func(w *JobWorker) { w.pollInterval = d }
 }
@@ -280,15 +282,84 @@ func (w *JobWorker) handleFalcon(ctx context.Context, sw *falcon.StreamWorker, j
 	sw.Complete(job.Key(), vars)
 }
 
+// slotGate tracks a worker's in-flight jobs and wakes the poll loop when enough
+// capacity has opened up to make another activation worthwhile.
+//
+// The poll loop never sleeps a fixed interval while at capacity: it blocks on
+// wake, which release signals as soon as free capacity reaches threshold or the
+// worker becomes idle. The threshold (a quarter of maxConcurrent, at least one)
+// stops a large worker from micro-polling one job at a time; the idle rule
+// ensures a tail of fewer than threshold jobs never stalls the worker.
+type slotGate struct {
+	max       int32
+	threshold int32
+	inFlight  atomic.Int32
+	// wake has capacity one, so a release while the poller is not waiting is
+	// remembered instead of lost, and releases never block.
+	wake chan struct{}
+}
+
+func newSlotGate(maxConcurrent int) *slotGate {
+	if maxConcurrent < 1 {
+		maxConcurrent = 1
+	}
+	m := int32(math.MaxInt32)
+	if maxConcurrent < math.MaxInt32 {
+		m = int32(maxConcurrent)
+	}
+	return &slotGate{
+		max:       m,
+		threshold: max(1, m/4),
+		wake:      make(chan struct{}, 1),
+	}
+}
+
+// free returns the number of jobs the worker should request now, or 0 when it
+// should wait: below threshold while jobs are still in flight.
+func (g *slotGate) free() int {
+	n := g.inFlight.Load()
+	f := g.max - n
+	if f <= 0 || (f < g.threshold && n > 0) {
+		return 0
+	}
+	return int(f)
+}
+
+func (g *slotGate) acquire(n int) { g.inFlight.Add(int32(n)) }
+
+// release frees one slot and wakes the poller if capacity crossed the threshold.
+func (g *slotGate) release() {
+	n := g.inFlight.Add(-1)
+	if n == 0 || g.max-n >= g.threshold {
+		select {
+		case g.wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// wait blocks until release signals or ctx is canceled.
+func (g *slotGate) wait(ctx context.Context) error {
+	select {
+	case <-g.wake:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // runRESTPoll is the REST long-polling worker loop (also the FALCON fallback).
+//
+// At capacity it waits for a slot to open rather than for pollInterval; the
+// interval paces only empty polls and activation-error backoff.
 func (w *JobWorker) runRESTPoll(ctx context.Context) error {
-	var inFlight atomic.Int32
+	gate := newSlotGate(w.maxConcurrent)
 	var wg sync.WaitGroup
 
 	for ctx.Err() == nil {
-		free := w.maxConcurrent - int(inFlight.Load())
+		free := gate.free()
 		if free <= 0 {
-			if err := sleepCtx(ctx, w.client.clock, w.pollInterval); err != nil {
+			if err := gate.wait(ctx); err != nil {
 				break
 			}
 			continue
@@ -306,14 +377,14 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 			continue
 		}
 
+		gate.acquire(len(jobs))
 		for i := range jobs {
 			job := newRESTJob(jobs[i], w.client.clock)
 			untrack := w.client.trackActivation(job)
-			inFlight.Add(1)
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				defer inFlight.Add(-1)
+				defer gate.release()
 				defer untrack()
 				w.handle(ctx, job)
 			}()
@@ -709,13 +780,16 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 	}
 	tc, ok := trace.FailedWithActivation(job.key, job.leaseToken, pruned)
 	if !ok {
-		if _, other := trace.FailedWith(job.key, pruned); other {
-			// A command the trace recorded for another activation of the
-			// job: an ordinary handler error for this one. The URL fallback
-			// must not reattribute it.
-			return err
+		// A request error the trace recorded for another activation of the
+		// job is an ordinary handler error for this one: the URL fallback
+		// must not reattribute it. Exclude it per request, not for the whole
+		// join, so this activation's own untraced command error joined with
+		// it is still attributed.
+		foreign := func(cand error) bool {
+			_, other := trace.FailedWith(job.key, cand)
+			return other
 		}
-		marked := c.markUntracedJobCommandErr(pruned, job)
+		marked := c.markUntracedJobCommandErr(pruned, job, foreign)
 		if _, own := ownJobCommandErr(marked, job); !own {
 			// Pruning serves attribution only: an error that is not this
 			// activation's own command error goes back unchanged, keeping
@@ -764,51 +838,7 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 // command may have been applied, so the worker must not send failJob after it.
 // It is marked as an own job-command error (logged once, with a warning for an
 // unknown outcome) and the worker sends nothing.
-func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
-	// A joined error is attributed branch by branch: errors.As would pick the
-	// first matching branch only, so a foreign activation's request error
-	// joined ahead of this activation's own command error would hide it (and
-	// the worker would send failJob despite an unknown outcome).
-	for e := err; e != nil; e = errors.Unwrap(e) {
-		// A request-attribution wrapper (the generated client's request
-		// error, or an *APIError recording its request) is classified as a
-		// unit: its causes, joined or not, all belong to that request.
-		if _, attributed := e.(interface{ SDKRequest() (string, string) }); attributed {
-			break
-		}
-		if ae, isAPI := e.(*APIError); isAPI && ae.requestURL != "" {
-			break
-		}
-		multi, ok := e.(interface{ Unwrap() []error })
-		if !ok {
-			continue
-		}
-		for _, branch := range multi.Unwrap() {
-			if branch == nil {
-				continue
-			}
-			// Only this job's own command error ends the search: a branch
-			// that is (or wraps) another job's or activation's helper error
-			// is an ordinary handler error here.
-			if jce, own := ownJobCommandErr(c.markUntracedJobCommandErr(branch, job), job); own {
-				// Copy the marker: the branch's error may be shared (a helper
-				// error returned as is), and pointing its display at the
-				// join that contains it would make Error() recurse forever.
-				cp := *jce
-				if cp.display == nil {
-					cp.display = err
-				}
-				return &cp
-			}
-		}
-		return err
-	}
-	return c.markUntracedOne(err, job)
-}
-
-// markUntracedOne is markUntracedJobCommandErr for an error with no joined
-// branches.
-func (c *CamundaClient) markUntracedOne(err error, job *Job) error {
+func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job, skip func(error) bool) error {
 	// Only a POST can be a terminal job command; a failed GET (or other
 	// method) to a matching URL is an ordinary handler failure.
 	// Only an error attributed to a request this SDK sent counts: the
@@ -816,67 +846,120 @@ func (c *CamundaClient) markUntracedOne(err error, job *Job) error {
 	// post-send error to its request, and an *APIError records the request it
 	// answered. A transport error from any other HTTP call the handler made is
 	// an ordinary handler failure, whatever its URL.
-	var rawURL, method string
-	var sdkReq interface{ SDKRequest() (string, string) }
-	var apiErr *APIError
-	switch {
-	case errors.As(err, &sdkReq):
-		method, rawURL = sdkReq.SDKRequest()
-	case errors.As(err, &apiErr) && apiErr.requestURL != "":
-		rawURL, method = apiErr.requestURL, apiErr.requestMethod
-	default:
-		return err
+	// A joined error can carry several requests' errors (a prior activation's
+	// saved error next to this activation's own): try each in tree order and
+	// attribute by the first that is this activation's own command.
+	for _, cand := range untracedRequestErrs(err) {
+		if skip != nil && skip(cand) {
+			continue
+		}
+		if marked, ok := c.markUntracedRequestErr(err, cand, job); ok {
+			return marked
+		}
 	}
-	// The URL names only the job key; an error from another activation of
-	// the job (another lease token) has the same URL. Attribute by identity:
-	// a request whose lease token is known and differs from this
+	return err
+}
+
+// untracedRequestErrs returns the errors in err's tree that are attributed to
+// one request this SDK sent (SDKRequest, or an *APIError recording its
+// request), in tree order. It does not descend into such an error.
+func untracedRequestErrs(err error) []error {
+	var out []error
+	var walk func(e error)
+	walk = func(e error) {
+		if e == nil {
+			return
+		}
+		if _, ok := e.(interface{ SDKRequest() (string, string) }); ok {
+			out = append(out, e)
+			return
+		}
+		if apiErr, ok := e.(*APIError); ok && apiErr.requestURL != "" {
+			out = append(out, e)
+			return
+		}
+		switch u := e.(type) {
+		case interface{ Unwrap() []error }:
+			for _, part := range u.Unwrap() {
+				walk(part)
+			}
+		case interface{ Unwrap() error }:
+			walk(u.Unwrap())
+		}
+	}
+	walk(err)
+	return out
+}
+
+// markUntracedRequestErr attributes err to job by the request cand (one part
+// of err's tree) was sent as, returning the own job-command error if it is.
+func (c *CamundaClient) markUntracedRequestErr(err, cand error, job *Job) (error, bool) {
+	var rawURL, method, token string
+	var tokenKnown bool
+	if sdkReq, ok := cand.(interface{ SDKRequest() (string, string) }); ok {
+		method, rawURL = sdkReq.SDKRequest()
+		// The identity of the request this error belongs to: look only
+		// inside the attributed error, not at a sibling in a join.
+		token, tokenKnown = requestTokenOf(cand)
+	} else {
+		apiErr := cand.(*APIError)
+		rawURL, method = apiErr.requestURL, apiErr.requestMethod
+		token, tokenKnown = apiErr.requestLeaseToken, apiErr.requestTokenKnown
+	}
+	// The URL names only the job key; a saved error from another activation
+	// of the job (another lease token) has the same URL. Attribute by
+	// identity: a request whose lease token is known and differs from this
 	// activation's is another activation's command, an ordinary handler
-	// error here. An empty token on either side is a wildcard.
-	if token, known := requestTokenOf(err); known && token != "" && job.leaseToken != "" && token != job.leaseToken {
-		return err
+	// error here. An empty token on either side is a wildcard (an unfenced
+	// command may still have applied to this activation), as in the ledger.
+	if tokenKnown && token != "" && job.leaseToken != "" && token != job.leaseToken {
+		return err, false
 	}
 	if !strings.EqualFold(method, http.MethodPost) {
-		return err
+		return err, false
 	}
 	u, perr := url.Parse(rawURL)
 	if perr != nil {
-		return err
+		return err, false
 	}
 	// A matching path is not enough: only a request to this client's own
 	// cluster REST API is the handler's job command. A call to any other
 	// service with a similar path is an ordinary handler failure.
 	kind, ok := c.clusterJobCommandKind(u, job.key)
 	if !ok {
-		return err
+		return err, false
 	}
 	switch kind {
 	case "completion", "failure", "error":
 	default:
-		return err
+		return err, false
 	}
-	if retry.RefusedAfterUnknown(err) {
+	if retry.RefusedAfterUnknown(cand) {
 		// A refused redirect hop of this command after an earlier hop's
 		// unknown outcome: the command may have been applied, so the worker
 		// must not send failJob after it.
 		return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, activation: job.ledger,
-			leaseToken: job.leaseToken, err: err, attempts: 1, unknown: true}
+			leaseToken: job.leaseToken, err: err, attempts: 1, unknown: true}, true
 	}
-	if errors.Is(err, retry.ErrTerminalCommandRefused) {
+	// Classify by cand, the request error attributed here, never by the
+	// whole join: a stale activation's refusal next to this activation's
+	// own unknown-outcome command must not decide this candidate.
+	if errors.Is(cand, retry.ErrTerminalCommandRefused) {
 		// A refusal is keyed by activation: only one this job's own ledger
 		// issued means a terminal command for this activation may have
 		// landed. A refusal from another activation of the same job key (a
 		// stale context or *Job from an earlier activation) never suppresses
 		// this activation's acknowledgement; it is an ordinary handler error.
-		if !retry.RefusedByActivation(err, job.ledger, job.key, job.leaseToken) {
-			return err
+		if !retry.RefusedByActivation(cand, job.ledger, job.key, job.leaseToken) {
+			return err, false
 		}
 		// Nothing was sent: an earlier terminal command for this activation
 		// may already have landed, so there is no outcome to warn about.
 		return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, activation: job.ledger,
-			leaseToken: job.leaseToken, err: err, logged: true, possiblyApplied: true}
+			leaseToken: job.leaseToken, err: err, logged: true, possiblyApplied: true}, true
 	}
 	return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, activation: job.ledger,
-		leaseToken: job.leaseToken, err: err, attempts: 1, unknown: classifyRESTJobCommandErr(err) == jobCommandUnknown}
+		leaseToken: job.leaseToken, err: err, attempts: 1, unknown: classifyRESTJobCommandErr(cand) == jobCommandUnknown}, true
 }
 
 // requestTokenOf returns the lease token recorded for the request err came
@@ -974,9 +1057,24 @@ func withoutForeignActivations(err error, job *Job) (error, bool) {
 // ownJobCommandErr reports whether err came from a job command the handler sent
 // for job itself; such an error must not trigger another command on that job.
 func ownJobCommandErr(err error, job *Job) (*jobCommandError, bool) {
-	var jce *jobCommandError
-	if errors.As(err, &jce) && jce.jobKey == job.key && jce.sameActivation(job) {
+	// Walk the whole error tree, not just the first *jobCommandError
+	// errors.As would find: a joined error can carry another activation's
+	// command error (a stale refusal) before this activation's own.
+	if err == nil {
+		return nil, false
+	}
+	if jce, ok := err.(*jobCommandError); ok && jce.jobKey == job.key && jce.sameActivation(job) {
 		return jce, true
+	}
+	switch u := err.(type) {
+	case interface{ Unwrap() []error }:
+		for _, part := range u.Unwrap() {
+			if jce, ok := ownJobCommandErr(part, job); ok {
+				return jce, true
+			}
+		}
+	case interface{ Unwrap() error }:
+		return ownJobCommandErr(u.Unwrap(), job)
 	}
 	return nil, false
 }
@@ -1002,50 +1100,100 @@ func (c *CamundaClient) ThrowActivatedJobError(ctx context.Context, job *Job, bp
 
 // restCompleteJob completes a job over REST and returns the command's error.
 func (c *CamundaClient) restCompleteJob(ctx context.Context, job *Job, vars map[string]any) error {
-	req := camundaapi.NewJobCompletionRequest()
-	if len(vars) > 0 {
-		req.SetVariables(vars)
+	var err error
+	if c.useGeneratedAck() {
+		req := camundaapi.NewJobCompletionRequest()
+		if len(vars) > 0 {
+			req.SetVariables(vars)
+		}
+		if job.leaseToken != "" {
+			req.SetJobLeaseToken(camundaapi.JobLeaseToken(job.leaseToken))
+		}
+		var resp *http.Response
+		resp, err = c.raw.JobAPI.CompleteJob(ctx, camundaapi.JobKey(job.key)).
+			JobCompletionRequest(*req).Execute()
+		err = c.wrapError(resp, err)
+	} else {
+		body := emptyObject
+		if len(vars) > 0 || job.leaseToken != "" {
+			if len(vars) == 0 {
+				vars = nil
+			}
+			body, err = json.Marshal(jobCompletionBody{Variables: vars, JobLeaseToken: job.leaseToken})
+		}
+		if err == nil {
+			err = c.postJobAck(ctx, "JobAPIService.CompleteJob", job.key, "completion", body)
+		}
 	}
-	if job.leaseToken != "" {
-		req.SetJobLeaseToken(camundaapi.JobLeaseToken(job.leaseToken))
-	}
-	resp, err := c.raw.JobAPI.CompleteJob(ctx, camundaapi.JobKey(job.key)).
-		JobCompletionRequest(*req).Execute()
-	return c.wrapError(resp, err)
+	return err
 }
 
 func (c *CamundaClient) restFailJob(ctx context.Context, job *Job, cause error) error {
-	req := camundaapi.NewJobFailRequest()
 	retries := job.Retries() - 1
 	if retries < 0 {
 		retries = 0
 	}
-	req.SetRetries(retries)
+	var msg *string
 	if cause != nil {
-		req.SetErrorMessage(cause.Error())
+		m := cause.Error()
+		msg = &m
 	}
-	if job.leaseToken != "" {
-		req.SetJobLeaseToken(camundaapi.JobLeaseToken(job.leaseToken))
+	var err error
+	if c.useGeneratedAck() {
+		req := camundaapi.NewJobFailRequest()
+		req.SetRetries(retries)
+		if msg != nil {
+			req.SetErrorMessage(*msg)
+		}
+		if job.leaseToken != "" {
+			req.SetJobLeaseToken(camundaapi.JobLeaseToken(job.leaseToken))
+		}
+		var resp *http.Response
+		resp, err = c.raw.JobAPI.FailJob(ctx, camundaapi.JobKey(job.key)).
+			JobFailRequest(*req).Execute()
+		err = c.wrapError(resp, err)
+	} else {
+		var body []byte
+		body, err = json.Marshal(jobFailBody{Retries: retries, ErrorMessage: msg, JobLeaseToken: job.leaseToken})
+		if err == nil {
+			err = c.postJobAck(ctx, "JobAPIService.FailJob", job.key, "failure", body)
+		}
 	}
-	resp, err := c.raw.JobAPI.FailJob(ctx, camundaapi.JobKey(job.key)).
-		JobFailRequest(*req).Execute()
-	return c.wrapError(resp, err)
+	return err
 }
 
 func (c *CamundaClient) restThrowError(ctx context.Context, job *Job, bpmn *BpmnError) error {
-	req := camundaapi.NewJobErrorRequest(bpmn.Code)
-	if bpmn.Message != "" {
-		req.SetErrorMessage(bpmn.Message)
+	var err error
+	if c.useGeneratedAck() {
+		req := camundaapi.NewJobErrorRequest(bpmn.Code)
+		if bpmn.Message != "" {
+			req.SetErrorMessage(bpmn.Message)
+		}
+		if len(bpmn.Variables) > 0 {
+			req.SetVariables(bpmn.Variables)
+		}
+		if job.leaseToken != "" {
+			req.SetJobLeaseToken(camundaapi.JobLeaseToken(job.leaseToken))
+		}
+		var resp *http.Response
+		resp, err = c.raw.JobAPI.ThrowJobError(ctx, camundaapi.JobKey(job.key)).
+			JobErrorRequest(*req).Execute()
+		err = c.wrapError(resp, err)
+	} else {
+		b := jobErrorBody{ErrorCode: bpmn.Code, JobLeaseToken: job.leaseToken}
+		if bpmn.Message != "" {
+			b.ErrorMessage = &bpmn.Message
+		}
+		if len(bpmn.Variables) > 0 {
+			b.Variables = bpmn.Variables
+		}
+		var body []byte
+		body, err = json.Marshal(b)
+		if err == nil {
+			err = c.postJobAck(ctx, "JobAPIService.ThrowJobError", job.key, "error", body)
+		}
 	}
-	if len(bpmn.Variables) > 0 {
-		req.SetVariables(bpmn.Variables)
-	}
-	if job.leaseToken != "" {
-		req.SetJobLeaseToken(camundaapi.JobLeaseToken(job.leaseToken))
-	}
-	resp, err := c.raw.JobAPI.ThrowJobError(ctx, camundaapi.JobKey(job.key)).
-		JobErrorRequest(*req).Execute()
-	return c.wrapError(resp, err)
+	return err
 }
 
 // falconServesTenants reports whether the FALCON command stream can honour the

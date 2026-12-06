@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	camundaapi "github.com/camunda/orchestration-cluster-api-go/v10/client"
+	"github.com/camunda/orchestration-cluster-api-go/v10/internal/retry"
 )
 
 // Camunda/orchestration-cluster-api-go#252: a job activation gets at most one
@@ -610,7 +611,7 @@ func TestJoinedLeaseErrorsAttributedPerBranch(t *testing.T) {
 		"joined transport untokened": fmt.Errorf("h: %w", &testSDKRequestError{err: errors.Join(errors.New("reset"), errors.New("cleanup")),
 			method: http.MethodPost, url: base + "/jobs/9/completion"}),
 	} {
-		got := c.markUntracedJobCommandErr(err, job)
+		got := c.markUntracedJobCommandErr(err, job, nil)
 		jce, ok := got.(*jobCommandError)
 		if !ok || !jce.unknown {
 			t.Errorf("%s: got %#v, want own unknown-outcome jobCommandError", name, got)
@@ -619,22 +620,23 @@ func TestJoinedLeaseErrorsAttributedPerBranch(t *testing.T) {
 	// Another job's helper error joined first must not end the search
 	// before this job's own unknown-outcome command error.
 	other := &jobCommandError{command: "completeJob", jobKey: "8", err: errors.New("other")}
-	got := c.markUntracedJobCommandErr(errors.Join(other, mk("lease-a")), job)
+	got := c.markUntracedJobCommandErr(errors.Join(other, mk("lease-a")), job, nil)
 	if jce, ok := got.(*jobCommandError); !ok || jce.jobKey != "9" || !jce.unknown {
 		t.Errorf("foreign helper first: got %#v, want own unknown-outcome jobCommandError", got)
 	}
-	// A shared own helper error joined in is copied, not mutated: setting
-	// its display to the join would make Error() recurse forever.
+	// A shared own helper error joined in is attributed by the traced path
+	// without mutating it: setting its display to the join would make
+	// Error() recurse forever.
 	own := &jobCommandError{command: "completeJob", jobKey: "9", leaseToken: "lease-a", err: errors.New("own")}
 	joined := errors.Join(own, errors.New("cleanup"))
-	got = c.markUntracedJobCommandErr(joined, job)
+	got = c.markTracedJobCommandErr(joined, job, &retry.CommandTrace{})
 	if own.display != nil {
 		t.Errorf("shared helper error mutated")
 	}
-	if jce, ok := got.(*jobCommandError); !ok || jce == own || jce.Error() != joined.Error() {
+	if _, ok := ownJobCommandErr(got, job); !ok || got.Error() != joined.Error() {
 		t.Errorf("own helper join: got %#v", got)
 	}
-	if got := c.markUntracedJobCommandErr(errors.Join(mk("lease-b"), errors.New("x")), job); got != nil {
+	if got := c.markUntracedJobCommandErr(errors.Join(mk("lease-b"), errors.New("x")), job, nil); got != nil {
 		if _, own := got.(*jobCommandError); own {
 			t.Errorf("foreign-only join marked as own command error")
 		}
@@ -659,5 +661,277 @@ func TestWrapErrorPrefersSDKRequestAttributionOverRedirectHop(t *testing.T) {
 	if !errors.As(err, &apiErr) || apiErr.requestURL != "http://h/v2/jobs/9/completion" ||
 		apiErr.requestMethod != http.MethodPost || apiErr.requestLeaseToken != "lease-1" || !apiErr.requestTokenKnown {
 		t.Fatalf("got %#v", err)
+	}
+}
+
+// Camunda/orchestration-cluster-api-go#298: an error that joins a refusal of a
+// command on an earlier activation with an error of this activation's own
+// command (whose outcome is unknown or applied) must not lead to failJob: the
+// stale part must not hide the current one from attribution. A joined error
+// with no part from this activation's own command still gets failJob.
+func TestJoinedStaleRefusalAndCurrentErrorNeverLeadsToFailJob(t *testing.T) {
+	untraced := func(srvURL, kind string, apiStatus int) error {
+		reqURL := srvURL + "/v2/jobs/9/" + kind
+		if apiStatus != 0 {
+			return &APIError{Status: apiStatus, requestURL: reqURL, requestMethod: http.MethodPost}
+		}
+		return &testSDKRequestError{err: &url.Error{Op: "Post", URL: reqURL, Err: context.DeadlineExceeded},
+			method: http.MethodPost, url: reqURL}
+	}
+	for _, tc := range []struct {
+		name     string
+		combine  func(stale, current error) error
+		current  func(srvURL string) error
+		wantFail bool
+	}{
+		{"join stale first, complete timeout", func(s, c error) error { return errors.Join(s, c) },
+			func(u string) error { return untraced(u, "completion", 0) }, false},
+		{"join current first, complete timeout", func(s, c error) error { return errors.Join(c, s) },
+			func(u string) error { return untraced(u, "completion", 0) }, false},
+		{"join stale first, fail 502", func(s, c error) error { return errors.Join(s, c) },
+			func(u string) error { return untraced(u, "failure", 502) }, false},
+		{"wrapped join, throw timeout", func(s, c error) error { return fmt.Errorf("handler: %w", errors.Join(s, c)) },
+			func(u string) error { return untraced(u, "error", 0) }, false},
+		{"join of wrapped parts", func(s, c error) error {
+			return errors.Join(fmt.Errorf("old: %w", s), fmt.Errorf("new: %w", c))
+		}, func(u string) error { return untraced(u, "completion", 500) }, false},
+		{"nested join", func(s, c error) error { return errors.Join(errors.New("x"), errors.Join(s, c)) },
+			func(u string) error { return untraced(u, "completion", 0) }, false},
+		{"multi %w", func(s, c error) error { return fmt.Errorf("%w; %w", s, c) },
+			func(u string) error { return untraced(u, "completion", 0) }, false},
+		{"join stale with plain handler error", func(s, c error) error { return errors.Join(s, c) },
+			func(string) error { return errors.New("business failure") }, true},
+		{"join stale with other job's command", func(s, c error) error { return errors.Join(s, c) },
+			func(u string) error {
+				reqURL := u + "/v2/jobs/10/completion"
+				return &testSDKRequestError{err: context.DeadlineExceeded, method: http.MethodPost, url: reqURL}
+			}, true},
+	} {
+		for _, generated := range []bool{false, true} {
+			name := tc.name
+			if generated {
+				name += ", stale saved-context generated call"
+			}
+			t.Run(name, func(t *testing.T) {
+				srv := newAckServer(t, http.StatusNoContent)
+				c, _ := newAckClient(t, srv.URL)
+				jc := c.resolveJobCommandRetry(nil)
+
+				first := &Job{key: "9", retries: 3}
+				var oldCtx context.Context
+				vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+					oldCtx = ctx
+					return nil, c.CompleteActivatedJob(ctx, j, nil)
+				}, first, jc)
+				c.restAck(context.Background(), first, vars, err, jc)
+
+				second := &Job{key: "9", retries: 3}
+				vars, err = c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+					var stale error
+					if generated {
+						// A refusal from the generated client is an SDK-request
+						// wrapper, not a foreign jobCommandError.
+						stale = c.CompleteJob(oldCtx, JobKey(first.key), JobCompletionRequest{})
+					} else {
+						stale = c.CompleteActivatedJob(context.Background(), first, nil)
+					}
+					if !errors.Is(stale, ErrTerminalCommandRefused) {
+						t.Fatalf("stale command error = %v, want ErrTerminalCommandRefused", stale)
+					}
+					return nil, tc.combine(stale, tc.current(srv.URL))
+				}, second, jc)
+				c.restAck(context.Background(), second, vars, err, jc)
+				if got := srv.failures.Load() == 1; got != tc.wantFail {
+					t.Fatalf("failJob sent = %v, want %v", got, tc.wantFail)
+				}
+			})
+		}
+	}
+}
+
+// A *jobCommandError saved from an earlier activation keeps that activation's
+// identity when joined with a stale refusal: the URL fallback must not
+// reattribute its HTTP error to the current activation, which sent no command
+// and still gets its automatic failJob.
+func TestJoinedStaleRefusalAndSavedForeignErrorStillFailsJob(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		combine func(stale, saved error) error
+	}{
+		{"join", func(s, v error) error { return errors.Join(s, v) }},
+		{"join saved first", func(s, v error) error { return errors.Join(v, s) }},
+		{"wrapped saved", func(s, v error) error { return errors.Join(s, fmt.Errorf("old: %w", v)) }},
+		{"wrapped join", func(s, v error) error { return fmt.Errorf("h: %w", errors.Join(s, v)) }},
+		{"multi %w", func(s, v error) error { return fmt.Errorf("%w; %w", s, v) }},
+		{"saved alone", func(_, v error) error { return v }},
+		{"nested join", func(s, v error) error { return errors.Join(s, errors.Join(v, errors.New("business failure"))) }},
+		{"nested join saved last", func(s, v error) error { return errors.Join(s, errors.Join(errors.New("business failure"), v)) }},
+		{"wrapped nested join", func(s, v error) error {
+			return fmt.Errorf("h: %w", errors.Join(s, fmt.Errorf("w: %w", errors.Join(v, errors.New("b")))))
+		}},
+		{"nested multi %w", func(s, v error) error { return errors.Join(s, fmt.Errorf("%w; %w", v, errors.New("b"))) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newAckServer(t, http.StatusNoContent)
+			c, _ := newAckClient(t, srv.URL)
+			jc := c.resolveJobCommandRetry(nil)
+
+			first := &Job{key: "9", retries: 3}
+			vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+				return nil, c.CompleteActivatedJob(ctx, j, nil)
+			}, first, jc)
+			c.restAck(context.Background(), first, vars, err, jc)
+			reqURL := srv.URL + "/v2/jobs/9/completion"
+			saved := &jobCommandError{command: "completeJob", jobKey: "9", activation: first.ledger,
+				err: &APIError{Status: http.StatusBadRequest, requestURL: reqURL, requestMethod: http.MethodPost}, logged: true}
+			if first.ledger == nil {
+				t.Fatal("first activation has no ledger")
+			}
+
+			second := &Job{key: "9", retries: 3}
+			vars, err = c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+				stale := c.CompleteActivatedJob(context.Background(), first, nil)
+				return nil, tc.combine(stale, saved)
+			}, second, jc)
+			c.restAck(context.Background(), second, vars, err, jc)
+			if got := srv.failures.Load(); got != 1 {
+				t.Fatalf("failJob sent %d times, want 1", got)
+			}
+		})
+	}
+}
+
+// sdkReqErr stands in for the generated client's attribution of a transport
+// error to the request it sent.
+type sdkReqErr struct {
+	err         error
+	method, url string
+}
+
+func (e *sdkReqErr) Error() string { return e.err.Error() }
+
+func (e *sdkReqErr) Unwrap() error { return e.err }
+
+func (e *sdkReqErr) SDKRequest() (method, url string) { return e.method, e.url }
+
+// An untraced job-command error is attributed to the current activation by
+// identity (job key plus lease token), never by its presence in the error
+// tree: a prior activation's saved error, however deeply nested or joined,
+// neither suppresses nor stands in for the current activation's own.
+func TestNestedJoinsAttributeUntracedErrorsByLeaseToken(t *testing.T) {
+	const prior, current = "tok-prior", "tok-current"
+	for _, kind := range []string{"api", "transport"} {
+		for _, tc := range []struct {
+			name     string
+			combine  func(p, c error) error
+			wantFail int32
+		}{
+			{"prior alone", func(p, _ error) error { return p }, 1},
+			{"prior wrapped", func(p, _ error) error { return fmt.Errorf("a: %w", fmt.Errorf("b: %w", p)) }, 1},
+			{"prior nested joins", func(p, _ error) error {
+				return errors.Join(errors.New("x"), fmt.Errorf("w: %w", errors.Join(errors.New("y"), p)))
+			}, 1},
+			{"current alone", func(_, c error) error { return c }, 0},
+			{"prior then current", func(p, c error) error { return errors.Join(p, c) }, 0},
+			{"current then prior", func(p, c error) error { return errors.Join(c, p) }, 0},
+			{"prior outer, current nested", func(p, c error) error {
+				return fmt.Errorf("h: %w", errors.Join(p, fmt.Errorf("w: %w", errors.Join(errors.New("z"), c))))
+			}, 0},
+			{"current outer, prior nested", func(p, c error) error {
+				return errors.Join(fmt.Errorf("w: %w", c), errors.Join(errors.New("z"), fmt.Errorf("q: %w", p)))
+			}, 0},
+			{"multi %w", func(p, c error) error { return fmt.Errorf("%w; %w", p, c) }, 0},
+		} {
+			t.Run(kind+"/"+tc.name, func(t *testing.T) {
+				srv := newAckServer(t, http.StatusNoContent)
+				c, _ := newAckClient(t, srv.URL)
+				jc := c.resolveJobCommandRetry(nil)
+				reqURL := srv.URL + "/v2/jobs/9/completion"
+				mk := func(token string) error {
+					if kind == "api" {
+						return &APIError{Status: http.StatusBadRequest, requestURL: reqURL, requestMethod: http.MethodPost,
+							requestLeaseToken: token, requestTokenKnown: true}
+					}
+					return &sdkReqErr{method: http.MethodPost, url: reqURL,
+						err: &retry.RequestIdentityError{LeaseToken: token, Err: errors.New("connection reset")}}
+				}
+				job := &Job{key: "9", retries: 3, leaseToken: current}
+				vars, err := c.invokeHandler(context.Background(), func(context.Context, *Job) (map[string]any, error) {
+					return nil, tc.combine(mk(prior), mk(current))
+				}, job, jc)
+				c.restAck(context.Background(), job, vars, err, jc)
+				if got := srv.failures.Load(); got != tc.wantFail {
+					t.Fatalf("failJob sent %d times, want %d", got, tc.wantFail)
+				}
+			})
+		}
+	}
+}
+
+// An empty lease token on either side is a wildcard: an unfenced command may
+// have applied to the current activation, so its untraced error (API or
+// transport) suppresses the automatic failJob, as the ledger does.
+func TestUntracedUnfencedJobCommandErrorSuppressesFailure(t *testing.T) {
+	for _, kind := range []string{"api", "transport"} {
+		for _, tc := range []struct{ name, reqTok, jobTok string }{
+			{"unfenced request, leased job", "", "tok"},
+			{"fenced request, unleased job", "tok", ""},
+			{"both unfenced", "", ""},
+		} {
+			t.Run(kind+"/"+tc.name, func(t *testing.T) {
+				srv := newAckServer(t, http.StatusNoContent)
+				c, _ := newAckClient(t, srv.URL)
+				jc := c.resolveJobCommandRetry(nil)
+				reqURL := srv.URL + "/v2/jobs/9/completion"
+				var herr error
+				if kind == "api" {
+					herr = &APIError{Status: http.StatusBadRequest, requestURL: reqURL, requestMethod: http.MethodPost,
+						requestLeaseToken: tc.reqTok, requestTokenKnown: true}
+				} else {
+					herr = &sdkReqErr{method: http.MethodPost, url: reqURL,
+						err: &retry.RequestIdentityError{LeaseToken: tc.reqTok, Err: context.DeadlineExceeded}}
+				}
+				job := &Job{key: "9", retries: 3, leaseToken: tc.jobTok}
+				vars, err := c.invokeHandler(context.Background(), func(context.Context, *Job) (map[string]any, error) {
+					return nil, herr
+				}, job, jc)
+				c.restAck(context.Background(), job, vars, err, jc)
+				if got := srv.failures.Load(); got != 0 {
+					t.Fatalf("failJob sent %d times, want 0", got)
+				}
+			})
+		}
+	}
+}
+
+// A transport cause that is itself a join stays inside the SDK request wrapper:
+// the request error is attributed as a whole (keeping its URL), so the unknown
+// completion outcome suppresses the automatic failJob.
+func TestJoinedTransportCauseKeepsSDKRequestAttribution(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		wrap func(error) error
+	}{
+		{"bare", func(e error) error { return e }},
+		{"wrapped", func(e error) error { return fmt.Errorf("handler: %w", e) }},
+		{"in join", func(e error) error { return errors.Join(errors.New("other"), e) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newAckServer(t, http.StatusNoContent)
+			c, _ := newAckClient(t, srv.URL)
+			jc := c.resolveJobCommandRetry(nil)
+			reqURL := srv.URL + "/v2/jobs/9/completion"
+			cause := errors.Join(context.DeadlineExceeded, errors.New("connection reset"))
+			reqErr := &sdkReqErr{method: http.MethodPost, url: reqURL,
+				err: &url.Error{Op: "Post", URL: reqURL, Err: cause}}
+			job := &Job{key: "9", retries: 3}
+			vars, err := c.invokeHandler(context.Background(), func(context.Context, *Job) (map[string]any, error) {
+				return nil, tc.wrap(reqErr)
+			}, job, jc)
+			c.restAck(context.Background(), job, vars, err, jc)
+			if got := srv.failures.Load(); got != 0 {
+				t.Fatalf("failJob sent %d times, want 0", got)
+			}
+		})
 	}
 }

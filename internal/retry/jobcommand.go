@@ -234,6 +234,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		result.Unknown = true
 	}
 	defer func() {
+		err = uniqueRequestErr(req, err)
 		traceJobCommand(req, result, resp, err)
 		carryHopEvidence(req, resp, hopEvidence{unknown: result.Unknown})
 	}()
@@ -1165,6 +1166,7 @@ func (t *TraceTransport) roundTrip(req *http.Request) (*http.Response, error) {
 	if outer := activeInvocation(req.Context()); outer != nil && outer.trace == tr {
 		resp, err := sendJobCommandHop(base, req)
 		if !tr.hasInvocation(outer.id) || errors.Is(err, ErrUnreplayableRedirect) {
+			err = uniqueRequestErr(req, err)
 			traceJobCommand(req, singleAttempt(resp, err), resp, err)
 		}
 		return resp, err
@@ -1261,6 +1263,7 @@ func (t *TraceTransport) roundTripOwned(base http.RoundTripper, req *http.Reques
 		// the single attempt the same way the retry layer would, without
 		// retrying. An unreplayable redirect the inner layer recorded as a
 		// rejection is re-recorded here as the unknown outcome it is.
+		err = uniqueRequestErr(req, err)
 		traceJobCommand(req, singleAttempt(resp, err), resp, err)
 	}
 	if resp != nil && resp.Body != nil && resp.Body != http.NoBody {
@@ -1330,11 +1333,13 @@ func (b *tracedBody) Read(p []byte) (int, error) {
 				return 0, io.EOF
 			}
 			if n == 0 && err != nil {
+				err = b.unique(err)
 				b.settle(err, true)
 				return 0, err
 			}
-			b.settle(ErrResponseTooLarge, true)
-			return 0, ErrResponseTooLarge
+			err = b.unique(ErrResponseTooLarge)
+			b.settle(err, true)
+			return 0, err
 		}
 		if rem := maxBodySniff - b.read.Load(); int64(len(p)) > rem {
 			p = p[:rem]
@@ -1349,9 +1354,25 @@ func (b *tracedBody) Read(p []byte) (int, error) {
 		b.settle(nil, false)
 	default:
 		// A wrapped EOF or io.ErrUnexpectedEOF means the body was cut short.
+		// Shared sentinels (io.ErrUnexpectedEOF) get a per-request identity,
+		// recorded and returned alike, so a joined error of another request
+		// failing with the same sentinel is not attributed to this command.
+		err = b.unique(err)
 		b.settle(err, true)
 	}
 	return n, err
+}
+
+// unique wraps a body-read error in this request's identity.
+func (b *tracedBody) unique(err error) error {
+	var req *http.Request
+	if b.resp != nil {
+		req = b.resp.Request
+	}
+	if req == nil {
+		req = &http.Request{}
+	}
+	return uniqueRequestErr(req, err)
 }
 
 // Close settles the command (unknown if its body was not read to the end)
@@ -1734,6 +1755,23 @@ func (e *RequestIdentityError) Temporary() bool {
 	return e.Timeout()
 }
 
+// uniqueRequestErr gives a job command's transport error an identity of its
+// own before the trace records it. Two requests can fail with the same shared
+// cause (context.DeadlineExceeded, a reused net error value); recording the
+// bare cause would let errors.Is match one request's error against the other's
+// traced command. A distinct *RequestIdentityError per request keeps the match
+// exact. An error that already is one is kept.
+func uniqueRequestErr(req *http.Request, err error) error {
+	if err == nil {
+		return nil
+	}
+	if _, ok := err.(*RequestIdentityError); ok {
+		return err
+	}
+	token, _ := RequestLeaseToken(req)
+	return &RequestIdentityError{LeaseToken: token, Err: err}
+}
+
 // IdentityTransport wraps the transport error of every POST to a job-command
 // path in a *RequestIdentityError carrying the request's lease token.
 type IdentityTransport struct {
@@ -1744,6 +1782,10 @@ type IdentityTransport struct {
 func (t *IdentityTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := t.Base.RoundTrip(req)
 	if err == nil || req.Method != http.MethodPost || !strings.Contains(req.URL.Path, "/jobs/") {
+		return resp, err
+	}
+	if _, ok := err.(*RequestIdentityError); ok {
+		// The retry layer already gave this request's error its identity.
 		return resp, err
 	}
 	token, known := RequestLeaseToken(req)
