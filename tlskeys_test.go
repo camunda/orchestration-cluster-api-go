@@ -216,7 +216,38 @@ func TestNewLogsOneWeakTLSKeyWarning(t *testing.T) {
 	t.Setenv("CAMUNDA_MTLS_CERT", string(leaf.certPEM))
 	t.Setenv("CAMUNDA_MTLS_KEY", string(leaf.keyPEM))
 	t.Setenv("CAMUNDA_MTLS_CA", string(ca.certPEM))
-	if _, err := New(WithNoAuth(), WithLogLevel(LogOff)); err != nil {
+	var newBuf bytes.Buffer
+	logOutput = &newBuf
+	t.Cleanup(func() { logOutput = nil })
+	if _, err := New(WithNoAuth(), WithLogLevel(LogWarn)); err != nil {
 		t.Fatalf("New rejected weak material: %v", err)
+	}
+	newOut := newBuf.String()
+	if strings.Count(newOut, "below CNSA") != 1 || !strings.Contains(newOut, "RSA-2048") || !strings.Contains(newOut, "ECDSA P-256") {
+		t.Fatalf("New log = %q, want exactly one weak-key WARN naming RSA-2048 and ECDSA P-256", newOut)
+	}
+}
+
+// TestWeakTLSKeyWarningsInspectsClientChainIntermediates: a P-384 leaf
+// bundled with a P-256 intermediate must flag the intermediate even when the
+// configured CA is strong or unset.
+func TestWeakTLSKeyWarningsInspectsClientChainIntermediates(t *testing.T) {
+	root := newTestCA(t, ecKey(elliptic.P384())(t))
+	inter := issueCert(t, &x509.Certificate{
+		SerialNumber:          big.NewInt(3),
+		Subject:               pkix.Name{CommonName: "weak-intermediate"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+	}, ecKey(elliptic.P256())(t), root)
+	leaf := newTestLeaf(t, inter, ecKey(elliptic.P384())(t), x509.ExtKeyUsageClientAuth)
+	chain := string(leaf.certPEM) + string(inter.certPEM)
+	for name, ca := range map[string]string{"strong CA": string(root.certPEM), "no CA": ""} {
+		got := weakTLSKeyWarnings(TLSConfig{Cert: chain, Key: string(leaf.keyPEM), CA: ca})
+		if len(got) != 1 || !strings.Contains(got[0], "weak-intermediate") || !strings.Contains(got[0], "ECDSA P-256") {
+			t.Fatalf("%s: warnings = %q, want only the P-256 intermediate flagged", name, got)
+		}
 	}
 }

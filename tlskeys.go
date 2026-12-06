@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/diag"
@@ -18,8 +19,12 @@ const (
 	cnsaMinECBits  = 384
 )
 
-// weakTLSKeyWarnings inspects user-supplied mTLS material (client key pair and
-// CA certificates) and returns one message per key below CNSA 1.0 strength:
+// logOutput is where New's logger writes; nil means stderr. Tests override it
+// to assert on construction-time log lines.
+var logOutput io.Writer
+
+// weakTLSKeyWarnings inspects user-supplied mTLS material (client key pair, any
+// intermediates bundled with it, and CA certificates) and returns one message per key below CNSA 1.0 strength:
 // an EC P-256 key or an RSA key under 3072 bits
 // (camunda/orchestration-cluster-api-go#325). It is advisory only: it never
 // returns an error, and material it cannot parse is skipped because
@@ -37,6 +42,14 @@ func weakTLSKeyWarnings(t TLSConfig) []string {
 			if leaf, err := x509.ParseCertificate(pair.Certificate[0]); err == nil {
 				if w := weakKeyDescription(leaf.PublicKey); w != "" {
 					out = append(out, "mTLS client key is "+w)
+				}
+			}
+			// Intermediates bundled after the leaf are CA keys too.
+			for _, der := range pair.Certificate[1:] {
+				if c, err := x509.ParseCertificate(der); err == nil {
+					if w := weakKeyDescription(c.PublicKey); w != "" {
+						out = append(out, fmt.Sprintf("client chain CA certificate %q key is %s", c.Subject.CommonName, w))
+					}
 				}
 			}
 		}
