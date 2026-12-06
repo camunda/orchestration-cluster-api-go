@@ -57,7 +57,7 @@ func New(o Options, clock retry.Clock, random retry.Random) http.RoundTripper {
 	if o.Backpressure != nil {
 		inner = &BackpressureTransport{Base: inner, Mgr: o.Backpressure, Exempt: o.Exempt}
 	}
-	return inner
+	return &retry.IdentityTransport{Base: inner}
 }
 
 // BackpressureTransport gates initiating requests through a backpressure.Manager

@@ -26,8 +26,9 @@ import (
 type jobCompletionBody struct {
 	// JobLeaseToken precedes Variables so the retry layer's lease-token
 	// scanner finds it without walking the variables payload.
-	JobLeaseToken string         `json:"jobLeaseToken,omitempty"`
-	Variables     map[string]any `json:"variables,omitempty"`
+	JobLeaseToken string                `json:"jobLeaseToken,omitempty"`
+	Variables     map[string]any        `json:"variables,omitempty"`
+	Result        *camundaapi.JobResult `json:"result,omitempty"`
 }
 
 // jobFailBody is the wire form of JobFailRequest for the fields the worker sets.
@@ -107,6 +108,7 @@ func (c *CamundaClient) postJobAck(ctx context.Context, op, jobKey, suffix strin
 			return rbe
 		}
 		mapped := &APIError{Status: resp.StatusCode, Body: string(b), requestURL: req.URL.String(), requestMethod: req.Method}
+		mapped.requestLeaseToken, mapped.requestTokenKnown = retry.RequestLeaseToken(req)
 		// Let the trace recognise this exact command by its error.
 		retry.AttachResponseError(resp, mapped)
 		return mapped
