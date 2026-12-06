@@ -556,6 +556,19 @@ func (e *sdkRequestError) SDKRequestLeaseToken() (string, bool) { return e.lease
 // can tell which job command trace (if any) recorded it.
 func (e *sdkRequestError) SDKRequestContext() context.Context { return e.ctx }
 
+// SDKRequestSentWith reports whether ctx is (or derives from) the context of
+// the request that produced the error. The HTTP client may wrap the request's
+// context (e.g. with its Timeout deadline) before a transport sees it, so a
+// transport-side context is matched by the call's own send probe, not by
+// identity.
+func (e *sdkRequestError) SDKRequestSentWith(ctx context.Context) bool {
+	if ctx == nil || e.ctx == nil {
+		return false
+	}
+	p, _ := e.ctx.Value(sendProbeKey{}).(*sendProbe)
+	return p != nil && ctx.Value(sendProbeKey{}) == p
+}
+
 // withSendProbe returns ctx carrying a fresh send probe. A nil ctx (which
 // prepareRequest tolerates) becomes context.Background().
 func withSendProbe(ctx context.Context) (context.Context, *sendProbe) {
