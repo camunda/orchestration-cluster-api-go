@@ -475,6 +475,195 @@ func TestSavedHTTPErrorHelperFromPreviousActivationDoesNotSuppressAck(t *testing
 	}
 }
 
+// Pruning another activation's saved command error serves attribution only:
+// when nothing in the handler error is the current activation's own command
+// error, the handler's error comes back unchanged, keeping its context.
+func TestSavedForeignErrorKeepsHandlerContext(t *testing.T) {
+	srv := newAckServer(t, http.StatusBadRequest)
+	c, _ := newAckClient(t, srv.URL)
+	jc := c.resolveJobCommandRetry(nil)
+	first := &Job{key: "9", retries: 3}
+	var saved error
+	_, _ = c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+		saved = c.CompleteActivatedJob(ctx, j, nil)
+		return nil, saved
+	}, first, jc)
+	second := &Job{key: "9", retries: 3}
+	business := errors.New("business failure")
+	_, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+		return nil, fmt.Errorf("order 123 processing: %w", errors.Join(saved, business))
+	}, second, jc)
+	if err == nil || !strings.Contains(err.Error(), "order 123 processing") || !errors.Is(err, business) {
+		t.Fatalf("handler error lost its context: %v", err)
+	}
+	if _, own := ownJobCommandErr(err, second); own {
+		t.Fatalf("foreign saved error attributed to activation 2: %v", err)
+	}
+}
+
+// An own command error joined with a saved foreign one keeps the handler's
+// message, but unwrapping never reaches the foreign activation's error again.
+func TestOwnErrorJoinedWithForeignUnwrapsPruned(t *testing.T) {
+	srv := newAckServer(t, http.StatusBadRequest)
+	c, _ := newAckClient(t, srv.URL)
+	jc := c.resolveJobCommandRetry(nil)
+	first := &Job{key: "9", retries: 3}
+	var saved error
+	_, _ = c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+		saved = c.CompleteActivatedJob(ctx, j, nil)
+		return nil, saved
+	}, first, jc)
+	second := &Job{key: "9", retries: 3}
+	_, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+		own := c.CompleteActivatedJob(ctx, j, nil)
+		return nil, fmt.Errorf("order 123: %w", errors.Join(saved, own))
+	}, second, jc)
+	if err == nil || !strings.Contains(err.Error(), "order 123") {
+		t.Fatalf("handler context lost: %v", err)
+	}
+	var walk func(error)
+	walk = func(e error) {
+		if e == nil {
+			return
+		}
+		if e == saved {
+			t.Fatalf("foreign activation error reachable by unwrapping: %v", err)
+		}
+		if jce, ok := e.(*jobCommandError); ok && jce.activation != nil && jce.activation != second.ledger {
+			t.Fatalf("foreign jobCommandError reachable by unwrapping: %v", err)
+		}
+		switch u := e.(type) {
+		case interface{ Unwrap() []error }:
+			for _, x := range u.Unwrap() {
+				walk(x)
+			}
+		case interface{ Unwrap() error }:
+			walk(u.Unwrap())
+		}
+	}
+	walk(err)
+}
+
+// An unfenced FailJob sent with context.Background() through the SDK chain
+// whose redirect body is cut short is refused on the resend hop; the refusal
+// keeps the unknown outcome, so the worker sends no automatic failJob.
+func TestTruncatedRedirectRefusalSuppressesAutomaticFailJob(t *testing.T) {
+	var moved, failures atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v2/jobs/9/failure" && failures.Add(1) == 1:
+			w.Header().Set("Location", "/moved/v2/jobs/9/failure")
+			w.Header().Set("Content-Length", "100")
+			w.WriteHeader(http.StatusTemporaryRedirect)
+			_, _ = w.Write([]byte("short"))
+			if hj, ok := w.(http.Hijacker); ok {
+				conn, _, _ := hj.Hijack()
+				_ = conn.Close()
+			}
+		case strings.HasPrefix(r.URL.Path, "/moved/"):
+			moved.Add(1)
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer srv.Close()
+	c, _ := newAckClient(t, srv.URL)
+	job := &Job{key: "9", retries: 3}
+	vars, err := c.invokeHandler(context.Background(), func(context.Context, *Job) (map[string]any, error) {
+		return nil, c.FailJob(context.Background(), JobKey("9"), JobFailRequest{})
+	}, job, c.resolveJobCommandRetry(nil))
+	c.restAck(context.Background(), job, vars, err, c.resolveJobCommandRetry(nil))
+	if moved.Load() != 0 || failures.Load() != 1 {
+		t.Fatalf("moved %d failures %d, want the hop refused and no automatic failJob", moved.Load(), failures.Load())
+	}
+}
+
+// testLeasedRequestError is a testSDKRequestError that also records the
+// lease token its request carried.
+type testLeasedRequestError struct {
+	testSDKRequestError
+	token string
+}
+
+func (e *testLeasedRequestError) SDKRequestLeaseToken() (string, bool) { return e.token, true }
+
+// A joined error is attributed branch by branch: a foreign activation's
+// request error joined in either order with this activation's own unknown
+// outcome command error must still mark the own command (no failJob).
+func TestJoinedLeaseErrorsAttributedPerBranch(t *testing.T) {
+	srv := newAckServer(t, http.StatusNoContent)
+	c, _ := newAckClient(t, srv.URL)
+	base := v2BaseURL(c.cfg.RestAddress, c.cfg.ExactRestAddress)
+	job := &Job{key: "9", retries: 3, leaseToken: "lease-a"}
+	mk := func(token string) error {
+		return &testLeasedRequestError{testSDKRequestError{err: errors.New("connection reset"),
+			method: http.MethodPost, url: base + "/jobs/9/completion"}, token}
+	}
+	for name, err := range map[string]error{
+		"foreign first": errors.Join(mk("lease-b"), mk("lease-a")),
+		"own first":     errors.Join(mk("lease-a"), mk("lease-b")),
+		"wrapped":       fmt.Errorf("handler: %w", errors.Join(mk("lease-b"), mk("lease-a"))),
+		// A joined transport error inside one attributed request is that
+		// request's error as a unit.
+		"joined transport": &testLeasedRequestError{testSDKRequestError{err: errors.Join(errors.New("connection reset"), errors.New("cleanup failed")),
+			method: http.MethodPost, url: base + "/jobs/9/completion"}, "lease-a"},
+		"joined transport untokened": fmt.Errorf("h: %w", &testSDKRequestError{err: errors.Join(errors.New("reset"), errors.New("cleanup")),
+			method: http.MethodPost, url: base + "/jobs/9/completion"}),
+	} {
+		got := c.markUntracedJobCommandErr(err, job, nil)
+		jce, ok := got.(*jobCommandError)
+		if !ok || !jce.unknown {
+			t.Errorf("%s: got %#v, want own unknown-outcome jobCommandError", name, got)
+		}
+	}
+	// Another job's helper error joined first must not end the search
+	// before this job's own unknown-outcome command error.
+	other := &jobCommandError{command: "completeJob", jobKey: "8", err: errors.New("other")}
+	got := c.markUntracedJobCommandErr(errors.Join(other, mk("lease-a")), job, nil)
+	if jce, ok := got.(*jobCommandError); !ok || jce.jobKey != "9" || !jce.unknown {
+		t.Errorf("foreign helper first: got %#v, want own unknown-outcome jobCommandError", got)
+	}
+	// A shared own helper error joined in is attributed by the traced path
+	// without mutating it: setting its display to the join would make
+	// Error() recurse forever.
+	own := &jobCommandError{command: "completeJob", jobKey: "9", leaseToken: "lease-a", err: errors.New("own")}
+	joined := errors.Join(own, errors.New("cleanup"))
+	got = c.markTracedJobCommandErr(joined, job, &retry.CommandTrace{})
+	if own.display != nil {
+		t.Errorf("shared helper error mutated")
+	}
+	if _, ok := ownJobCommandErr(got, job); !ok || got.Error() != joined.Error() {
+		t.Errorf("own helper join: got %#v", got)
+	}
+	if got := c.markUntracedJobCommandErr(errors.Join(mk("lease-b"), errors.New("x")), job, nil); got != nil {
+		if _, own := got.(*jobCommandError); own {
+			t.Errorf("foreign-only join marked as own command error")
+		}
+	}
+}
+
+type attributedTestErr struct{ error }
+
+func (attributedTestErr) Unwrap() error { return &camundaapi.GenericOpenAPIError{} }
+func (attributedTestErr) SDKRequest() (string, string) {
+	return http.MethodPost, "http://h/v2/jobs/9/completion"
+}
+func (attributedTestErr) SDKRequestLeaseToken() (string, bool) { return "lease-1", true }
+
+// After a followed redirect resp.Request is the final hop; the error's own
+// request attribution (original URL and lease token) must win.
+func TestWrapErrorPrefersSDKRequestAttributionOverRedirectHop(t *testing.T) {
+	final, _ := http.NewRequest(http.MethodPost, "http://other/base/v2/jobs/9/completion", nil)
+	c := &CamundaClient{}
+	err := c.wrapError(&http.Response{StatusCode: 500, Request: final}, attributedTestErr{errors.New("500")})
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.requestURL != "http://h/v2/jobs/9/completion" ||
+		apiErr.requestMethod != http.MethodPost || apiErr.requestLeaseToken != "lease-1" || !apiErr.requestTokenKnown {
+		t.Fatalf("got %#v", err)
+	}
+}
+
 // Camunda/orchestration-cluster-api-go#298: an error that joins a refusal of a
 // command on an earlier activation with an error of this activation's own
 // command (whose outcome is unknown or applied) must not lead to failJob: the
@@ -560,75 +749,6 @@ func TestJoinedStaleRefusalAndCurrentErrorNeverLeadsToFailJob(t *testing.T) {
 	}
 }
 
-// Pruning another activation's saved command error serves attribution only:
-// when nothing in the handler error is the current activation's own command
-// error, the handler's error comes back unchanged, keeping its context.
-func TestSavedForeignErrorKeepsHandlerContext(t *testing.T) {
-	srv := newAckServer(t, http.StatusBadRequest)
-	c, _ := newAckClient(t, srv.URL)
-	jc := c.resolveJobCommandRetry(nil)
-	first := &Job{key: "9", retries: 3}
-	var saved error
-	_, _ = c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
-		saved = c.CompleteActivatedJob(ctx, j, nil)
-		return nil, saved
-	}, first, jc)
-	second := &Job{key: "9", retries: 3}
-	business := errors.New("business failure")
-	_, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
-		return nil, fmt.Errorf("order 123 processing: %w", errors.Join(saved, business))
-	}, second, jc)
-	if err == nil || !strings.Contains(err.Error(), "order 123 processing") || !errors.Is(err, business) {
-		t.Fatalf("handler error lost its context: %v", err)
-	}
-	if _, own := ownJobCommandErr(err, second); own {
-		t.Fatalf("foreign saved error attributed to activation 2: %v", err)
-	}
-}
-
-// An own command error joined with a saved foreign one keeps the handler's
-// message, but unwrapping never reaches the foreign activation's error again.
-func TestOwnErrorJoinedWithForeignUnwrapsPruned(t *testing.T) {
-	srv := newAckServer(t, http.StatusBadRequest)
-	c, _ := newAckClient(t, srv.URL)
-	jc := c.resolveJobCommandRetry(nil)
-	first := &Job{key: "9", retries: 3}
-	var saved error
-	_, _ = c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
-		saved = c.CompleteActivatedJob(ctx, j, nil)
-		return nil, saved
-	}, first, jc)
-	second := &Job{key: "9", retries: 3}
-	_, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
-		own := c.CompleteActivatedJob(ctx, j, nil)
-		return nil, fmt.Errorf("order 123: %w", errors.Join(saved, own))
-	}, second, jc)
-	if err == nil || !strings.Contains(err.Error(), "order 123") {
-		t.Fatalf("handler context lost: %v", err)
-	}
-	var walk func(error)
-	walk = func(e error) {
-		if e == nil {
-			return
-		}
-		if e == saved {
-			t.Fatalf("foreign activation error reachable by unwrapping: %v", err)
-		}
-		if jce, ok := e.(*jobCommandError); ok && jce.activation != nil && jce.activation != second.ledger {
-			t.Fatalf("foreign jobCommandError reachable by unwrapping: %v", err)
-		}
-		switch u := e.(type) {
-		case interface{ Unwrap() []error }:
-			for _, x := range u.Unwrap() {
-				walk(x)
-			}
-		case interface{ Unwrap() error }:
-			walk(u.Unwrap())
-		}
-	}
-	walk(err)
-}
-
 // A *jobCommandError saved from an earlier activation keeps that activation's
 // identity when joined with a stale refusal: the URL fallback must not
 // reattribute its HTTP error to the current activation, which sent no command
@@ -688,8 +808,10 @@ type sdkReqErr struct {
 	method, url string
 }
 
-func (e *sdkReqErr) Error() string                    { return e.err.Error() }
-func (e *sdkReqErr) Unwrap() error                    { return e.err }
+func (e *sdkReqErr) Error() string { return e.err.Error() }
+
+func (e *sdkReqErr) Unwrap() error { return e.err }
+
 func (e *sdkReqErr) SDKRequest() (method, url string) { return e.method, e.url }
 
 // An untraced job-command error is attributed to the current activation by

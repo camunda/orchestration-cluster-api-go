@@ -133,9 +133,13 @@ func TestWithHTTPClientUsedAsIs(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 	got := c.Raw().GetConfig().HTTPClient
-	tt, ok := got.Transport.(*retry.TraceTransport)
+	it, ok := got.Transport.(*retry.IdentityTransport)
 	if !ok || got.Timeout != mine.Timeout {
-		t.Fatalf("expected the supplied client's settings wrapped only by the job-command trace, got %#v", got)
+		t.Fatalf("expected the supplied client's settings wrapped only by the identity and job-command trace layers, got %#v", got)
+	}
+	tt, ok := it.Base.(*retry.TraceTransport)
+	if !ok {
+		t.Fatalf("expected the job-command trace below the identity layer, got %#v", it.Base)
 	}
 	req, _ := http.NewRequest(http.MethodGet, "http://localhost:8080/v2/topology", nil)
 	resp, err := tt.RoundTrip(req)

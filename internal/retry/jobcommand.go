@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"path"
@@ -207,11 +208,14 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	// drop the job-bound lease policy (a hop off the job-command path).
 	jobKey, kind, token := commandIdentity(req)
 	prior := priorHopEvidence(req)
-	if prior != nil && hopTargetsOtherActivation(req, token) {
-		// The hop would act on another activation than the command's
-		// (camunda/orchestration-cluster-api-go#279): nothing is sent.
-		closeRequestBody(req)
-		return nil, errHopActivationMismatch
+	if prior != nil {
+		// A hop to another activation (camunda/orchestration-cluster-api-go#279),
+		// job or route is refused: nothing is sent. The refusal keeps an
+		// earlier hop's unknown outcome (see RefusedAfterUnknown).
+		if rerr := checkHopTarget(req, jobKey, kind, token, prior.unknown); rerr != nil {
+			closeRequestBody(req)
+			return nil, rerr
+		}
 	}
 	policy := policyFrom(ctx)
 	if !policy.appliesTo(req, jobKey) {
@@ -268,14 +272,14 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		// lease cutoff has passed) the stale command could act on it, whatever
 		// the earlier hops' outcome. Nothing is sent.
 		closeRequestBody(req)
-		return nil, errHopStaleActivation
+		return nil, &hopRefusedErr{base: errHopStaleActivation, priorUnknown: prior.unknown}
 	}
 
 	if prior != nil && prior.unknown && !retryUnknown && req.Body != nil && req.Body != http.NoBody && (pastCutoff() || !canRetryUnknown(0)) {
 		// An unfenced failure/error whose earlier hop had an unknown outcome
 		// may not be resent: it could land on a newer activation.
 		closeRequestBody(req)
-		return nil, errHopAfterUnknown
+		return nil, &hopRefusedErr{base: errHopAfterUnknown, priorUnknown: true}
 	}
 
 	var lastResp *http.Response
@@ -327,7 +331,13 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			continue
 		}
 
-		if attempt > 0 && (resp.StatusCode == http.StatusNotFound || (fenced && resp.StatusCode == http.StatusConflict)) {
+		// A resend is any attempt after an earlier one, including the first
+		// attempt of a redirect hop after an earlier hop's unknown outcome:
+		// its 404/409 means the command already landed and settles it.
+		// Only a POST resends the command: a 301/302/303 hop that became a GET
+		// sent nothing, so its 404 says nothing about the job.
+		resend := req.Method == http.MethodPost && (attempt > 0 || (prior != nil && prior.unknown))
+		if resend && (resp.StatusCode == http.StatusNotFound || (fenced && resp.StatusCode == http.StatusConflict)) {
 			_, _ = io.Copy(io.Discard, resp.Body)
 			_ = resp.Body.Close()
 			result.Settled = resp.StatusCode
@@ -973,6 +983,10 @@ type TraceTransport struct {
 	// Scope identifies the SDK client this transport belongs to (see
 	// NewScope). Reservations are per client, job key and lease token.
 	Scope uint64
+	// NoRetry is set when no SDK retry layer sits below (WithHTTPClient):
+	// the redirect-hop resend admission the retry layer applies after an
+	// unknown outcome is then applied here.
+	NoRetry bool
 }
 
 // invocationKey carries the TraceTransport invocation a request belongs to.
@@ -1058,6 +1072,47 @@ func (b *cappedBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// sendJobCommandHop sends a job-command request (or a redirect hop of one)
+// and restores a Response.Request a supplied RoundTripper omitted. Without it
+// redirect admission would mistake the next hop for the original command, and
+// error mapping would lose the command's identity.
+//
+// A 307/308 answer to a command whose body cannot be replayed (GetBody nil)
+// is never followed by net/http.Client, and the 3xx would otherwise reach the
+// caller as an ordinary rejection. The server's handling of the sent body is
+// not known, so the answer fails closed with ErrUnreplayableRedirect, which
+// classifies as an unknown outcome.
+func sendJobCommandHop(base http.RoundTripper, req *http.Request) (*http.Response, error) {
+	resp, err := base.RoundTrip(req)
+	if resp != nil && resp.Request == nil {
+		resp.Request = req
+	}
+	if err == nil && unreplayableRedirect(req, resp) {
+		if resp.Body != nil {
+			_, _ = io.CopyN(io.Discard, resp.Body, redirectSlurpLimit)
+			_ = resp.Body.Close()
+		}
+		return nil, fmt.Errorf("%w (HTTP %d to %s)", ErrUnreplayableRedirect, resp.StatusCode, resp.Header.Get("Location"))
+	}
+	return resp, err
+}
+
+// ErrUnreplayableRedirect reports a 307/308 redirect of a job command whose
+// body cannot be re-sent. The command's outcome is unknown.
+var ErrUnreplayableRedirect = errors.New("job command redirected with a body that cannot be re-sent")
+
+// unreplayableRedirect reports whether resp is a 307/308 redirect that
+// net/http.Client cannot follow because req's body has no GetBody.
+func unreplayableRedirect(req *http.Request, resp *http.Response) bool {
+	if resp == nil || (resp.StatusCode != http.StatusTemporaryRedirect && resp.StatusCode != http.StatusPermanentRedirect) {
+		return false
+	}
+	if resp.Header.Get("Location") == "" {
+		return false
+	}
+	return req.GetBody == nil && req.Body != nil && req.Body != http.NoBody
+}
+
 func (t *TraceTransport) roundTrip(req *http.Request) (*http.Response, error) {
 	base := t.Base
 	if base == nil {
@@ -1065,7 +1120,26 @@ func (t *TraceTransport) roundTrip(req *http.Request) (*http.Response, error) {
 	}
 	tr, _ := req.Context().Value(traceKey{}).(*CommandTrace)
 	if tr == nil {
-		return base.RoundTrip(req)
+		// No worker trace (e.g. context.Background()): a redirect hop of a
+		// job command is still held to the command's route and activation,
+		// and a redirect body cut short still marks the outcome unknown.
+		first := chainFirst(req)
+		if t.IsJobCommand == nil || !t.IsJobCommand(first) {
+			return base.RoundTrip(req)
+		}
+		if req.Response != nil {
+			if rerr := t.admitHop(req, jobKeyOf(first), jobCommandKind(first), leaseTokenOf(first)); rerr != nil {
+				closeRequestBody(req)
+				return nil, rerr
+			}
+		}
+		settle := t.noRetrySettlement(req, first)
+		resp, err := sendJobCommandHop(base, req)
+		if code := settle(resp, err); code != 0 {
+			resp = settledResponse(req)
+		}
+		watchRedirectBody(req, resp)
+		return resp, err
 	}
 	// http.Client follows a redirect by sending a new request whose Response
 	// is the redirect it follows: that hop belongs to the same command, even
@@ -1090,8 +1164,8 @@ func (t *TraceTransport) roundTrip(req *http.Request) (*http.Response, error) {
 	// (read to the end, failed, or closed), so a body-read failure is recorded
 	// before another terminal command may be sent.
 	if outer := activeInvocation(req.Context()); outer != nil && outer.trace == tr {
-		resp, err := base.RoundTrip(req)
-		if !tr.hasInvocation(outer.id) {
+		resp, err := sendJobCommandHop(base, req)
+		if !tr.hasInvocation(outer.id) || errors.Is(err, ErrUnreplayableRedirect) {
 			err = uniqueRequestErr(req, err)
 			traceJobCommand(req, singleAttempt(resp, err), resp, err)
 		}
@@ -1105,9 +1179,9 @@ func (t *TraceTransport) roundTrip(req *http.Request) (*http.Response, error) {
 		// Keep the original command's activation: the hop's own path and
 		// body need not name the job. A hop whose body names another
 		// activation is refused, whichever transport sits below.
-		if hopTargetsOtherActivation(req, prev.res.token) {
+		if rerr := t.admitHop(req, prev.res.jobKey, prev.kind, prev.res.token); rerr != nil {
 			closeRequestBody(req)
-			return nil, errHopActivationMismatch
+			return nil, rerr
 		}
 		inv.res, inv.kind = prev.res, prev.kind
 		// Only the single admitted continuation keeps the command's
@@ -1131,6 +1205,38 @@ func (t *TraceTransport) roundTrip(req *http.Request) (*http.Response, error) {
 	return resp, err
 }
 
+// noRetrySettlement returns, for a TraceTransport with no SDK retry layer
+// below (NoRetry), a check run on the hop's answer: a redirect hop sent after
+// an earlier hop's unknown outcome that is answered 404 (or 409 on a fenced
+// command) means the command already landed, as the retry layer settles it.
+// The check drains and closes such a response and returns its status; it
+// returns 0 otherwise. The prior evidence is read before the hop is sent.
+func (t *TraceTransport) noRetrySettlement(req, first *http.Request) func(*http.Response, error) int {
+	if !t.NoRetry {
+		return func(*http.Response, error) int { return 0 }
+	}
+	prior := priorHopEvidence(req)
+	if prior == nil || !prior.unknown || req.Method != http.MethodPost {
+		// No unknown prior hop: settlement cannot run, so skip the
+		// payload-sized lease-token scan of the body.
+		return func(*http.Response, error) int { return 0 }
+	}
+	fenced := leaseTokenOf(first) != ""
+	return func(resp *http.Response, err error) int {
+		if err != nil || resp == nil {
+			return 0
+		}
+		if resp.StatusCode != http.StatusNotFound && (!fenced || resp.StatusCode != http.StatusConflict) {
+			return 0
+		}
+		if resp.Body != nil {
+			_, _ = io.CopyN(io.Discard, resp.Body, maxBodySniff)
+			_ = resp.Body.Close()
+		}
+		return resp.StatusCode
+	}
+}
+
 // singleAttempt classifies one unretried attempt with the job-command
 // classifier, so an uncertain outcome is never treated as not applied.
 func singleAttempt(resp *http.Response, err error) *JobCommandResult {
@@ -1145,11 +1251,18 @@ func singleAttempt(resp *http.Response, err error) *JobCommandResult {
 func (t *TraceTransport) roundTripOwned(base http.RoundTripper, req *http.Request, inv *invocation) (*http.Response, error) {
 	tr := inv.trace
 	defer inv.active.Store(false)
-	resp, err := base.RoundTrip(req)
-	if !tr.hasInvocation(inv.id) {
+	settle := t.noRetrySettlement(req, chainFirst(req))
+	resp, err := sendJobCommandHop(base, req)
+	if code := settle(resp, err); code != 0 {
+		// A resend after an unknown outcome answered 404 (or 409 when
+		// fenced): the command is done, as the retry layer would settle it.
+		resp = settledResponse(req)
+		traceJobCommand(req, &JobCommandResult{Attempts: 1, Unknown: true, Settled: code}, resp, nil)
+	} else if !tr.hasInvocation(inv.id) || errors.Is(err, ErrUnreplayableRedirect) {
 		// No inner retry layer recorded it (e.g. WithHTTPClient): classify
 		// the single attempt the same way the retry layer would, without
-		// retrying.
+		// retrying. An unreplayable redirect the inner layer recorded as a
+		// rejection is re-recorded here as the unknown outcome it is.
 		err = uniqueRequestErr(req, err)
 		traceJobCommand(req, singleAttempt(resp, err), resp, err)
 	}
@@ -1199,8 +1312,9 @@ type tracedBody struct {
 
 	mu   sync.Mutex
 	done bool
-	// read counts the bytes of an error response read so far; see Read.
-	read int64
+	// read counts the bytes read so far: it caps an error response (see
+	// Read) and tells a fully drained redirect body apart (see Close).
+	read atomic.Int64
 }
 
 func (b *tracedBody) Read(p []byte) (int, error) {
@@ -1210,7 +1324,7 @@ func (b *tracedBody) Read(p []byte) (int, error) {
 	// consumer's io.ReadAll buffer an unbounded body.
 	limited := b.resp != nil && b.resp.StatusCode >= 400
 	if limited {
-		if b.read >= maxBodySniff {
+		if b.read.Load() >= maxBodySniff {
 			// Probe one byte: a body of exactly the limit still ends cleanly.
 			var one [1]byte
 			n, err := b.ReadCloser.Read(one[:])
@@ -1227,14 +1341,12 @@ func (b *tracedBody) Read(p []byte) (int, error) {
 			b.settle(err, true)
 			return 0, err
 		}
-		if rem := maxBodySniff - b.read; int64(len(p)) > rem {
+		if rem := maxBodySniff - b.read.Load(); int64(len(p)) > rem {
 			p = p[:rem]
 		}
 	}
 	n, err := b.ReadCloser.Read(p)
-	if limited {
-		b.read += int64(n)
-	}
+	b.read.Add(int64(n))
 	switch err { //nolint:errorlint // bare io.EOF is the clean-end sentinel
 	case nil:
 	case io.EOF: // bare io.EOF is the clean-end sentinel
@@ -1266,6 +1378,15 @@ func (b *tracedBody) unique(err error) error {
 // Close settles the command (unknown if its body was not read to the end)
 // before closing the body and freeing the reservation.
 func (b *tracedBody) Close() error {
+	// net/http.Client drains a redirect body only up to redirectSlurpLimit
+	// (and closes a longer declared one unread): such a body closed after the
+	// client's bounded drain is complete, not cut short (as in redirectBody).
+	read := b.read.Load()
+	if b.resp != nil && b.resp.StatusCode >= 300 && b.resp.StatusCode < 400 &&
+		redirectDrained(b.resp.ContentLength, read) {
+		b.settle(nil, false)
+		return b.ReadCloser.Close()
+	}
 	b.settle(nil, true)
 	return b.ReadCloser.Close()
 }
@@ -1345,6 +1466,9 @@ func priorHopEvidence(req *http.Request) *hopEvidence {
 		if e, _ := r.Request.Context().Value(hopEvidenceKey{}).(hopEvidence); e.unknown {
 			ev.unknown = true
 		}
+		if f, _ := r.Request.Context().Value(redirectBodyKey{}).(*atomic.Bool); f != nil && f.Load() {
+			ev.unknown = true
+		}
 	}
 	return ev
 }
@@ -1381,6 +1505,18 @@ func hopTargetsOtherActivation(req *http.Request, token string) bool {
 	return leaseTokenOf(req) != token
 }
 
+// hopTargetsOtherRoute reports whether a redirect hop leaves the route of the
+// command it continues: its path is not .../jobs/<jobKey>/<kind> for the
+// chain's original job key and command kind. A redirect may move the command
+// to another host or base path, but never to another job or another command
+// (or off the job-command path), where it would act on, or be attributed to,
+// something else.
+func hopTargetsOtherRoute(req *http.Request, jobKey, kind string) bool {
+	segs := strings.Split(strings.TrimSuffix(req.URL.Path, "/"), "/")
+	n := len(segs)
+	return n < 3 || segs[n-3] != "jobs" || segs[n-2] != jobKey || segs[n-1] != kind
+}
+
 func closeRequestBody(req *http.Request) {
 	if req.Body != nil {
 		_ = req.Body.Close()
@@ -1392,9 +1528,149 @@ type errReader struct{ err error }
 
 func (e errReader) Read([]byte) (int, error) { return 0, e.err }
 
+// chainFirst returns the first request of req's redirect chain.
+func chainFirst(req *http.Request) *http.Request {
+	first := req
+	for r := req.Response; r != nil && r.Request != nil; r = r.Request.Response {
+		first = r.Request
+	}
+	return first
+}
+
+// checkHopTarget refuses a redirect hop that names another activation than
+// token, or leaves the route .../jobs/<jobKey>/<kind>. priorUnknown records
+// an earlier hop's unknown outcome on the refusal.
+func checkHopTarget(req *http.Request, jobKey, kind, token string, priorUnknown bool) error {
+	switch {
+	case hopTargetsOtherActivation(req, token):
+		return &hopRefusedErr{base: errHopActivationMismatch, priorUnknown: priorUnknown}
+	case hopTargetsOtherRoute(req, jobKey, kind):
+		return &hopRefusedErr{base: errHopRouteMismatch, priorUnknown: priorUnknown}
+	}
+	return nil
+}
+
+// admitHop decides at the trace boundary whether a redirect hop of the
+// command (jobKey, kind, token) may be sent. Without an SDK retry layer below
+// (NoRetry), it also applies the retry layer's resend rule: after an earlier
+// hop's unknown outcome only a fenced command or a completion may be resent.
+func (t *TraceTransport) admitHop(req *http.Request, jobKey, kind, token string) error {
+	prior := priorHopEvidence(req)
+	unknown := prior != nil && prior.unknown
+	if err := checkHopTarget(req, jobKey, kind, token, unknown); err != nil {
+		return err
+	}
+	if t.NoRetry && unknown && token == "" && kind != "completion" {
+		return &hopRefusedErr{base: errHopAfterUnknown, priorUnknown: true}
+	}
+	return nil
+}
+
+// redirectBodyKey carries, on a redirect response's Request, the flag a
+// redirectBody sets when the redirect's body was cut short.
+type redirectBodyKey struct{}
+
+// watchRedirectBody wraps the body of a redirect response to a job command
+// sent without a worker trace, so a body cut short (or closed before its end)
+// marks the hop's outcome unknown for the next hop (see priorHopEvidence).
+func watchRedirectBody(req *http.Request, resp *http.Response) {
+	if resp == nil || resp.StatusCode < 300 || resp.StatusCode >= 400 || resp.Body == nil || resp.Body == http.NoBody {
+		return
+	}
+	flag := new(atomic.Bool)
+	resp.Body = &redirectBody{ReadCloser: resp.Body, flag: flag, length: resp.ContentLength}
+	base := resp.Request
+	if base == nil {
+		base = req
+	}
+	resp.Request = base.WithContext(context.WithValue(base.Context(), redirectBodyKey{}, flag))
+}
+
+// redirectSlurpLimit mirrors net/http.Client's maxBodySlurpSize: the client
+// drains at most this many bytes of a redirect body, and closes a body whose
+// declared Content-Length exceeds it without reading it.
+const redirectSlurpLimit = 2 << 10
+
+// redirectBody sets flag on a read error, or when it is closed before the
+// bytes net/http.Client would drain (up to redirectSlurpLimit, or the declared
+// Content-Length if smaller) have arrived. A long body the client stops
+// reading on purpose is not a cut-short body.
+type redirectBody struct {
+	io.ReadCloser
+	flag   *atomic.Bool
+	done   atomic.Bool
+	length int64 // declared Content-Length, -1 if unknown
+	read   atomic.Int64
+}
+
+func (b *redirectBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	b.read.Add(int64(n))
+	switch err { //nolint:errorlint // bare io.EOF is the clean-end sentinel
+	case nil:
+	case io.EOF:
+		b.done.Store(true)
+	default:
+		b.flag.Store(true)
+		b.done.Store(true)
+	}
+	return n, err
+}
+
+func (b *redirectBody) Close() error {
+	if !b.done.Load() && !b.complete() {
+		b.flag.Store(true)
+	}
+	return b.ReadCloser.Close()
+}
+
+// complete reports whether the bytes read cover everything net/http.Client
+// drains from a redirect body before closing it.
+func (b *redirectBody) complete() bool {
+	return redirectDrained(b.length, b.read.Load())
+}
+
+// redirectDrained reports whether read bytes of a redirect body with declared
+// length (-1 if unknown) cover everything net/http.Client drains before
+// closing it.
+func redirectDrained(length, read int64) bool {
+	if length > redirectSlurpLimit {
+		return true // the client closes such a body unread
+	}
+	want := int64(redirectSlurpLimit)
+	if length >= 0 {
+		want = length
+	}
+	return read >= want
+}
+
+// hopRefusedErr is a refused redirect hop. It keeps whether an earlier hop of
+// the command had an unknown outcome, so the caller does not treat the
+// refusal as "nothing applied".
+type hopRefusedErr struct {
+	base         error
+	priorUnknown bool
+}
+
+func (e *hopRefusedErr) Error() string { return e.base.Error() }
+func (e *hopRefusedErr) Unwrap() error { return e.base }
+func (e *hopRefusedErr) PreSend() bool { return true }
+
+// RefusedAfterUnknown reports whether err refuses a redirect hop of a command
+// an earlier hop of which had an unknown outcome: the command may have been
+// applied although the refused hop sent nothing.
+func RefusedAfterUnknown(err error) bool {
+	var h *hopRefusedErr
+	return errors.As(err, &h) && h.priorUnknown
+}
+
 // errHopActivationMismatch refuses a redirect hop whose body names another
 // activation than the command it continues. Nothing is sent.
 var errHopActivationMismatch = refusal("redirect hop targets another activation of the job")
+
+// errHopRouteMismatch refuses a redirect hop to another job or another route
+// than the command it continues. Nothing is sent.
+var errHopRouteMismatch = refusal("redirect hop targets another job or route")
 
 // errHopAfterUnknown refuses a redirect hop of an unfenced failure/error after
 // an earlier hop's unknown outcome, where no resend is allowed. Nothing is sent.
@@ -1517,4 +1793,12 @@ func (t *IdentityTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		return resp, err
 	}
 	return resp, &RequestIdentityError{LeaseToken: token, Err: err}
+}
+
+// CloseIdleConnections forwards to Base so http.Client.CloseIdleConnections
+// still reaches the underlying transport through this wrapper.
+func (t *IdentityTransport) CloseIdleConnections() {
+	if c, ok := t.Base.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
 }

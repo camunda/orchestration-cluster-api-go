@@ -42,6 +42,13 @@ _DO_PROBED = (
     "\t\tif request.URL != nil {\n"
     "\t\t\tp.url = request.URL.String()\n"
     "\t\t}\n"
+    "\t\t// Only a job command carries a lease token: skip the body scan for\n"
+"\t\t// every other request (e.g. large deployment uploads).\n"
+"\t\tif request.Method == http.MethodPost && request.URL != nil && isLeaseJobCommandPath(request.URL.Path) {\n"
+"\t\t\tp.leaseToken, p.tokenKnown = requestLeaseToken(request)\n"
+"\t\t} else {\n"
+"\t\t\tp.tokenKnown = true\n"
+"\t\t}\n"
     "\t}\n"
     "\tresp, err := c.cfg.HTTPClient.Do(request)\n"
     "\tif probe != nil && resp != nil {\n"
@@ -83,14 +90,56 @@ type sendProbe struct {
 	method string
 	url    string
 	status int
+	// leaseToken is the jobLeaseToken of the request sent, when tokenKnown
+	// (its body could be re-read). It travels with the request context, so
+	// the error of a job command carries the activation it targeted on every
+	// client path (SDK, custom and raw HTTP clients alike).
+	leaseToken string
+	tokenKnown bool
+}
+
+// requestLeaseToken returns the jobLeaseToken in req's body, and whether the
+// body could be read at all. A request without a body, or a readable body
+// without a token, reports "" and true.
+func requestLeaseToken(req *http.Request) (string, bool) {
+	if req.Body == nil || req.Body == http.NoBody {
+		return "", true
+	}
+	if req.GetBody == nil {
+		return "", false
+	}
+	body, err := req.GetBody()
+	if err != nil || body == nil {
+		return "", false
+	}
+	defer body.Close()
+	data, err := io.ReadAll(body)
+	if err != nil {
+		return "", false
+	}
+	if !bytes.Contains(data, []byte(`"jobLeaseToken"`)) {
+		return "", true
+	}
+	var b struct {
+		JobLeaseToken *string `json:"jobLeaseToken"`
+	}
+	if json.Unmarshal(data, &b) != nil {
+		return "", false
+	}
+	if b.JobLeaseToken == nil {
+		return "", true
+	}
+	return *b.JobLeaseToken, true
 }
 
 // sdkRequestError attributes an error to a request this client sent. Its
 // SDKRequest method lets the SDK tell an error from its own request (for
 // example a job command a handler sent) from one a handler got elsewhere.
 type sdkRequestError struct {
-	err    error
-	method string
+	err        error
+	leaseToken string
+	tokenKnown bool
+	method     string
 	url    string
 	status int
 }
@@ -105,6 +154,10 @@ func (e *sdkRequestError) SDKRequest() (method, url string) { return e.method, e
 // or 0 when no response arrived.
 func (e *sdkRequestError) SDKResponseStatus() int { return e.status }
 
+// SDKRequestLeaseToken returns the jobLeaseToken the request carried, and
+// whether it is known: the identity of the job activation the error belongs to.
+func (e *sdkRequestError) SDKRequestLeaseToken() (string, bool) { return e.leaseToken, e.tokenKnown }
+
 // withSendProbe returns ctx carrying a fresh send probe. A nil ctx (which
 // prepareRequest tolerates) becomes context.Background().
 func withSendProbe(ctx context.Context) (context.Context, *sendProbe) {
@@ -113,6 +166,22 @@ func withSendProbe(ctx context.Context) (context.Context, *sendProbe) {
 	}
 	p := &sendProbe{}
 	return context.WithValue(ctx, sendProbeKey{}, p), p
+}
+
+// isLeaseJobCommandPath matches the final path segments
+// /jobs/{key}/{completion,failure,error}, so a proxy base path containing
+// "/jobs/" (e.g. a deployment upload under /jobs/proxy/v2) skips the body scan.
+func isLeaseJobCommandPath(p string) bool {
+	segs := strings.Split(strings.TrimSuffix(p, "/"), "/")
+	n := len(segs)
+	if n < 3 || segs[n-3] != "jobs" || segs[n-2] == "" {
+		return false
+	}
+	switch segs[n-1] {
+	case "completion", "failure", "error":
+		return true
+	}
+	return false
 }
 
 // markUnsent is the single choke point for pre-send errors: every Execute
@@ -127,11 +196,11 @@ func markUnsent(p *sendProbe, err error) error {
 	if !p.sent {
 		return markPreSend(err)
 	}
-	var a interface{ SDKRequest() (string, string) }
-	if errors.As(err, &a) {
-		return err
-	}
-	return &sdkRequestError{err: err, method: p.method, url: p.url, status: p.status}
+	// Always attribute to this call's own probe: a nested or joined error may
+	// carry another request's attribution (e.g. a saved error of a previous
+	// lease), which must never decide this send's outcome.
+	return &sdkRequestError{err: err, method: p.method, url: p.url, status: p.status,
+		leaseToken: p.leaseToken, tokenKnown: p.tokenKnown}
 }
 
 """

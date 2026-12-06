@@ -122,7 +122,9 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		// Only the job-command trace wraps it, so a command sent through it
 		// is still attributed to the command (it adds no retries or auth).
 		hc := *cfg.HTTPClient
-		hc.Transport = &retry.TraceTransport{Base: hc.Transport, IsJobCommand: isJobCommand, Scope: cc.traceScope}
+		// The identity layer keeps a transport error's lease identity, as in
+		// the SDK chain.
+		hc.Transport = &retry.IdentityTransport{Base: &retry.TraceTransport{Base: hc.Transport, IsJobCommand: isJobCommand, Scope: cc.traceScope, NoRetry: true}}
 		oc.HTTPClient = &hc
 	} else {
 		oc.HTTPClient = &http.Client{Transport: &retry.TraceTransport{Base: rt, IsJobCommand: isJobCommand, Scope: cc.traceScope}}
@@ -180,7 +182,17 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 			return rbe
 		}
 		mapped := &APIError{Status: status, Body: body}
-		if resp.Request != nil && resp.Request.URL != nil {
+		// Prefer the attribution the generated client recorded for the request
+		// it sent: after a followed redirect resp.Request is the final hop,
+		// whose URL (and body) no longer identify the original command.
+		var sdkReq interface{ SDKRequest() (string, string) }
+		var sdkTok interface{ SDKRequestLeaseToken() (string, bool) }
+		if errors.As(err, &sdkReq) {
+			mapped.requestMethod, mapped.requestURL = sdkReq.SDKRequest()
+			if errors.As(err, &sdkTok) {
+				mapped.requestLeaseToken, mapped.requestTokenKnown = sdkTok.SDKRequestLeaseToken()
+			}
+		} else if resp.Request != nil && resp.Request.URL != nil {
 			mapped.requestURL = resp.Request.URL.String()
 			mapped.requestMethod = resp.Request.Method
 			mapped.requestLeaseToken, mapped.requestTokenKnown = retry.RequestLeaseToken(resp.Request)

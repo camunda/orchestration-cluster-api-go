@@ -934,6 +934,13 @@ func (c *CamundaClient) markUntracedRequestErr(err, cand error, job *Job) (error
 	default:
 		return err, false
 	}
+	if retry.RefusedAfterUnknown(cand) {
+		// A refused redirect hop of this command after an earlier hop's
+		// unknown outcome: the command may have been applied, so the worker
+		// must not send failJob after it.
+		return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, activation: job.ledger,
+			leaseToken: job.leaseToken, err: err, attempts: 1, unknown: true}, true
+	}
 	// Classify by cand, the request error attributed here, never by the
 	// whole join: a stale activation's refusal next to this activation's
 	// own unknown-outcome command must not decide this candidate.
@@ -956,8 +963,16 @@ func (c *CamundaClient) markUntracedRequestErr(err, cand error, job *Job) (error
 }
 
 // requestTokenOf returns the lease token recorded for the request err came
-// from (by the SDK transport chain or on its *APIError), and whether one was.
+// from, and whether one was. The generated client records the identity of
+// the request it sent (its send probe) on every client path: the SDK chain, a
+// custom WithHTTPClient client, and a raw Execute() call.
 func requestTokenOf(err error) (string, bool) {
+	var sdk interface{ SDKRequestLeaseToken() (string, bool) }
+	if errors.As(err, &sdk) {
+		if token, known := sdk.SDKRequestLeaseToken(); known {
+			return token, true
+		}
+	}
 	var ide *retry.RequestIdentityError
 	if errors.As(err, &ide) {
 		return ide.LeaseToken, true
