@@ -787,11 +787,18 @@ func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 			if branch == nil {
 				continue
 			}
-			if jce, own := c.markUntracedJobCommandErr(branch, job).(*jobCommandError); own {
-				if jce.display == nil {
-					jce.display = err
+			// Only this job's own command error ends the search: a branch
+			// that is (or wraps) another job's or activation's helper error
+			// is an ordinary handler error here.
+			if jce, own := ownJobCommandErr(c.markUntracedJobCommandErr(branch, job), job); own {
+				// Copy the marker: the branch's error may be shared (a helper
+				// error returned as is), and pointing its display at the
+				// join that contains it would make Error() recurse forever.
+				cp := *jce
+				if cp.display == nil {
+					cp.display = err
 				}
-				return jce
+				return &cp
 			}
 		}
 		return err

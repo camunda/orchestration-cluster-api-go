@@ -616,6 +616,24 @@ func TestJoinedLeaseErrorsAttributedPerBranch(t *testing.T) {
 			t.Errorf("%s: got %#v, want own unknown-outcome jobCommandError", name, got)
 		}
 	}
+	// Another job's helper error joined first must not end the search
+	// before this job's own unknown-outcome command error.
+	other := &jobCommandError{command: "completeJob", jobKey: "8", err: errors.New("other")}
+	got := c.markUntracedJobCommandErr(errors.Join(other, mk("lease-a")), job)
+	if jce, ok := got.(*jobCommandError); !ok || jce.jobKey != "9" || !jce.unknown {
+		t.Errorf("foreign helper first: got %#v, want own unknown-outcome jobCommandError", got)
+	}
+	// A shared own helper error joined in is copied, not mutated: setting
+	// its display to the join would make Error() recurse forever.
+	own := &jobCommandError{command: "completeJob", jobKey: "9", leaseToken: "lease-a", err: errors.New("own")}
+	joined := errors.Join(own, errors.New("cleanup"))
+	got = c.markUntracedJobCommandErr(joined, job)
+	if own.display != nil {
+		t.Errorf("shared helper error mutated")
+	}
+	if jce, ok := got.(*jobCommandError); !ok || jce == own || jce.Error() != joined.Error() {
+		t.Errorf("own helper join: got %#v", got)
+	}
 	if got := c.markUntracedJobCommandErr(errors.Join(mk("lease-b"), errors.New("x")), job); got != nil {
 		if _, own := got.(*jobCommandError); own {
 			t.Errorf("foreign-only join marked as own command error")
