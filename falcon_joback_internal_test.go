@@ -61,6 +61,10 @@ type ackGateway struct {
 	conns      int
 	ack        func(frame map[string]any) int
 	releaseAck chan struct{} // when non-nil, acks wait until it is closed
+
+	live     map[*websocket.Conn]struct{} // open sockets, closed at cleanup
+	closed   bool
+	handlers sync.WaitGroup // serve calls and their ack goroutines
 }
 
 func newAckGateway(t *testing.T, jobs int, ack func(map[string]any) int) *ackGateway {
@@ -74,7 +78,19 @@ func newAckGateway(t *testing.T, jobs int, ack func(map[string]any) int) *ackGat
 	})
 	mux.HandleFunc("/falcon", g.serve)
 	g.srv = httptest.NewServer(mux)
-	t.Cleanup(g.srv.Close)
+	// Hijacked WebSocket connections are not closed by srv.Close, so close
+	// every live socket and wait for the handlers and ack goroutines to exit;
+	// nothing outlives the test.
+	t.Cleanup(func() {
+		g.mu.Lock()
+		g.closed = true
+		for c := range g.live {
+			_ = c.CloseNow()
+		}
+		g.mu.Unlock()
+		g.handlers.Wait()
+		g.srv.Close()
+	})
 	return g
 }
 
@@ -83,8 +99,27 @@ func (g *ackGateway) serve(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	defer func() { _ = c.CloseNow() }()
-	ctx := r.Context()
+	g.mu.Lock()
+	if g.closed {
+		g.mu.Unlock()
+		_ = c.CloseNow()
+		return
+	}
+	if g.live == nil {
+		g.live = map[*websocket.Conn]struct{}{}
+	}
+	g.live[c] = struct{}{}
+	g.handlers.Add(1)
+	g.mu.Unlock()
+	defer g.handlers.Done()
+	ctx, cancel := context.WithCancel(r.Context())
+	defer func() {
+		cancel()
+		_ = c.CloseNow()
+		g.mu.Lock()
+		delete(g.live, c)
+		g.mu.Unlock()
+	}()
 	var wmu sync.Mutex
 	write := func(v any) {
 		data, _ := json.Marshal(v)
@@ -145,8 +180,10 @@ func (g *ackGateway) serve(w http.ResponseWriter, r *http.Request) {
 			g.mu.Lock()
 			g.commands = append(g.commands, f)
 			release := g.releaseAck
+			g.handlers.Add(1)
 			g.mu.Unlock()
 			go func() {
+				defer g.handlers.Done()
 				if release != nil {
 					select {
 					case <-release:
