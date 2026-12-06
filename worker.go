@@ -709,13 +709,16 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 	}
 	tc, ok := trace.FailedWithActivation(job.key, job.leaseToken, pruned)
 	if !ok {
-		if _, other := trace.FailedWith(job.key, pruned); other {
-			// A command the trace recorded for another activation of the
-			// job: an ordinary handler error for this one. The URL fallback
-			// must not reattribute it.
-			return err
+		// A request error the trace recorded for another activation of the
+		// job is an ordinary handler error for this one: the URL fallback
+		// must not reattribute it. Exclude it per request, not for the whole
+		// join, so this activation's own untraced command error joined with
+		// it is still attributed.
+		foreign := func(cand error) bool {
+			_, other := trace.FailedWith(job.key, cand)
+			return other
 		}
-		marked := c.markUntracedJobCommandErr(pruned, job)
+		marked := c.markUntracedJobCommandErr(pruned, job, foreign)
 		if _, own := ownJobCommandErr(marked, job); !own {
 			// Pruning serves attribution only: an error that is not this
 			// activation's own command error goes back unchanged, keeping
@@ -764,7 +767,7 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 // command may have been applied, so the worker must not send failJob after it.
 // It is marked as an own job-command error (logged once, with a warning for an
 // unknown outcome) and the worker sends nothing.
-func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
+func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job, skip func(error) bool) error {
 	// Only a POST can be a terminal job command; a failed GET (or other
 	// method) to a matching URL is an ordinary handler failure.
 	// Only an error attributed to a request this SDK sent counts: the
@@ -776,6 +779,9 @@ func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 	// saved error next to this activation's own): try each in tree order and
 	// attribute by the first that is this activation's own command.
 	for _, cand := range untracedRequestErrs(err) {
+		if skip != nil && skip(cand) {
+			continue
+		}
 		if marked, ok := c.markUntracedRequestErr(err, cand, job); ok {
 			return marked
 		}

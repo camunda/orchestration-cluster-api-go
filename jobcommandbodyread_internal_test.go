@@ -311,3 +311,48 @@ func TestForeignTracedJoinedWithCurrentUntracedNeverFailsJob(t *testing.T) {
 		})
 	}
 }
+
+// A generated CompleteJob 400 traced for another activation (lease A), joined
+// with an untraced completion timeout of this activation (lease B), must not
+// lead to failJob: the foreign trace is excluded per request, not for the
+// whole join.
+func TestForeignGeneratedTracedJoinedWithCurrentUntracedNeverFailsJob(t *testing.T) {
+	for _, comb := range []struct {
+		name string
+		f    func(foreign, current error) error
+	}{
+		{"join foreign first", func(f, c error) error { return errors.Join(f, c) }},
+		{"join current first", func(f, c error) error { return errors.Join(c, f) }},
+		{"wrapped join", func(f, c error) error { return fmt.Errorf("h: %w", errors.Join(f, c)) }},
+		{"multi %w", func(f, c error) error { return fmt.Errorf("%w; %w", f, c) }},
+	} {
+		t.Run(comb.name, func(t *testing.T) {
+			srv := newAckServer(t, http.StatusBadRequest)
+			c, _ := newAckClient(t, srv.URL)
+			jc := c.resolveJobCommandRetry(nil)
+			first := &Job{key: "9", retries: 3, leaseToken: "tok-a"}
+			var foreign error
+			vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+				foreign = c.CompleteJob(ctx, JobKey(j.key), JobCompletionRequest{})
+				return nil, foreign
+			}, first, jc)
+			if foreign == nil {
+				t.Fatal("generated completion succeeded, want 400")
+			}
+			c.restAck(context.Background(), first, vars, err, jc)
+			before := srv.failures.Load()
+
+			second := &Job{key: "9", retries: 3, leaseToken: "tok-b"}
+			vars, err = c.invokeHandler(context.Background(), func(ctx context.Context, _ *Job) (map[string]any, error) {
+				reqURL := srv.URL + "/v2/jobs/9/completion"
+				current := &testSDKRequestError{err: &url.Error{Op: "Post", URL: reqURL, Err: context.DeadlineExceeded},
+					method: http.MethodPost, url: reqURL}
+				return nil, comb.f(foreign, current)
+			}, second, jc)
+			c.restAck(context.Background(), second, vars, err, jc)
+			if got := srv.failures.Load() - before; got != 0 {
+				t.Fatalf("failJob sent %d times for activation 2, want 0", got)
+			}
+		})
+	}
+}
