@@ -945,11 +945,13 @@ func (c *CamundaClient) markTracedJobCommandErrOne(err error, job *Job, trace *r
 			// (OnUnknown) is this error's own too: its warning was the log.
 			// That holds only for an error from a request this trace recorded:
 			// a command sent without the trace (e.g. with context.Background())
-			// is never the warned command, so it keeps its own warning.
+			// is never the warned command, so it keeps its own warning. Nor is
+			// an error with a definite outcome (e.g. a 400): only an
+			// unknown-outcome error can be the command that was warned about.
 			if requestOutsideTrace(err, trace) {
 				return marked
 			}
-			if tc, found, claimed := trace.ClaimFailedKind(job.key, jobCommandSegment(jce.command)); found && (claimed || tc.UnknownWarned) {
+			if tc, found, claimed := trace.ClaimFailedKind(job.key, jobCommandSegment(jce.command)); found && (claimed || (tc.UnknownWarned && jce.unknown)) {
 				jce.attempts = tc.Result.Attempts
 				jce.unknown = jce.unknown || tc.Result.Unknown
 				jce.logged = jce.logged || !claimed

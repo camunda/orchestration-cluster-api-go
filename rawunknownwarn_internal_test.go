@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -126,5 +127,41 @@ func TestUntracedUnknownNotSilencedByWarnedTracedCommand(t *testing.T) {
 				t.Fatalf("warnings = %d, want 2 (one per command); log:\n%s", n, buf.String())
 			}
 		})
+	}
+}
+
+// A returned rejection (400) from a traced raw command is never the trace's
+// later, already-warned unknown-outcome command of the same kind: it keeps its
+// own failure log instead of adopting the other command's warning.
+func TestDefiniteErrorNotSilencedByLaterWarnedCommand(t *testing.T) {
+	srv := newAckServer(t, 400, 504, 504, 504, 504, 504, 504, 504, 504)
+	c, buf := newAckClient(t, srv.URL)
+	job := &Job{key: "9", retries: 3}
+	jc := c.resolveJobCommandRetry(nil)
+	send := func(ctx context.Context, key string) error {
+		resp, err := c.Raw().JobAPI.CompleteJob(ctx, JobKey(key)).JobCompletionRequest(JobCompletionRequest{}).Execute()
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+		return err
+	}
+	vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+		rejected := send(ctx, j.key)
+		if rejected == nil {
+			t.Fatal("first command succeeded, want a 400")
+		}
+		if e := send(ctx, j.key); e == nil {
+			t.Fatal("second command succeeded, want a 504")
+		}
+		return nil, rejected
+	}, job, jc)
+	before := buf.String()
+	c.restAck(context.Background(), job, vars, err, jc)
+	after := strings.TrimPrefix(buf.String(), before)
+	if n := countLines(buf.String(), "outcome unknown"); n != 1 {
+		t.Fatalf("unknown-outcome warnings = %d, want 1; log:\n%s", n, buf.String())
+	}
+	if countLines(after, "[ERROR] camunda completeJob failed") != 1 {
+		t.Fatalf("the returned 400 was not logged; log:\n%s", buf.String())
 	}
 }
