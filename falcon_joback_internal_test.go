@@ -337,6 +337,13 @@ func falconAckFixture(t *testing.T, g *ackGateway, ackTimeout time.Duration) *fa
 		t.Fatal(err)
 	}
 	t.Cleanup(sw.Close)
+	// Subscribe can return before the link sends its subscribe frame; wait
+	// for the gateway to record it so a command never races ahead of it.
+	waitUntil(t, "the gateway to record the subscription", func() bool {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		return g.conns > 0
+	})
 	return sw
 }
 
