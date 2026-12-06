@@ -48,6 +48,12 @@ type StreamWorker struct {
 	// A reconnect subscribes with only the remaining window, so replenishing
 	// those jobs later on the new socket never overgrants credits.
 	outstanding atomic.Int64
+	// creditMu orders credit grants against subscriptions: subConn is the
+	// socket whose subscribe frame already counted every replenished credit,
+	// so a credit is granted exactly once (by the subscribe snapshot or by a
+	// jobCredits frame on subConn, never both).
+	creditMu sync.Mutex
+	subConn  *conn
 }
 
 // Subscribe connects over the failover directory endpoints (≥1), subscribes to
@@ -121,15 +127,23 @@ func Subscribe(endpoints []string, d *Dialer, args SubscribeArgs) (*StreamWorker
 	}
 	hooks := linkHooks{
 		onFrame: onFrame,
-		onConnect: func(send func([]byte)) {
+		onConnect: func(c *conn) {
 			// A fresh socket starts with no credits granted: grant only the
 			// window not held by jobs from an earlier socket. Their credits are
 			// returned through Replenish as they settle.
+			w.creditMu.Lock()
+			defer w.creditMu.Unlock()
 			sub["jobCredits"] = max(credits-w.outstanding.Load(), 0)
 			subFrame, _ := json.Marshal(sub)
-			send(subFrame)
+			c.trySend(subFrame)
+			w.subConn = c
 		},
-		onDisconnect: w.onDisconnect,
+		onDisconnect: func() {
+			w.creditMu.Lock()
+			w.subConn = nil
+			w.creditMu.Unlock()
+			w.onDisconnect()
+		},
 	}
 	link, err := startLink(endpoints, d, hooks)
 	if err != nil {
@@ -155,10 +169,17 @@ func (w *StreamWorker) NextJob(ctx context.Context, wait time.Duration) (json.Ra
 }
 
 // Replenish grants the gateway n more delivery credits for this worker's job type.
+// A credit returned while no subscribed socket is live is granted by the next
+// subscription's snapshot instead, so it is never granted twice.
 func (w *StreamWorker) Replenish(n int64) {
+	w.creditMu.Lock()
+	defer w.creditMu.Unlock()
 	w.outstanding.Add(-n)
+	if w.subConn == nil {
+		return
+	}
 	frame, _ := json.Marshal(map[string]any{"type": "jobCredits", "jobType": w.jobType, "n": n})
-	_ = w.link.send(frame)
+	_ = sendOn(context.Background(), w.subConn, frame)
 }
 
 // jobAckTimeout bounds the wait for a job command's commandResult when the

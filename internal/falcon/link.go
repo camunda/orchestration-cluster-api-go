@@ -74,9 +74,9 @@ type baseFrame struct {
 type linkHooks struct {
 	// onFrame receives every non-heartbeat server frame as raw JSON.
 	onFrame func(raw []byte)
-	// onConnect is called right after each (re)connection with a sender bound to
-	// the fresh socket — used to (re)send a worker subscription on failover.
-	onConnect func(send func(data []byte))
+	// onConnect is called right after each (re)connection with the fresh
+	// socket — used to (re)send a worker subscription on failover.
+	onConnect func(c *conn)
 	// onDisconnect is called on every disconnect — used to fail in-flight waiters.
 	onDisconnect func()
 }
@@ -242,6 +242,11 @@ func sendOn(ctx context.Context, c *conn, data []byte) error {
 	if c.ctx.Err() != nil {
 		return errLinkClosed
 	}
+	if err := ctx.Err(); err != nil {
+		// Checked first: select picks randomly among ready cases, so a
+		// canceled caller could otherwise still enqueue.
+		return err
+	}
 	select {
 	case c.send <- data:
 		return nil
@@ -303,7 +308,7 @@ func (l *SupervisedLink) supervise(supCtx context.Context, d *Dialer, hooks link
 			sentReady = true
 		}
 		if hooks.onConnect != nil {
-			hooks.onConnect(c.trySend)
+			hooks.onConnect(c)
 		}
 
 		idle = l.pump(supCtx, c, hooks, idle)

@@ -67,3 +67,38 @@ func TestSendOnHonorsContext(t *testing.T) {
 		t.Fatalf("sendOn(dead) = %v", err)
 	}
 }
+
+func TestSendOnRejectsAlreadyCanceledContext(t *testing.T) {
+	cctx, ccancel := context.WithCancel(context.Background())
+	defer ccancel()
+	c := &conn{send: make(chan []byte, 8), ctx: cctx, cancel: ccancel}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for i := 0; i < 50; i++ {
+		if err := sendOn(ctx, c, []byte("x")); !errors.Is(err, context.Canceled) {
+			t.Fatalf("sendOn = %v, want Canceled", err)
+		}
+	}
+	if len(c.send) != 0 {
+		t.Fatalf("canceled caller enqueued %d frames", len(c.send))
+	}
+}
+
+func TestReplenishWithoutSubscribedSocketDefersToSnapshot(t *testing.T) {
+	w := &StreamWorker{jobType: "t"}
+	w.outstanding.Store(2)
+	// Returned before the new socket subscribed: no jobCredits frame may go
+	// out (the subscribe snapshot will include it).
+	w.Replenish(1)
+	if got := w.outstanding.Load(); got != 1 {
+		t.Fatalf("outstanding = %d, want 1", got)
+	}
+	cctx, ccancel := context.WithCancel(context.Background())
+	defer ccancel()
+	c := &conn{send: make(chan []byte, 8), ctx: cctx, cancel: ccancel}
+	w.subConn = c
+	w.Replenish(1)
+	if len(c.send) != 1 {
+		t.Fatalf("subscribed socket got %d credit frames, want 1", len(c.send))
+	}
+}
