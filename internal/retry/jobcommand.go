@@ -380,6 +380,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			// later response cannot erase it, and retry only where an unknown
 			// outcome may be retried.
 			result.Unknown = true
+			publishUnknown(resp, nil)
 			if !canRetryUnknown(t.peekBackoff(attempt)) {
 				return resp, nil
 			}
