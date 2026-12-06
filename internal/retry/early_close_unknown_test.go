@@ -29,7 +29,7 @@ func TestUnfinishedSuccessBodyNotifiesUnknown(t *testing.T) {
 			var warned []TracedCommand
 			trace := &CommandTrace{OnUnknown: func(c TracedCommand) { warned = append(warned, c) }}
 			ctx := WithCommandTrace(context.Background(), trace)
-			var body io.ReadCloser = io.NopCloser(strings.NewReader(`{"some":"body"}`))
+			body := io.NopCloser(strings.NewReader(`{"some":"body"}`))
 			if tc.name == "read failure" {
 				body = io.NopCloser(io.MultiReader(strings.NewReader(`{"a":`), failingReader{io.ErrUnexpectedEOF}))
 			}
