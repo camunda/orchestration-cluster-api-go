@@ -291,7 +291,7 @@ func (w *JobWorker) handleFalcon(ctx context.Context, sw *falcon.StreamWorker, j
 func (c *CamundaClient) falconAck(ctx context.Context, sw *falcon.StreamWorker, job *Job, vars map[string]any,
 	handlerErr error, jc JobCommandRetryConfig) error {
 	run := func(command string, send func(context.Context) error) error {
-		return c.runJobCommandLoop(ctx, job, command, jc, send, falconAttemptClass)
+		return c.runJobCommandLoop(ctx, job, command, jc, c.falconAttemptBudget(send), falconAttemptClass)
 	}
 	if handlerErr == nil && job.result != nil {
 		c.logger.Error("job result not sent: "+falconJobResultUnsupported, "job", job.Key())
@@ -317,6 +317,29 @@ func (c *CamundaClient) falconAck(ctx context.Context, sw *falcon.StreamWorker, 
 
 // falconAttemptClass classifies a failed command-stream job-command attempt
 // with the single job-command classifier, as the REST path does.
+// falconAttemptBudget splits the remaining ack deadline across the attempts
+// left, so a missing commandResult on one attempt cannot use up the whole
+// budget and leave nothing for the retry an unknown outcome calls for.
+func (c *CamundaClient) falconAttemptBudget(send func(context.Context) error) func(context.Context) error {
+	maxAttempts := max(c.cmdRetry.MaxAttempts, 1)
+	sent := 0
+	return func(ctx context.Context) error {
+		left := max(maxAttempts-sent, 1)
+		sent++
+		dl, ok := ctx.Deadline()
+		if !ok || left == 1 {
+			return send(ctx)
+		}
+		per := dl.Sub(c.clock.Now()) / time.Duration(left)
+		if per <= 0 {
+			return send(ctx)
+		}
+		actx, cancel := context.WithTimeout(ctx, per)
+		defer cancel()
+		return send(actx)
+	}
+}
+
 func falconAttemptClass(err error) attemptClass {
 	var ce *falcon.CommandError
 	switch {

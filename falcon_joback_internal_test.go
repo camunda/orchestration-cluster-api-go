@@ -159,6 +159,9 @@ func (g *ackGateway) serve(w http.ResponseWriter, r *http.Request) {
 					_ = c.CloseNow()
 					return
 				}
+				if st < 0 { // silently drop the commandResult
+					return
+				}
 				write(map[string]any{"type": "commandResult", "corr": f["corr"], "status": st})
 			}()
 		}
@@ -373,5 +376,31 @@ func TestFalconAttemptClass(t *testing.T) {
 		if got := falconAttemptClass(tc.err); got != tc.want {
 			t.Errorf("%v: got %+v, want %+v", tc.err, got, tc.want)
 		}
+	}
+}
+
+// A missing commandResult on the first attempt must leave budget for a retry:
+// the per-attempt ack wait is a share of the overall ack deadline.
+func TestFalconAckRetriesAfterAckTimeout(t *testing.T) {
+	var mu sync.Mutex
+	seen := 0
+	g := newAckGateway(t, 0, func(map[string]any) int {
+		mu.Lock()
+		defer mu.Unlock()
+		seen++
+		if seen == 1 {
+			return -1 // drop the first commandResult, keep the link
+		}
+		return 204
+	})
+	c, _ := newFalconAckClient(t, g)
+	sw := falconAckFixture(t, g, 0) // default 30s per-attempt ack timeout
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := c.falconAck(ctx, sw, &Job{key: "5", retries: 3}, nil, nil, c.resolveJobCommandRetry(nil)); err != nil {
+		t.Fatalf("falconAck = %v, want nil after a retried ack", err)
+	}
+	if cmds, _, _ := g.snapshot(); len(cmds) < 2 {
+		t.Fatalf("got %d completeJob frames, want a retry", len(cmds))
 	}
 }
