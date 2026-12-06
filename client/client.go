@@ -555,6 +555,22 @@ func withSendProbe(ctx context.Context) (context.Context, *sendProbe) {
 	return context.WithValue(ctx, sendProbeKey{}, p), p
 }
 
+// isLeaseJobCommandPath matches the final path segments
+// /jobs/{key}/{completion,failure,error}, so a proxy base path containing
+// "/jobs/" (e.g. a deployment upload under /jobs/proxy/v2) skips the body scan.
+func isLeaseJobCommandPath(p string) bool {
+	segs := strings.Split(strings.TrimSuffix(p, "/"), "/")
+	n := len(segs)
+	if n < 3 || segs[n-3] != "jobs" || segs[n-2] == "" {
+		return false
+	}
+	switch segs[n-1] {
+	case "completion", "failure", "error":
+		return true
+	}
+	return false
+}
+
 // markUnsent is the single choke point for pre-send errors: every Execute
 // method passes its error through it. An error returned before callAPI reached
 // HTTPClient.Do (server resolution, validation, prepareRequest, the Debug
@@ -567,10 +583,9 @@ func markUnsent(p *sendProbe, err error) error {
 	if !p.sent {
 		return markPreSend(err)
 	}
-	var a interface{ SDKRequest() (string, string) }
-	if errors.As(err, &a) {
-		return err
-	}
+	// Always attribute to this call's own probe: a nested or joined error may
+	// carry another request's attribution (e.g. a saved error of a previous
+	// lease), which must never decide this send's outcome.
 	return &sdkRequestError{err: err, method: p.method, url: p.url, status: p.status,
 		leaseToken: p.leaseToken, tokenKnown: p.tokenKnown}
 }
@@ -595,7 +610,7 @@ func (c *APIClient) callAPI(request *http.Request) (*http.Response, error) {
 		}
 		// Only a job command carries a lease token: skip the body scan for
 		// every other request (e.g. large deployment uploads).
-		if request.Method == http.MethodPost && request.URL != nil && strings.Contains(request.URL.Path, "/jobs/") {
+		if request.Method == http.MethodPost && request.URL != nil && isLeaseJobCommandPath(request.URL.Path) {
 			p.leaseToken, p.tokenKnown = requestLeaseToken(request)
 		} else {
 			p.tokenKnown = true
