@@ -951,6 +951,15 @@ func (c *CamundaClient) markTracedJobCommandErrOne(err error, job *Job, trace *r
 			if requestOutsideTrace(err, trace) {
 				return marked
 			}
+			// The error's own traced invocation, when the error names the
+			// call it came from, is matched exactly: its aggregated outcome
+			// (e.g. 504 then 400) is the one OnUnknown warned about.
+			if tc, found, claimed := trace.ClaimFailedOrigin(job.key, jobCommandSegment(jce.command), requestContextOf(err)); found {
+				jce.attempts = tc.Result.Attempts
+				jce.unknown = jce.unknown || tc.Result.Unknown
+				jce.logged = jce.logged || !claimed
+				return marked
+			}
 			if tc, found, claimed := trace.ClaimFailedKind(job.key, jobCommandSegment(jce.command)); found && (claimed || (tc.UnknownWarned && jce.unknown)) {
 				jce.attempts = tc.Result.Attempts
 				jce.unknown = jce.unknown || tc.Result.Unknown
@@ -1049,6 +1058,16 @@ func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 	}
 	return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, leaseToken: job.leaseToken, err: err,
 		attempts: 1, unknown: classifyRESTJobCommandErr(err) == jobCommandUnknown}
+}
+
+// requestContextOf returns the context of the generated-client call err came
+// from, or nil when err does not name one.
+func requestContextOf(err error) context.Context {
+	var sdk interface{ SDKRequestContext() context.Context }
+	if errors.As(err, &sdk) {
+		return sdk.SDKRequestContext()
+	}
+	return nil
 }
 
 // requestOutsideTrace reports whether err is known to come from a request

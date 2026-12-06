@@ -165,3 +165,33 @@ func TestDefiniteErrorNotSilencedByLaterWarnedCommand(t *testing.T) {
 		t.Fatalf("the returned 400 was not logged; log:\n%s", buf.String())
 	}
 }
+
+// A single raw command whose retries end in a definite status (504 then 400,
+// or 504 then retries exhausted on 503) has an aggregated unknown outcome:
+// the warning OnUnknown emitted for it is its log, so restAck must not log it
+// again as a definite failure.
+func TestMixedStatusRetryKeepsWarnedClaim(t *testing.T) {
+	for _, statuses := range [][]int{{504, 400}, {504, 503}} {
+		srv := newAckServer(t, statuses...)
+		c, buf := newAckClient(t, srv.URL)
+		job := &Job{key: "9", retries: 3}
+		jc := c.resolveJobCommandRetry(nil)
+		vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+			resp, err := c.Raw().JobAPI.CompleteJob(ctx, JobKey(j.key)).JobCompletionRequest(JobCompletionRequest{}).Execute()
+			if resp != nil && resp.Body != nil {
+				_ = resp.Body.Close()
+			}
+			if err == nil {
+				t.Fatal("command succeeded, want an error")
+			}
+			return nil, err
+		}, job, jc)
+		c.restAck(context.Background(), job, vars, err, jc)
+		if n := countLines(buf.String(), "outcome unknown"); n != 1 {
+			t.Fatalf("%v: unknown-outcome warnings = %d, want 1; log:\n%s", statuses, n, buf.String())
+		}
+		if n := countLines(buf.String(), "[ERROR] camunda completeJob failed"); n != 0 {
+			t.Fatalf("%v: command logged again as a definite failure; log:\n%s", statuses, buf.String())
+		}
+	}
+}

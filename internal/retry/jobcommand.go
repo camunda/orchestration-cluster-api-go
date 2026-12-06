@@ -428,6 +428,10 @@ type TracedCommand struct {
 	// helper is set for a command an activated-job helper sent: the helper
 	// logs its own failure, so OnUnknown never claims it.
 	helper bool
+	// origin is the context the command's first hop entered the trace with:
+	// the context of the generated-client call that sent it, so an error that
+	// call returned can be matched to its own traced command.
+	origin context.Context
 }
 
 // Outcome classifies the command with the single job-command classifier,
@@ -784,6 +788,28 @@ func (t *CommandTrace) ClaimFailedKind(jobKey, kind string) (tc TracedCommand, f
 	return TracedCommand{}, false, false
 }
 
+// ClaimFailedOrigin is ClaimFailedKind for the failed command of kind whose
+// generated-client call ran with origin (see SDKRequestContext): the exact
+// traced invocation a raw error came from. found is false when no such
+// command was recorded.
+func (t *CommandTrace) ClaimFailedOrigin(jobKey, kind string, origin context.Context) (tc TracedCommand, found, claimed bool) {
+	if t == nil || origin == nil {
+		return TracedCommand{}, false, false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := len(t.commands) - 1; i >= 0; i-- {
+		if c := &t.commands[i]; c.origin == origin && t.matches(c, jobKey) && c.Kind == kind && c.Failed {
+			if c.Logged {
+				return *c, true, false
+			}
+			c.Logged = true
+			return *c, true, true
+		}
+	}
+	return TracedCommand{}, false, false
+}
+
 // AttachResponseError records mapped as the error built from resp, so a traced
 // command that ended in resp is recognised by that error.
 func AttachResponseError(resp *http.Response, mapped error) {
@@ -998,6 +1024,7 @@ func traceJobCommand(req *http.Request, result *JobCommandResult, resp *http.Res
 	}
 	if inv := activeInvocation(req.Context()); inv != nil {
 		tc.invocation, tc.scope, tc.token, tc.command = inv.id, inv.res.scope, inv.res.token, inv.command
+		tc.origin = inv.origin
 		// A redirect hop may change the method or path; it is still the
 		// original command for the original activation.
 		tc.JobKey, tc.Kind = inv.res.jobKey, inv.kind
@@ -1049,6 +1076,8 @@ type invocation struct {
 	// continuation admission is single-use, so a resent clone of a hop's
 	// request is checked like any other command.
 	continued atomic.Bool
+	// origin is the request context the invocation started from.
+	origin context.Context
 }
 
 // activeInvocation returns the in-progress invocation ctx belongs to, or nil.
@@ -1211,6 +1240,7 @@ func (t *TraceTransport) roundTrip(req *http.Request) (*http.Response, error) {
 	inv := &invocation{id: invocations.Add(1), trace: tr,
 		res: reservation{scope: t.Scope, jobKey: jobKeyOf(req), token: leaseTokenOf(req)}, kind: jobCommandKind(req)}
 	inv.command = inv.id
+	inv.origin = req.Context()
 	continuation := uint64(0)
 	if prev != nil {
 		// Keep the original command's activation: the hop's own path and
@@ -1436,7 +1466,11 @@ func (t *CommandTrace) settleBody(resp *http.Response, r reservation, readErr er
 				c.Failed = true
 			}
 			if unknown {
+				// A body that ended before it was read to the end (cut
+				// short, or closed early) leaves even a 2xx outcome
+				// unknown: the command did not end in a known success.
 				c.Result.Unknown = true
+				c.Failed = true
 			}
 			if tc, ok := t.claimUnknownLocked(c); ok {
 				claimed = append(claimed, tc)
