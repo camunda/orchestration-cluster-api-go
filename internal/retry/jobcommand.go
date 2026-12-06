@@ -265,6 +265,21 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		return nil, &hopRefusedErr{base: errHopAfterUnknown, priorUnknown: true}
 	}
 
+	// publishUnknown records the command as soon as an attempt's outcome
+	// becomes unknown, before any error-body read or retry backoff, so
+	// OnUnknown warns without waiting for a stalled body or the retries. The
+	// final record (deferred above) updates the same entry in place; only a
+	// call inside a TraceTransport invocation is published early, as only
+	// those are matched for that update.
+	published := false
+	publishUnknown := func(resp *http.Response, err error) {
+		if published || activeInvocation(ctx) == nil {
+			return
+		}
+		published = true
+		traceJobCommand(req, result, resp, err)
+	}
+
 	var lastResp *http.Response
 	var lastErr error
 	for attempt := 0; attempt < max; attempt++ {
@@ -302,6 +317,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			outcome := Classify(Evidence{Err: err})
 			if outcome == OutcomeUnknown {
 				result.Unknown = true
+				publishUnknown(nil, err)
 			}
 			// Stop when the request itself is done; a transport-local
 			// deadline (e.g. ResponseHeaderTimeout) follows the retry rule.
@@ -333,6 +349,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		outcome := Classify(Evidence{Status: resp.StatusCode})
 		if outcome == OutcomeUnknown {
 			result.Unknown = true
+			publishUnknown(resp, nil)
 		}
 		var retryable bool
 		switch {
