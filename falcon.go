@@ -11,6 +11,7 @@ import (
 	"time"
 
 	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/auth"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/falcon"
 )
 
