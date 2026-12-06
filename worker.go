@@ -770,6 +770,15 @@ func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 	// joined ahead of this activation's own command error would hide it (and
 	// the worker would send failJob despite an unknown outcome).
 	for e := err; e != nil; e = errors.Unwrap(e) {
+		// A request-attribution wrapper (the generated client's request
+		// error, or an *APIError recording its request) is classified as a
+		// unit: its causes, joined or not, all belong to that request.
+		if _, attributed := e.(interface{ SDKRequest() (string, string) }); attributed {
+			break
+		}
+		if ae, isAPI := e.(*APIError); isAPI && ae.requestURL != "" {
+			break
+		}
 		multi, ok := e.(interface{ Unwrap() []error })
 		if !ok {
 			continue

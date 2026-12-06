@@ -603,6 +603,12 @@ func TestJoinedLeaseErrorsAttributedPerBranch(t *testing.T) {
 		"foreign first": errors.Join(mk("lease-b"), mk("lease-a")),
 		"own first":     errors.Join(mk("lease-a"), mk("lease-b")),
 		"wrapped":       fmt.Errorf("handler: %w", errors.Join(mk("lease-b"), mk("lease-a"))),
+		// A joined transport error inside one attributed request is that
+		// request's error as a unit.
+		"joined transport": &testLeasedRequestError{testSDKRequestError{err: errors.Join(errors.New("connection reset"), errors.New("cleanup failed")),
+			method: http.MethodPost, url: base + "/jobs/9/completion"}, "lease-a"},
+		"joined transport untokened": fmt.Errorf("h: %w", &testSDKRequestError{err: errors.Join(errors.New("reset"), errors.New("cleanup")),
+			method: http.MethodPost, url: base + "/jobs/9/completion"}),
 	} {
 		got := c.markUntracedJobCommandErr(err, job)
 		jce, ok := got.(*jobCommandError)
