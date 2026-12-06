@@ -757,3 +757,41 @@ func TestTraceTransportRecordsBodyReadFailure(t *testing.T) {
 		t.Fatal("clean end of body recorded as a command failure")
 	}
 }
+
+// Two requests whose bodies are cut short with the same shared sentinel
+// (io.ErrUnexpectedEOF, ErrResponseTooLarge) get distinct read errors: the
+// second request's error must not be attributed to the first's command, even
+// when joined with it.
+func TestBodyReadErrorsHavePerRequestIdentity(t *testing.T) {
+	for name, readErr := range map[string]error{
+		"unexpected EOF": io.ErrUnexpectedEOF,
+		"too large":      ErrResponseTooLarge,
+	} {
+		t.Run(name, func(t *testing.T) {
+			trA, trB := &CommandTrace{}, &CommandTrace{}
+			base := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				body := io.MultiReader(strings.NewReader(`{"ti`), errReader{readErr})
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(body), Request: r}, nil
+			})
+			read := func(tr *CommandTrace, key string) error {
+				resp, err := traceOnly(base).RoundTrip(jobReq(t, WithCommandTrace(context.Background(), tr), key))
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, rerr := io.ReadAll(resp.Body)
+				_ = resp.Body.Close()
+				return rerr
+			}
+			errA, errB := read(trA, "1"), read(trB, "1")
+			if !errors.Is(errA, readErr) || !errors.Is(errB, readErr) {
+				t.Fatalf("read errors lost their cause: %v, %v", errA, errB)
+			}
+			if _, ok := trA.FailedWith("1", errB); ok {
+				t.Fatal("another request's body read error attributed to this command")
+			}
+			if _, ok := trA.FailedWith("1", errors.Join(errA, errB)); !ok {
+				t.Fatal("own body read error not attributed")
+			}
+		})
+	}
+}

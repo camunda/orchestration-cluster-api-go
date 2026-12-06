@@ -1219,11 +1219,13 @@ func (b *tracedBody) Read(p []byte) (int, error) {
 				return 0, io.EOF
 			}
 			if n == 0 && err != nil {
+				err = b.unique(err)
 				b.settle(err, true)
 				return 0, err
 			}
-			b.settle(ErrResponseTooLarge, true)
-			return 0, ErrResponseTooLarge
+			err = b.unique(ErrResponseTooLarge)
+			b.settle(err, true)
+			return 0, err
 		}
 		if rem := maxBodySniff - b.read; int64(len(p)) > rem {
 			p = p[:rem]
@@ -1240,9 +1242,25 @@ func (b *tracedBody) Read(p []byte) (int, error) {
 		b.settle(nil, false)
 	default:
 		// A wrapped EOF or io.ErrUnexpectedEOF means the body was cut short.
+		// Shared sentinels (io.ErrUnexpectedEOF) get a per-request identity,
+		// recorded and returned alike, so a joined error of another request
+		// failing with the same sentinel is not attributed to this command.
+		err = b.unique(err)
 		b.settle(err, true)
 	}
 	return n, err
+}
+
+// unique wraps a body-read error in this request's identity.
+func (b *tracedBody) unique(err error) error {
+	var req *http.Request
+	if b.resp != nil {
+		req = b.resp.Request
+	}
+	if req == nil {
+		req = &http.Request{}
+	}
+	return uniqueRequestErr(req, err)
 }
 
 // Close settles the command (unknown if its body was not read to the end)
