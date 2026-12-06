@@ -1,0 +1,221 @@
+package camunda
+
+import (
+	"bytes"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/diag"
+)
+
+// TLS hardening (camunda/orchestration-cluster-api-go#325): the default
+// configuration must keep connecting whatever chain the server presents (P-256
+// included), and weak user-supplied material only produces a warning.
+
+type testKeyKind struct {
+	name string
+	gen  func(t *testing.T) crypto.Signer
+}
+
+func ecKey(c elliptic.Curve) func(t *testing.T) crypto.Signer {
+	return func(t *testing.T) crypto.Signer {
+		k, err := ecdsa.GenerateKey(c, rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+}
+
+func rsaKey(bits int) func(t *testing.T) crypto.Signer {
+	return func(t *testing.T) crypto.Signer {
+		k, err := rsa.GenerateKey(rand.Reader, bits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+}
+
+type testCert struct {
+	cert    *x509.Certificate
+	key     crypto.Signer
+	certPEM []byte
+	keyPEM  []byte
+}
+
+func issueCert(t *testing.T, tmpl *x509.Certificate, key crypto.Signer, parent *testCert) *testCert {
+	t.Helper()
+	signerCert, signerKey := tmpl, key
+	if parent != nil {
+		signerCert, signerKey = parent.cert, parent.key
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, signerCert, key.Public(), signerKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &testCert{
+		cert:    cert,
+		key:     key,
+		certPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+		keyPEM:  pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}),
+	}
+}
+
+func newTestCA(t *testing.T, key crypto.Signer) *testCert {
+	return issueCert(t, &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "test-ca"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+	}, key, nil)
+}
+
+func newTestLeaf(t *testing.T, ca *testCert, key crypto.Signer, usage x509.ExtKeyUsage) *testCert {
+	return issueCert(t, &x509.Certificate{
+		SerialNumber: big.NewInt(2),
+		Subject:      pkix.Name{CommonName: "leaf"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{usage},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+		DNSNames:     []string{"localhost"},
+	}, key, ca)
+}
+
+// TestDefaultTLSConfigConnectsToP256AndP384Chains: the SDK-built transport
+// must connect to servers whose CA is P-256 (still common in Camunda 8
+// deployments) as well as P-384 (CNSA 1.0), with mutual TLS.
+func TestDefaultTLSConfigConnectsToP256AndP384Chains(t *testing.T) {
+	for _, kk := range []testKeyKind{
+		{"P-256", ecKey(elliptic.P256())},
+		{"P-384", ecKey(elliptic.P384())},
+	} {
+		t.Run(kk.name, func(t *testing.T) {
+			ca := newTestCA(t, kk.gen(t))
+			srvLeaf := newTestLeaf(t, ca, kk.gen(t), x509.ExtKeyUsageServerAuth)
+			cliLeaf := newTestLeaf(t, ca, kk.gen(t), x509.ExtKeyUsageClientAuth)
+
+			srvPair, err := tls.X509KeyPair(srvLeaf.certPEM, srvLeaf.keyPEM)
+			if err != nil {
+				t.Fatal(err)
+			}
+			clientCAs := x509.NewCertPool()
+			clientCAs.AddCert(ca.cert)
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if len(r.TLS.PeerCertificates) == 0 {
+					w.WriteHeader(http.StatusUnauthorized)
+				}
+			}))
+			srv.TLS = &tls.Config{Certificates: []tls.Certificate{srvPair}, ClientCAs: clientCAs, ClientAuth: tls.RequireAndVerifyClientCert}
+			srv.StartTLS()
+			defer srv.Close()
+
+			cfg := &Config{
+				TLS:                 TLSConfig{Cert: string(cliLeaf.certPEM), Key: string(cliLeaf.keyPEM), CA: string(ca.certPEM)},
+				MaxIdleConns:        1,
+				MaxIdleConnsPerHost: 1,
+			}
+			base, err := buildBaseTransport(cfg)
+			if err != nil {
+				t.Fatalf("buildBaseTransport: %v", err)
+			}
+			assertNoPinnedTLS(t, "REST base transport", base.(*http.Transport).TLSClientConfig)
+			resp, err := (&http.Client{Transport: base}).Get(srv.URL)
+			if err != nil {
+				t.Fatalf("GET with %s chain: %v", kk.name, err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d, want 200", resp.StatusCode)
+			}
+		})
+	}
+}
+
+func TestWeakTLSKeyWarnings(t *testing.T) {
+	cases := []struct {
+		kind testKeyKind
+		weak string
+	}{
+		{testKeyKind{"P-256", ecKey(elliptic.P256())}, "ECDSA P-256"},
+		{testKeyKind{"RSA-2048", rsaKey(2048)}, "RSA-2048"},
+		{testKeyKind{"P-384", ecKey(elliptic.P384())}, ""},
+		{testKeyKind{"RSA-3072", rsaKey(3072)}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.kind.name, func(t *testing.T) {
+			ca := newTestCA(t, tc.kind.gen(t))
+			leaf := newTestLeaf(t, ca, tc.kind.gen(t), x509.ExtKeyUsageClientAuth)
+			tlsCfg := TLSConfig{Cert: string(leaf.certPEM), Key: string(leaf.keyPEM), CA: string(ca.certPEM)}
+
+			got := weakTLSKeyWarnings(tlsCfg)
+			if tc.weak == "" {
+				if len(got) != 0 {
+					t.Fatalf("warnings = %q, want none", got)
+				}
+			} else if len(got) != 2 || !strings.Contains(got[0], "client key is "+tc.weak) || !strings.Contains(got[1], "test-ca") || !strings.Contains(got[1], tc.weak) {
+				t.Fatalf("warnings = %q, want client key and CA flagged as %s", got, tc.weak)
+			}
+			// Never a rejection.
+			if _, err := buildTLSConfig(tlsCfg); err != nil {
+				t.Fatalf("buildTLSConfig rejected %s material: %v", tc.kind.name, err)
+			}
+		})
+	}
+}
+
+func TestWeakTLSKeyWarningsIgnoresUnconfiguredAndInvalid(t *testing.T) {
+	if got := weakTLSKeyWarnings(TLSConfig{}); got != nil {
+		t.Fatalf("unconfigured: %q", got)
+	}
+	if got := weakTLSKeyWarnings(TLSConfig{CA: "not pem", Cert: "x", Key: "y"}); got != nil {
+		t.Fatalf("invalid: %q", got)
+	}
+}
+
+// TestNewLogsOneWeakTLSKeyWarning: client construction logs exactly one
+// warning naming the key types, and still succeeds.
+func TestNewLogsOneWeakTLSKeyWarning(t *testing.T) {
+	ca := newTestCA(t, ecKey(elliptic.P256())(t))
+	leaf := newTestLeaf(t, ca, rsaKey(2048)(t), x509.ExtKeyUsageClientAuth)
+	var buf bytes.Buffer
+	logger := diag.New(diag.LevelWarn, &buf, LiveClock{})
+	logWeakTLSKeys(logger, TLSConfig{Cert: string(leaf.certPEM), Key: string(leaf.keyPEM), CA: string(ca.certPEM)})
+	out := buf.String()
+	if strings.Count(out, "\n") != 1 || !strings.Contains(out, "RSA-2048") || !strings.Contains(out, "ECDSA P-256") || !strings.Contains(out, "[WARN]") {
+		t.Fatalf("log = %q, want one WARN line naming RSA-2048 and ECDSA P-256", out)
+	}
+	t.Setenv("CAMUNDA_MTLS_CERT", string(leaf.certPEM))
+	t.Setenv("CAMUNDA_MTLS_KEY", string(leaf.keyPEM))
+	t.Setenv("CAMUNDA_MTLS_CA", string(ca.certPEM))
+	if _, err := New(WithNoAuth(), WithLogLevel(LogOff)); err != nil {
+		t.Fatalf("New rejected weak material: %v", err)
+	}
+}

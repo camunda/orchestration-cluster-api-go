@@ -331,6 +331,20 @@ The same material is applied to the REST transport, the OAuth token request,
 the gRPC streaming worker and the Falcon command stream, so a single
 configuration covers every connection the SDK opens.
 
+### Key strength (CNSA 1.0)
+
+For mTLS client keys and private CAs, use **ECDSA P-384 or RSA-3072 and up**
+(CNSA 1.0). Google Chrome stops trusting chains with an ECDSA P-256 CA key from
+2027-03-15, so treat P-256 as legacy. The SDK does not enforce this: it
+connects to every Camunda 8 cluster whatever chain the server presents, P-256
+included. When the material you configure contains an EC P-256 key or an RSA key
+under 3072 bits, the client logs one warning naming the key types at
+construction and carries on.
+
+The SDK deliberately does not pin key-exchange groups, cipher suites or TLS
+versions, so the hybrid post-quantum key exchange X25519MLKEM768 is negotiated
+whenever the server supports it (see below).
+
 ### Post-quantum TLS
 
 The SDK negotiates the hybrid post-quantum key exchange **X25519MLKEM768**

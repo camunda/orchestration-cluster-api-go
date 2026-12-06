@@ -103,6 +103,7 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 	bp := backpressure.New(backpressureProfile(cfg.BackpressureProfile), clk)
 	// The client is built after the transport chain, which logs through it.
 	cc := &CamundaClient{logger: diag.New(logLevel(cfg.LogLevel), nil, clk), traceScope: retry.NewScope(), activations: new(sync.Map)}
+	logWeakTLSKeys(cc.logger, cfg.TLS)
 
 	rt := transport.New(transport.Options{
 		Base:          base,
