@@ -83,7 +83,7 @@ func StartProducer(endpoints []string, d *Dialer) (*Producer, error) {
 	}
 	hooks := linkHooks{
 		onFrame:      p.onFrame,
-		onConnect:    func(func([]byte)) {}, // each Welcome re-grants a fresh credit window
+		onConnect:    func(*conn) {}, // each Welcome re-grants a fresh credit window
 		onDisconnect: p.onDisconnect,
 	}
 	link, err := startLink(endpoints, d, hooks)

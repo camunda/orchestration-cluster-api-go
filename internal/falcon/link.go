@@ -74,9 +74,9 @@ type baseFrame struct {
 type linkHooks struct {
 	// onFrame receives every non-heartbeat server frame as raw JSON.
 	onFrame func(raw []byte)
-	// onConnect is called right after each (re)connection with a sender bound to
-	// the fresh socket — used to (re)send a worker subscription on failover.
-	onConnect func(send func(data []byte))
+	// onConnect is called right after each (re)connection with the fresh
+	// socket — used to (re)send a worker subscription on failover.
+	onConnect func(c *conn)
 	// onDisconnect is called on every disconnect — used to fail in-flight waiters.
 	onDisconnect func()
 }
@@ -226,6 +226,37 @@ func (l *SupervisedLink) send(data []byte) error {
 	}
 }
 
+// writerConn returns the current live socket, or nil while disconnected.
+func (l *SupervisedLink) writerConn() *conn {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.writer
+}
+
+// sendOn enqueues a frame on socket c only (never a successor socket), bounded
+// by ctx. It errors if c is nil or dead, or ctx ends before the enqueue.
+func sendOn(ctx context.Context, c *conn, data []byte) error {
+	if c == nil {
+		return errLinkReconnecting
+	}
+	if c.ctx.Err() != nil {
+		return errLinkClosed
+	}
+	if err := ctx.Err(); err != nil {
+		// Checked first: select picks randomly among ready cases, so a
+		// canceled caller could otherwise still enqueue.
+		return err
+	}
+	select {
+	case c.send <- data:
+		return nil
+	case <-c.ctx.Done():
+		return errLinkClosed
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // close stops the supervisor and tears down the current socket.
 func (l *SupervisedLink) close() {
 	l.cancel()
@@ -277,7 +308,7 @@ func (l *SupervisedLink) supervise(supCtx context.Context, d *Dialer, hooks link
 			sentReady = true
 		}
 		if hooks.onConnect != nil {
-			hooks.onConnect(c.trySend)
+			hooks.onConnect(c)
 		}
 
 		idle = l.pump(supCtx, c, hooks, idle)

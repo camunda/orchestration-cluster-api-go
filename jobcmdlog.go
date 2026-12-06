@@ -197,6 +197,42 @@ func grpcNotApplied(err error) bool {
 // (see retry.JobCommandPolicy) and logs its outcome. It never fails the job.
 func (c *CamundaClient) runGRPCJobCommand(ctx context.Context, job *Job, command string, jc JobCommandRetryConfig,
 	send func(context.Context) error) {
+	_ = c.runJobCommandLoop(ctx, job, command, jc, send, grpcAttemptClass)
+}
+
+// attemptClass is what one failed job-command attempt means to the retry loop.
+type attemptClass struct {
+	// outcome is the attempt's classified outcome.
+	outcome jobCommandOutcome
+	// settledStatus is 404 (job not found) or 409 (stale lease), else 0.
+	settledStatus int
+	// notApplied means the command was certainly not processed: replay it.
+	notApplied bool
+	// canceled means the attempt ended because the send was canceled.
+	canceled bool
+	// final means the attempt must not be retried even if its outcome is
+	// unknown (e.g. a 500 the REST path also stops on).
+	final bool
+}
+
+func grpcAttemptClass(err error) attemptClass {
+	code := status.Code(err)
+	ac := attemptClass{outcome: classifyGRPCJobCommandErr(err), notApplied: grpcNotApplied(err), canceled: code == codes.Canceled}
+	switch code {
+	case codes.NotFound:
+		ac.settledStatus = http.StatusNotFound
+	case codes.FailedPrecondition:
+		ac.settledStatus = http.StatusConflict
+	}
+	return ac
+}
+
+// runJobCommandLoop sends a job command under the job-command retry rule and
+// logs its outcome; classify interprets a failed attempt for the transport.
+// It returns nil when the command succeeded or a retry settled it, else the
+// last attempt's error. It never fails the job.
+func (c *CamundaClient) runJobCommandLoop(ctx context.Context, job *Job, command string, jc JobCommandRetryConfig,
+	send func(context.Context) error, classify func(error) attemptClass) error {
 	fenced := job.leaseToken != ""
 	retryUnknown := fenced || command == "completeJob"
 	withinLease := jc.UnfencedFailAndError == UnfencedRetryWithinLease && !job.deadline.IsZero()
@@ -231,28 +267,23 @@ func (c *CamundaClient) runGRPCJobCommand(ctx context.Context, job *Job, command
 		attempt++
 		err = send(ctx)
 		if err == nil {
-			return
+			return nil
 		}
-		code := status.Code(err)
-		if attempt > 1 && (code == codes.NotFound || (fenced && code == codes.FailedPrecondition)) {
-			st := http.StatusNotFound
-			if code == codes.FailedPrecondition {
-				st = http.StatusConflict
-			}
-			logJobCommandSettledFor(c.logger, command, job.key, st, attempt)
-			return
+		ac := classify(err)
+		if attempt > 1 && (ac.settledStatus == http.StatusNotFound || (fenced && ac.settledStatus == http.StatusConflict)) {
+			logJobCommandSettledFor(c.logger, command, job.key, ac.settledStatus, attempt)
+			return nil
 		}
-		outcome := classifyGRPCJobCommandErr(err)
-		if outcome == jobCommandUnknown {
+		if ac.outcome == jobCommandUnknown {
 			sawUnknown = true
 		}
 		if ctx.Err() != nil {
 			break
 		}
-		if grpcNotApplied(err) {
+		if ac.notApplied {
 			continue
 		}
-		if outcome != jobCommandUnknown || code == codes.Canceled {
+		if ac.outcome != jobCommandUnknown || ac.canceled || ac.final {
 			break
 		}
 		if retryUnknown {
@@ -263,7 +294,8 @@ func (c *CamundaClient) runGRPCJobCommand(ctx context.Context, job *Job, command
 		}
 		break
 	}
-	c.logJobCommandFailure(command, job.key, aggregateOutcome(classifyGRPCJobCommandErr(err), sawUnknown), attempt, err)
+	c.logJobCommandFailure(command, job.key, aggregateOutcome(classify(err).outcome, sawUnknown), attempt, err)
+	return err
 }
 
 // aggregateOutcome reports an unknown outcome when any attempt was unknown and
