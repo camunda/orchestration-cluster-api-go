@@ -653,9 +653,42 @@ func TestTraceTransportDedupesByInvocation(t *testing.T) {
 	ctx := WithCommandTrace(context.Background(), tr)
 	tt := traceOnly(func(*http.Request) (*http.Response, error) { return nil, shared })
 	_, _ = tt.RoundTrip(jobReq(t, ctx, "1"))
-	_, _ = tt.RoundTrip(jobReq(t, ctx, "2"))
-	if _, ok := tr.FailedWith("2", shared); !ok {
+	_, err2 := tt.RoundTrip(jobReq(t, ctx, "2"))
+	if _, ok := tr.FailedWith("2", err2); !ok {
 		t.Fatalf("second command with an equal error was not recorded")
+	}
+}
+
+// Two commands failing with the same shared cause (context.DeadlineExceeded)
+// must each match only their own returned error, never the other's: the trace
+// records a per-request identity, not the bare shared cause.
+func TestTraceMatchesRequestIdentityNotSharedCause(t *testing.T) {
+	tr1, tr2 := &CommandTrace{}, &CommandTrace{}
+	tt := traceOnly(func(*http.Request) (*http.Response, error) { return nil, context.DeadlineExceeded })
+	_, err1 := tt.RoundTrip(jobReq(t, WithCommandTrace(context.Background(), tr1), "1"))
+	_, err2 := tt.RoundTrip(jobReq(t, WithCommandTrace(context.Background(), tr2), "1"))
+	if !errors.Is(err1, context.DeadlineExceeded) || !errors.Is(err2, context.DeadlineExceeded) {
+		t.Fatalf("returned errors lost their cause: %v / %v", err1, err2)
+	}
+	if errors.Is(err1, err2) || errors.Is(err2, err1) {
+		t.Fatalf("two requests' errors share an identity")
+	}
+	if _, ok := tr1.FailedWith("1", context.DeadlineExceeded); ok {
+		t.Fatalf("the bare shared cause matched a traced command")
+	}
+	if _, ok := tr1.FailedWith("1", err2); ok {
+		t.Fatalf("another request's error with the same cause matched")
+	}
+	if _, ok := tr1.FailedWith("1", errors.Join(err2, errors.New("x"))); ok {
+		t.Fatalf("a join holding only another request's error matched")
+	}
+	if _, ok := tr1.FailedWith("1", err1); !ok {
+		t.Fatalf("a request's own error did not match its traced command")
+	}
+	tr := tr2
+	joined := fmt.Errorf("wrapped: %w", err2)
+	if _, ok := tr.FailedWith("1", joined); !ok {
+		t.Fatalf("a wrapped own error did not match")
 	}
 }
 

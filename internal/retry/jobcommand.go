@@ -230,6 +230,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		result.Unknown = true
 	}
 	defer func() {
+		err = uniqueRequestErr(req, err)
 		traceJobCommand(req, result, resp, err)
 		carryHopEvidence(req, resp, hopEvidence{unknown: result.Unknown})
 	}()
@@ -1091,6 +1092,7 @@ func (t *TraceTransport) roundTrip(req *http.Request) (*http.Response, error) {
 	if outer := activeInvocation(req.Context()); outer != nil && outer.trace == tr {
 		resp, err := base.RoundTrip(req)
 		if !tr.hasInvocation(outer.id) {
+			err = uniqueRequestErr(req, err)
 			traceJobCommand(req, singleAttempt(resp, err), resp, err)
 		}
 		return resp, err
@@ -1148,6 +1150,7 @@ func (t *TraceTransport) roundTripOwned(base http.RoundTripper, req *http.Reques
 		// No inner retry layer recorded it (e.g. WithHTTPClient): classify
 		// the single attempt the same way the retry layer would, without
 		// retrying.
+		err = uniqueRequestErr(req, err)
 		traceJobCommand(req, singleAttempt(resp, err), resp, err)
 	}
 	if resp != nil && resp.Body != nil && resp.Body != http.NoBody {
@@ -1458,6 +1461,23 @@ func (e *RequestIdentityError) Temporary() bool {
 	return e.Timeout()
 }
 
+// uniqueRequestErr gives a job command's transport error an identity of its
+// own before the trace records it. Two requests can fail with the same shared
+// cause (context.DeadlineExceeded, a reused net error value); recording the
+// bare cause would let errors.Is match one request's error against the other's
+// traced command. A distinct *RequestIdentityError per request keeps the match
+// exact. An error that already is one is kept.
+func uniqueRequestErr(req *http.Request, err error) error {
+	if err == nil {
+		return nil
+	}
+	if _, ok := err.(*RequestIdentityError); ok {
+		return err
+	}
+	token, _ := RequestLeaseToken(req)
+	return &RequestIdentityError{LeaseToken: token, Err: err}
+}
+
 // IdentityTransport wraps the transport error of every POST to a job-command
 // path in a *RequestIdentityError carrying the request's lease token.
 type IdentityTransport struct {
@@ -1468,6 +1488,10 @@ type IdentityTransport struct {
 func (t *IdentityTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := t.Base.RoundTrip(req)
 	if err == nil || req.Method != http.MethodPost || !strings.Contains(req.URL.Path, "/jobs/") {
+		return resp, err
+	}
+	if _, ok := err.(*RequestIdentityError); ok {
+		// The retry layer already gave this request's error its identity.
 		return resp, err
 	}
 	token, known := RequestLeaseToken(req)
