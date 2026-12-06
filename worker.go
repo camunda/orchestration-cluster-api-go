@@ -553,6 +553,12 @@ func (c *CamundaClient) invokeHandler(ctx context.Context, h JobHandler, job *Jo
 	// cluster, sent with a shared context, neither blocks nor suppresses
 	// this job's commands.
 	trace := &retry.CommandTrace{Scope: c.traceScope}
+	// A command sent outside an activated-job helper (the raw or generated
+	// client) is warned about the moment its outcome becomes unknown, so a
+	// slow or blocked handler never delays or suppresses the warning.
+	trace.OnUnknown = func(tc retry.TracedCommand) {
+		c.logProvisionalUnknownJobCommand(jobCommandName(tc.Kind), tc.JobKey, tc.Result.Attempts)
+	}
 	// The job's own ledger: activated-job helpers record into it whatever
 	// context the handler passes them.
 	job.ledger = trace
@@ -1022,9 +1028,29 @@ func (c *CamundaClient) markTracedJobCommandErrOne(err error, job *Job, trace *r
 			// completion that failed with 400 before a raw retry with
 			// context.Background()), so adopting its claim would silence this
 			// new outcome. Fail loud: keep this error's own claim then.
-			if tc, found, claimed := trace.ClaimFailedKind(job.key, jobCommandSegment(jce.command)); found && claimed {
+			// A command already warned about when its outcome became unknown
+			// (OnUnknown) is this error's own too: its warning was the log.
+			// That holds only for an error from a request this trace recorded:
+			// a command sent without the trace (e.g. with context.Background())
+			// is never the warned command, so it keeps its own warning. Nor is
+			// an error with a definite outcome (e.g. a 400): only an
+			// unknown-outcome error can be the command that was warned about.
+			if requestOutsideTrace(err, trace) {
+				return marked
+			}
+			// The error's own traced invocation, when the error names the
+			// call it came from, is matched exactly: its aggregated outcome
+			// (e.g. 504 then 400) is the one OnUnknown warned about.
+			if tc, found, claimed := trace.ClaimFailedOrigin(job.key, jobCommandSegment(jce.command), requestSentWith(err)); found {
 				jce.attempts = tc.Result.Attempts
 				jce.unknown = jce.unknown || tc.Result.Unknown
+				jce.logged = jce.logged || !claimed
+				return marked
+			}
+			if tc, found, claimed := trace.ClaimFailedKind(job.key, jobCommandSegment(jce.command)); found && (claimed || (tc.UnknownWarned && jce.unknown)) {
+				jce.attempts = tc.Result.Attempts
+				jce.unknown = jce.unknown || tc.Result.Unknown
+				jce.logged = jce.logged || !claimed
 			}
 		}
 		return marked
@@ -1119,6 +1145,35 @@ func (c *CamundaClient) markUntracedJobCommandErr(err error, job *Job) error {
 	}
 	return &jobCommandError{command: jobCommandName(kind), jobKey: job.key, leaseToken: job.leaseToken, err: err,
 		attempts: 1, unknown: classifyRESTJobCommandErr(err) == jobCommandUnknown}
+}
+
+// requestSentWith returns a predicate reporting whether a transport-side
+// request context belongs to the generated-client call err came from, or nil
+// when err does not name one.
+func requestSentWith(err error) func(context.Context) bool {
+	var sdk interface {
+		SDKRequestSentWith(context.Context) bool
+	}
+	if errors.As(err, &sdk) {
+		return sdk.SDKRequestSentWith
+	}
+	return nil
+}
+
+// requestOutsideTrace reports whether err is known to come from a request
+// that was not sent with trace (so trace cannot have recorded it).
+func requestOutsideTrace(err error, trace *retry.CommandTrace) bool {
+	var sdk interface{ SDKRequestContext() context.Context }
+	if errors.As(err, &sdk) {
+		if ctx := sdk.SDKRequestContext(); ctx != nil {
+			return retry.FromContext(ctx) != trace
+		}
+	}
+	var apiErr *APIError
+	if errors.As(err, &apiErr) && apiErr.requestTraceKnown {
+		return apiErr.requestTrace != trace
+	}
+	return false
 }
 
 // requestTokenOf returns the lease token recorded for the request err came
@@ -1350,6 +1405,10 @@ func sleepCtx(ctx context.Context, clock Clock, d time.Duration) error {
 // workerJobCommandRetryKey carries a worker's job-command retry override into
 // its handler's context, so *ActivatedJob helpers use the worker's policy.
 type workerJobCommandRetryKey struct{}
+
+// errUnknownJobCommandOutcome is the cause logged for a job command sent
+// outside an activated-job helper when its outcome becomes unknown.
+var errUnknownJobCommandOutcome = errors.New("the command's outcome is unknown; it may have been applied")
 
 // warnUnloggedUnknown emits the aggregated unknown-outcome warning for a
 // failed handler command that nobody has logged yet, one per such command. The claim is atomic, so a

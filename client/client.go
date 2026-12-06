@@ -486,6 +486,9 @@ type sendProbe struct {
 	// client path (SDK, custom and raw HTTP clients alike).
 	leaseToken string
 	tokenKnown bool
+	// ctx is the context of the request sent: it tells the SDK which job
+	// command trace (if any) recorded the request.
+	ctx context.Context
 }
 
 // requestLeaseToken returns the jobLeaseToken in req's body, and whether the
@@ -532,6 +535,7 @@ type sdkRequestError struct {
 	method     string
 	url        string
 	status     int
+	ctx        context.Context
 }
 
 func (e *sdkRequestError) Error() string { return e.err.Error() }
@@ -547,6 +551,23 @@ func (e *sdkRequestError) SDKResponseStatus() int { return e.status }
 // SDKRequestLeaseToken returns the jobLeaseToken the request carried, and
 // whether it is known: the identity of the job activation the error belongs to.
 func (e *sdkRequestError) SDKRequestLeaseToken() (string, bool) { return e.leaseToken, e.tokenKnown }
+
+// SDKRequestContext returns the context the request was sent with, so the SDK
+// can tell which job command trace (if any) recorded it.
+func (e *sdkRequestError) SDKRequestContext() context.Context { return e.ctx }
+
+// SDKRequestSentWith reports whether ctx is (or derives from) the context of
+// the request that produced the error. The HTTP client may wrap the request's
+// context (e.g. with its Timeout deadline) before a transport sees it, so a
+// transport-side context is matched by the call's own send probe, not by
+// identity.
+func (e *sdkRequestError) SDKRequestSentWith(ctx context.Context) bool {
+	if ctx == nil || e.ctx == nil {
+		return false
+	}
+	p, _ := e.ctx.Value(sendProbeKey{}).(*sendProbe)
+	return p != nil && ctx.Value(sendProbeKey{}) == p
+}
 
 // withSendProbe returns ctx carrying a fresh send probe. A nil ctx (which
 // prepareRequest tolerates) becomes context.Background().
@@ -575,7 +596,7 @@ func markUnsent(p *sendProbe, err error) error {
 		return err
 	}
 	return &sdkRequestError{err: err, method: p.method, url: p.url, status: p.status,
-		leaseToken: p.leaseToken, tokenKnown: p.tokenKnown}
+		leaseToken: p.leaseToken, tokenKnown: p.tokenKnown, ctx: p.ctx}
 }
 
 // callAPI do the request.
@@ -592,6 +613,7 @@ func (c *APIClient) callAPI(request *http.Request) (*http.Response, error) {
 	probe, _ := request.Context().Value(sendProbeKey{}).(*sendProbe)
 	if p := probe; p != nil {
 		p.sent = true
+		p.ctx = request.Context()
 		p.method = request.Method
 		if request.URL != nil {
 			p.url = request.URL.String()
