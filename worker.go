@@ -217,10 +217,20 @@ func (w *JobWorker) runFalcon(ctx context.Context, caps *falcon.Caps) error {
 	}
 	defer sw.Close()
 
+	// slots bounds in-flight jobs plus unacknowledged job commands by
+	// maxConcurrent: a slot (and the job's delivery credit) is returned only
+	// once the job's command is settled by its commandResult.
+	slots := make(chan struct{}, max(w.maxConcurrent, 1))
 	var wg sync.WaitGroup
 	for ctx.Err() == nil {
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+			continue
+		}
 		raw, ok := sw.NextJob(ctx, 500*time.Millisecond)
 		if !ok {
+			<-slots
 			continue
 		}
 		var ajr camundaapi.ActivatedJobResult
@@ -229,6 +239,7 @@ func (w *JobWorker) runFalcon(ctx context.Context, caps *falcon.Caps) error {
 			// replenish the consumed credit, and skip rather than losing the slot
 			// silently. The raw payload is omitted as it may be large or sensitive.
 			w.client.logger.Warn("falcon: skipping undecodable job frame", "type", w.jobType, "error", err)
+			<-slots
 			sw.Replenish(1)
 			continue
 		}
@@ -239,6 +250,9 @@ func (w *JobWorker) runFalcon(ctx context.Context, caps *falcon.Caps) error {
 			defer wg.Done()
 			defer untrack()
 			w.handleFalcon(ctx, sw, job)
+			// Settled: free the slot, then return the job's delivery credit.
+			<-slots
+			sw.Replenish(1)
 		}()
 	}
 	wg.Wait()
@@ -250,8 +264,11 @@ func (w *JobWorker) runFalcon(ctx context.Context, caps *falcon.Caps) error {
 const falconJobResultUnsupported = "Job results (user task corrections/denial, ad-hoc sub-process results) " +
 	"cannot be sent over the FALCON command stream; set CAMUNDA_FORCE_REST=true to use the REST transport"
 
-// handleFalcon runs the handler and acknowledges the job over the command stream.
-// Each ack (complete/fail/throw) replenishes one delivery credit.
+// handleFalcon runs the handler and acknowledges the job over the command
+// stream. It returns once the acknowledgement is settled by its commandResult
+// (or its retries end); the caller then frees the slot and replenishes one
+// delivery credit. Job commands follow the same retry rule as the REST and
+// gRPC paths: a lost link or a missing ack is an unknown outcome, never success.
 //
 // The command stream's completeJob frame has no result field, so a completion
 // carrying a job result fails the job instead. Completing it without the result
@@ -259,30 +276,66 @@ const falconJobResultUnsupported = "Job results (user task corrections/denial, a
 func (w *JobWorker) handleFalcon(ctx context.Context, sw *falcon.StreamWorker, job *Job) {
 	vars, err := w.client.invokeHandler(ctx, w.handler, job, w.jobCmd)
 	if jce, ok := ownJobCommandErr(err, job); ok {
-		// No ack frame follows, so return the job's delivery credit here.
 		w.client.logOwnJobCommandErr(job, jce)
-		sw.Replenish(1)
 		return
 	}
-	if err == nil && job.result != nil {
-		w.client.logger.Error("job result not sent: "+falconJobResultUnsupported, "job", job.Key())
-		sw.Fail(job.Key(), max(job.Retries()-1, 0), falconJobResultUnsupported)
-		return
+	// As on REST: acknowledge even while the worker shuts down, bounded by its
+	// own timeout.
+	ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	_ = w.client.falconAck(ackCtx, sw, job, vars, err, w.jobCmd)
+}
+
+// falconAck sends the job's terminal command over the command stream under the
+// job-command retry rule and returns its settled error (nil on success).
+func (c *CamundaClient) falconAck(ctx context.Context, sw *falcon.StreamWorker, job *Job, vars map[string]any,
+	handlerErr error, jc JobCommandRetryConfig) error {
+	run := func(command string, send func(context.Context) error) error {
+		return c.runJobCommandLoop(ctx, job, command, jc, send, falconAttemptClass)
 	}
-	if err != nil {
+	if handlerErr == nil && job.result != nil {
+		c.logger.Error("job result not sent: "+falconJobResultUnsupported, "job", job.Key())
+		return run("failJob", func(ctx context.Context) error {
+			return sw.Fail(ctx, job.Key(), max(job.Retries()-1, 0), falconJobResultUnsupported)
+		})
+	}
+	if handlerErr != nil {
 		var bpmn *BpmnError
-		if errors.As(err, &bpmn) {
-			sw.ThrowError(job.Key(), bpmn.Code, bpmn.Message, bpmn.Variables)
-			return
+		if errors.As(handlerErr, &bpmn) {
+			return run("throwError", func(ctx context.Context) error {
+				return sw.ThrowError(ctx, job.Key(), bpmn.Code, bpmn.Message, bpmn.Variables)
+			})
 		}
-		retries := job.Retries() - 1
-		if retries < 0 {
-			retries = 0
-		}
-		sw.Fail(job.Key(), retries, err.Error())
-		return
+		return run("failJob", func(ctx context.Context) error {
+			return sw.Fail(ctx, job.Key(), max(job.Retries()-1, 0), handlerErr.Error())
+		})
 	}
-	sw.Complete(job.Key(), vars)
+	return run("completeJob", func(ctx context.Context) error {
+		return sw.Complete(ctx, job.Key(), vars)
+	})
+}
+
+// falconAttemptClass classifies a failed command-stream job-command attempt
+// with the single job-command classifier, as the REST path does.
+func falconAttemptClass(err error) attemptClass {
+	var ce *falcon.CommandError
+	switch {
+	case errors.As(err, &ce):
+		ac := attemptClass{outcome: classifyRESTJobCommandStatus(ce.Status)}
+		switch retry.Classify(retry.Evidence{Status: ce.Status}) {
+		case retry.OutcomeNotApplied:
+			ac.notApplied = true
+		case retry.OutcomeRejected:
+			if ce.Status == http.StatusNotFound || ce.Status == http.StatusConflict {
+				ac.settledStatus = ce.Status
+			}
+		}
+		return ac
+	case errors.Is(err, falcon.ErrNotSent):
+		return attemptClass{outcome: jobCommandFailed, notApplied: true}
+	}
+	// Sent, but no commandResult: link lost, ack timeout or cancellation.
+	return attemptClass{outcome: jobCommandUnknown, canceled: errors.Is(err, context.Canceled)}
 }
 
 // slotGate tracks a worker's in-flight jobs and wakes the poll loop when enough

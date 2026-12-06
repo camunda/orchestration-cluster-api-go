@@ -3,6 +3,10 @@ package falcon
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -12,7 +16,10 @@ const maxJobCredits = 4096
 
 // SubscribeArgs configures a command-stream job subscription.
 type SubscribeArgs struct {
-	JobType        string
+	JobType string
+	// AckTimeout bounds the wait for a job command's commandResult; zero uses
+	// a 30s default. Without an ack the command's outcome is unknown.
+	AckTimeout     time.Duration
 	JobCredits     int64
 	FetchVariables []string
 	TimeoutMs      int64
@@ -31,6 +38,11 @@ type StreamWorker struct {
 	link    *SupervisedLink
 	jobs    chan json.RawMessage
 	jobType string
+
+	nextCorr   atomic.Uint64
+	ackTimeout time.Duration
+	mu         sync.Mutex
+	pending    map[uint64]chan jobAck
 }
 
 // Subscribe connects over the failover directory endpoints (≥1), subscribes to
@@ -47,14 +59,33 @@ func Subscribe(endpoints []string, d *Dialer, args SubscribeArgs) (*StreamWorker
 	if credits > maxJobCredits {
 		credits = maxJobCredits
 	}
-	w := &StreamWorker{jobs: make(chan json.RawMessage, int(credits)), jobType: args.JobType}
+	ackTimeout := args.AckTimeout
+	if ackTimeout <= 0 {
+		ackTimeout = jobAckTimeout
+	}
+	w := &StreamWorker{
+		jobs:       make(chan json.RawMessage, int(credits)),
+		jobType:    args.JobType,
+		ackTimeout: ackTimeout,
+		pending:    map[uint64]chan jobAck{},
+	}
 
 	onFrame := func(raw []byte) {
 		var f struct {
-			Type string          `json:"type"`
-			Job  json.RawMessage `json:"job"`
+			Type   string          `json:"type"`
+			Job    json.RawMessage `json:"job"`
+			Corr   uint64          `json:"corr"`
+			Status int             `json:"status"`
+			Body   json.RawMessage `json:"body"`
 		}
-		if json.Unmarshal(raw, &f) != nil || f.Type != "job" || len(f.Job) == 0 {
+		if json.Unmarshal(raw, &f) != nil {
+			return
+		}
+		if f.Type == "commandResult" {
+			w.onCommandResult(f.Corr, f.Status, f.Body)
+			return
+		}
+		if f.Type != "job" || len(f.Job) == 0 {
 			return
 		}
 		select {
@@ -87,7 +118,7 @@ func Subscribe(endpoints []string, d *Dialer, args SubscribeArgs) (*StreamWorker
 	hooks := linkHooks{
 		onFrame:      onFrame,
 		onConnect:    func(send func([]byte)) { send(subFrame) },
-		onDisconnect: func() {},
+		onDisconnect: w.onDisconnect,
 	}
 	link, err := startLink(endpoints, d, hooks)
 	if err != nil {
@@ -118,41 +149,146 @@ func (w *StreamWorker) Replenish(n int64) {
 	_ = w.link.send(frame)
 }
 
-// Complete completes a job (fire-and-forget) and replenishes one delivery credit.
-func (w *StreamWorker) Complete(jobKey string, variables map[string]any) {
-	frame := map[string]any{"type": "completeJob", "corr": 0, "jobKey": jobKey}
+// jobAckTimeout bounds the wait for a job command's commandResult when the
+// caller's context carries no earlier deadline.
+const jobAckTimeout = 30 * time.Second
+
+// CommandError is a non-2xx commandResult for a job command.
+type CommandError struct {
+	Command string
+	Status  int
+	Body    string
+}
+
+func (e *CommandError) Error() string {
+	return fmt.Sprintf("camunda: falcon %s failed with status %d: %s", e.Command, e.Status, e.Body)
+}
+
+// SDKResponseStatus reports the status the gateway answered with.
+func (e *CommandError) SDKResponseStatus() int { return e.Status }
+
+// ErrNotSent marks a job command that never left the client (the link had no
+// live socket), so it was certainly not applied.
+var ErrNotSent = errors.New("camunda: falcon job command not sent")
+
+// ErrOutcomeUnknown marks a job command that was sent but whose commandResult
+// never arrived (the link dropped, or the ack timed out): it may have been
+// applied.
+var ErrOutcomeUnknown = errors.New("camunda: falcon job command outcome unknown")
+
+type jobAck struct {
+	status int
+	body   json.RawMessage
+}
+
+// Complete completes a job and waits for the gateway's commandResult.
+func (w *StreamWorker) Complete(ctx context.Context, jobKey string, variables map[string]any) error {
+	frame := map[string]any{"type": "completeJob", "jobKey": jobKey}
 	if len(variables) > 0 {
 		frame["variables"] = variables
 	}
-	payload, _ := json.Marshal(frame)
-	_ = w.link.send(payload)
-	w.Replenish(1)
+	return w.command(ctx, "completeJob", frame)
 }
 
-// Fail fails a job (fire-and-forget) and replenishes one delivery credit.
-func (w *StreamWorker) Fail(jobKey string, retries int32, errorMessage string) {
-	frame := map[string]any{"type": "failJob", "corr": 0, "jobKey": jobKey, "retries": retries}
+// Fail fails a job and waits for the gateway's commandResult.
+func (w *StreamWorker) Fail(ctx context.Context, jobKey string, retries int32, errorMessage string) error {
+	frame := map[string]any{"type": "failJob", "jobKey": jobKey, "retries": retries}
 	if errorMessage != "" {
 		frame["errorMessage"] = errorMessage
 	}
-	payload, _ := json.Marshal(frame)
-	_ = w.link.send(payload)
-	w.Replenish(1)
+	return w.command(ctx, "failJob", frame)
 }
 
-// ThrowError throws a BPMN error from a job (fire-and-forget) and replenishes one
-// delivery credit.
-func (w *StreamWorker) ThrowError(jobKey, errorCode, errorMessage string, variables map[string]any) {
-	frame := map[string]any{"type": "throwError", "corr": 0, "jobKey": jobKey, "errorCode": errorCode}
+// ThrowError throws a BPMN error from a job and waits for the gateway's
+// commandResult.
+func (w *StreamWorker) ThrowError(ctx context.Context, jobKey, errorCode, errorMessage string, variables map[string]any) error {
+	frame := map[string]any{"type": "throwError", "jobKey": jobKey, "errorCode": errorCode}
 	if errorMessage != "" {
 		frame["errorMessage"] = errorMessage
 	}
 	if len(variables) > 0 {
 		frame["variables"] = variables
 	}
-	payload, _ := json.Marshal(frame)
-	_ = w.link.send(payload)
-	w.Replenish(1)
+	return w.command(ctx, "throwError", frame)
+}
+
+// command sends one job command with a fresh non-zero corr and settles only on
+// its matching commandResult. It returns nil on 2xx, a *CommandError on any
+// other status, an ErrNotSent-wrapped error when nothing was sent, and an
+// ErrOutcomeUnknown-wrapped error on link loss, timeout or cancellation after
+// send. It never replenishes a delivery credit: the caller does, once settled.
+func (w *StreamWorker) command(ctx context.Context, name string, frame map[string]any) error {
+	corr := w.nextCorr.Add(1)
+	frame["corr"] = corr
+	payload, err := json.Marshal(frame)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrNotSent, err)
+	}
+	ch := make(chan jobAck, 1)
+	w.mu.Lock()
+	w.pending[corr] = ch
+	w.mu.Unlock()
+	if err := w.link.send(payload); err != nil {
+		w.discard(corr)
+		return fmt.Errorf("%w: %w", ErrNotSent, err)
+	}
+	timer := time.NewTimer(w.ackTimeout) //nolint:forbidigo // an I/O bound, not cadence: engine time would misfire it
+	defer timer.Stop()
+	select {
+	case ack, ok := <-ch:
+		if !ok {
+			return fmt.Errorf("%w: %s: link lost before commandResult: %w", ErrOutcomeUnknown, name, errLinkClosed)
+		}
+		if ack.status >= 200 && ack.status < 300 {
+			return nil
+		}
+		return &CommandError{Command: name, Status: ack.status, Body: bodyString(ack.body)}
+	case <-ctx.Done():
+		w.discard(corr)
+		return fmt.Errorf("%w: %s: %w", ErrOutcomeUnknown, name, ctx.Err())
+	case <-timer.C:
+		w.discard(corr)
+		return fmt.Errorf("%w: %s: no commandResult within %s", ErrOutcomeUnknown, name, w.ackTimeout)
+	}
+}
+
+func (w *StreamWorker) discard(corr uint64) {
+	w.mu.Lock()
+	delete(w.pending, corr)
+	w.mu.Unlock()
+}
+
+func (w *StreamWorker) onCommandResult(corr uint64, status int, body json.RawMessage) {
+	w.mu.Lock()
+	ch := w.pending[corr]
+	delete(w.pending, corr)
+	w.mu.Unlock()
+	if ch == nil {
+		return
+	}
+	if status == 0 {
+		status = 500
+	}
+	ch <- jobAck{status: status, body: body}
+}
+
+// onDisconnect fails every unacknowledged command with an unknown outcome:
+// a commandResult can never arrive for it on the new socket.
+func (w *StreamWorker) onDisconnect() {
+	w.mu.Lock()
+	pending := w.pending
+	w.pending = map[uint64]chan jobAck{}
+	w.mu.Unlock()
+	for _, ch := range pending {
+		close(ch)
+	}
+}
+
+// Pending reports the number of job commands awaiting their commandResult.
+func (w *StreamWorker) Pending() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return len(w.pending)
 }
 
 // Close tears down the worker's link.

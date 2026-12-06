@@ -322,6 +322,7 @@ func TestStreamWorkerReceivesAndCompletes(t *testing.T) {
 			}
 			if f["type"] == "completeJob" {
 				gotComplete <- f
+				_ = writeJSON(ctx, c, map[string]any{"type": "commandResult", "corr": f["corr"], "status": 204})
 			}
 		}
 	})
@@ -350,9 +351,14 @@ func TestStreamWorkerReceivesAndCompletes(t *testing.T) {
 		t.Fatalf("unexpected job payload: %v (err=%v)", decoded, err)
 	}
 
-	w.Complete("777", map[string]any{"ok": true})
+	if err := w.Complete(context.Background(), "777", map[string]any{"ok": true}); err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
 	select {
 	case f := <-gotComplete:
+		if corr, _ := f["corr"].(float64); corr == 0 {
+			t.Errorf("completeJob carries no non-zero corr: %v", f)
+		}
 		if f["jobKey"] != "777" {
 			t.Errorf("completeJob for wrong key: %v", f)
 		}
@@ -378,6 +384,7 @@ func TestStreamWorkerFailsAndThrowsErrors(t *testing.T) {
 			}
 			if frame["type"] == "failJob" || frame["type"] == "throwError" {
 				frames <- frame
+				_ = writeJSON(ctx, c, map[string]any{"type": "commandResult", "corr": frame["corr"], "status": 204})
 			}
 		}
 	})
@@ -397,8 +404,13 @@ func TestStreamWorkerFailsAndThrowsErrors(t *testing.T) {
 		t.Fatal("gateway did not receive the subscribe frame")
 	}
 
-	worker.Fail("job-1", 2, "temporary failure")
-	worker.ThrowError("job-2", "OUT_OF_STOCK", "inventory unavailable", map[string]any{"sku": "mug"})
+	if err := worker.Fail(context.Background(), "job-1", 2, "temporary failure"); err != nil {
+		t.Fatalf("Fail: %v", err)
+	}
+	if err := worker.ThrowError(context.Background(), "job-2", "OUT_OF_STOCK", "inventory unavailable",
+		map[string]any{"sku": "mug"}); err != nil {
+		t.Fatalf("ThrowError: %v", err)
+	}
 
 	got := map[string]map[string]any{}
 	for range 2 {
