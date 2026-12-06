@@ -195,3 +195,35 @@ func TestMixedStatusRetryKeepsWarnedClaim(t *testing.T) {
 		}
 	}
 }
+
+// A caller-supplied HTTP client with a Timeout wraps the request's context
+// with a deadline before the trace sees it; the raw error is still matched to
+// its own traced command (not a later one of the same kind), so the command
+// warned about is not logged a second time.
+func TestRawUnknownWarnedOnceWithClientTimeout(t *testing.T) {
+	srv := newAckServer(t, 504, 400)
+	c, buf := newAckClient(t, srv.URL, WithHTTPClient(&http.Client{Timeout: time.Minute}))
+	job := &Job{key: "9", retries: 3}
+	jc := c.resolveJobCommandRetry(nil)
+	vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, j *Job) (map[string]any, error) {
+		resp, err := c.Raw().JobAPI.CompleteJob(ctx, JobKey(j.key)).JobCompletionRequest(JobCompletionRequest{}).Execute()
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+		if err == nil {
+			t.Fatal("command succeeded, want an error")
+		}
+		// A second, definite failure (400) of the same kind is recorded
+		// after the warned one; the returned error is still the first's.
+		resp2, _ := c.Raw().JobAPI.CompleteJob(ctx, JobKey(j.key)).JobCompletionRequest(JobCompletionRequest{}).Execute()
+		if resp2 != nil && resp2.Body != nil {
+			_ = resp2.Body.Close()
+		}
+		return nil, err
+	}, job, jc)
+	c.restAck(context.Background(), job, vars, err, jc)
+	out := buf.String()
+	if n := countLines(out, "outcome unknown") + countLines(out, "[ERROR] camunda completeJob failed"); n != 1 {
+		t.Fatalf("completeJob failure logged %d times, want 1; log:\n%s", n, out)
+	}
+}

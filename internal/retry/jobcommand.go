@@ -789,17 +789,19 @@ func (t *CommandTrace) ClaimFailedKind(jobKey, kind string) (tc TracedCommand, f
 }
 
 // ClaimFailedOrigin is ClaimFailedKind for the failed command of kind whose
-// generated-client call ran with origin (see SDKRequestContext): the exact
-// traced invocation a raw error came from. found is false when no such
-// command was recorded.
-func (t *CommandTrace) ClaimFailedOrigin(jobKey, kind string, origin context.Context) (tc TracedCommand, found, claimed bool) {
-	if t == nil || origin == nil {
+// first hop's request context satisfies sentWith: the exact traced invocation
+// a raw error came from (see SDKRequestSentWith). The HTTP client may wrap the
+// caller's context (e.g. with its Timeout deadline) before the transport sees
+// it, so the match is by a predicate rather than by identity. found is false
+// when no such command was recorded.
+func (t *CommandTrace) ClaimFailedOrigin(jobKey, kind string, sentWith func(context.Context) bool) (tc TracedCommand, found, claimed bool) {
+	if t == nil || sentWith == nil {
 		return TracedCommand{}, false, false
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for i := len(t.commands) - 1; i >= 0; i-- {
-		if c := &t.commands[i]; c.origin == origin && t.matches(c, jobKey) && c.Kind == kind && c.Failed {
+		if c := &t.commands[i]; c.origin != nil && t.matches(c, jobKey) && c.Kind == kind && c.Failed && sentWith(c.origin) {
 			if c.Logged {
 				return *c, true, false
 			}
