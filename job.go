@@ -238,7 +238,9 @@ type JobFailure struct {
 	// RetryBackOff delays the next retry; zero retries immediately. It is sent
 	// in whole milliseconds.
 	RetryBackOff time.Duration
-	// Variables are set in the local scope of the job's task.
+	// Variables are set in the local scope of the job's task. The FALCON
+	// command stream cannot carry them: a JobWorker on a FALCON gateway fails
+	// the job without them and logs a warning.
 	Variables map[string]any
 	// Cause is the underlying error, returned by Unwrap.
 	Cause error

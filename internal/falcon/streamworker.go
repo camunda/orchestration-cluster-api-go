@@ -228,11 +228,12 @@ func (w *StreamWorker) Complete(ctx context.Context, jobKey string, variables ma
 	return w.command(ctx, "completeJob", frame)
 }
 
-// FailOptions carries the optional fields of a failJob frame, mirroring
-// JobFailRequest; zero values are omitted.
+// FailOptions carries the optional fields of a failJob frame; zero values are
+// omitted. It has no Variables: the FALCON FailJob frame does not carry them
+// (the gateway ignores unknown fields), see
+// https://github.com/nanobpm/nano-bpm/issues/2614.
 type FailOptions struct {
 	RetryBackOffMs int64
-	Variables      map[string]any
 }
 
 // Fail fails a job and waits for the gateway's commandResult.
@@ -243,9 +244,6 @@ func (w *StreamWorker) Fail(ctx context.Context, jobKey string, retries int32, e
 	}
 	if opts.RetryBackOffMs > 0 {
 		frame["retryBackOff"] = opts.RetryBackOffMs
-	}
-	if len(opts.Variables) > 0 {
-		frame["variables"] = opts.Variables
 	}
 	return w.command(ctx, "failJob", frame)
 }

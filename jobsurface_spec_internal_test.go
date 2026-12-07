@@ -329,13 +329,21 @@ func TestJobSurfacesCarryEverySpecPropertyFalcon(t *testing.T) {
 	}
 	for cmd, f := range byType {
 		var unsupported []string
-		if cmd == "completeJob" {
+		switch cmd {
+		case "completeJob":
 			unsupported = []string{"result"}
+		case "failJob":
+			// The FALCON FailJob frame has no variables field
+			// (https://github.com/nanobpm/nano-bpm/issues/2614).
+			unsupported = []string{"variables"}
 		}
 		assertCarries(t, "FALCON", cmd, f, unsupported...)
 	}
 	if f := byType["failJob"]; f["retries"] != float64(7) || f["retryBackOff"] != float64(1500) {
 		t.Errorf("failJob frame = %v", f)
+	}
+	if v, ok := byType["failJob"]["variables"]; ok {
+		t.Errorf("FALCON failJob frame sent variables %v; the frame does not support them", v)
 	}
 }
 

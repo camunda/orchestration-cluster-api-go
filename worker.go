@@ -310,9 +310,14 @@ func (c *CamundaClient) falconAck(ctx context.Context, sw *falcon.StreamWorker, 
 			})
 		}
 		f := asJobFailure(handlerErr)
+		if len(f.Variables) > 0 {
+			// The FALCON FailJob frame has no variables field; the job is
+			// still failed with its retries and back-off.
+			c.logger.Warn("job failure variables not sent: the FALCON command stream does not support them", "job", job.Key())
+		}
 		return run("failJob", func(ctx context.Context) error {
 			return sw.Fail(ctx, job.Key(), f.failRetries(job), f.errorMessage(),
-				falcon.FailOptions{RetryBackOffMs: f.retryBackOffMillis(), Variables: f.Variables})
+				falcon.FailOptions{RetryBackOffMs: f.retryBackOffMillis()})
 		})
 	}
 	var businessID *string
