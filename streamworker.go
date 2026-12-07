@@ -51,9 +51,20 @@ func (s *staticBearerPerRPC) RequireTransportSecurity() bool { return s.secure }
 // auth configuration. Transport security is enabled when mTLS material is
 // configured or the REST address is https; otherwise the connection is plaintext.
 func (c *CamundaClient) grpcConn() (*grpc.ClientConn, error) {
-	tlsConf, err := buildTLSConfig(c.cfg.TLS)
+	// Read any TLS files once (New already did unless a custom HTTP option
+	// bypassed SDK TLS), so the dial and the inspection share the same bytes.
+	tlsMat, err := c.tlsMaterial()
 	if err != nil {
 		return nil, err
+	}
+	tlsConf, err := buildTLSConfig(tlsMat)
+	if err != nil {
+		return nil, err
+	}
+	if tlsConf != nil && (c.cfg.HTTPClient != nil || c.cfg.Transport != nil) {
+		// New skipped the CNSA inspection (REST bypasses SDK TLS), but this
+		// dial uses the SDK TLS material, so inspect it now.
+		logWeakTLSKeys(c.logger, tlsMat)
 	}
 	var creds credentials.TransportCredentials
 	secure := false
@@ -70,7 +81,10 @@ func (c *CamundaClient) grpcConn() (*grpc.ClientConn, error) {
 
 	opts := []grpc.DialOption{grpc.WithTransportCredentials(creds), grpc.WithUserAgent(userAgent(c.cfg))}
 	if c.cfg.AuthStrategy == AuthOAuth {
-		ts, err := newOAuthTokenSource(c.cfg, c.clock)
+		// Reuse the material read above instead of rereading the files.
+		rc := *c.cfg
+		rc.TLS = tlsMat
+		ts, err := newOAuthTokenSource(&rc, c.clock)
 		if err != nil {
 			return nil, err
 		}

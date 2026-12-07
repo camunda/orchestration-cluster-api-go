@@ -26,7 +26,13 @@ import (
 // authentication, adaptive backpressure, and transient retry. Its per-operation
 // methods are generated in facade_generated.go.
 type CamundaClient struct {
-	cfg    *Config
+	// cfg is the caller's configuration as given, returned by Config(), so
+	// later mutations (e.g. WorkerDefaults) still take effect.
+	cfg *Config
+	// tls holds the TLS material with file paths resolved to their contents
+	// (read once in New); nil when unresolved. A pointer, so formatting the
+	// client with %v/%+v/%#v prints an address, never the cached key PEM.
+	tls    *TLSConfig
 	raw    *camundaapi.APIClient
 	logger *diag.Logger
 	// traceScope identifies this client in job-command traces, so command
@@ -77,6 +83,22 @@ func New(opts ...Option) (*CamundaClient, error) {
 }
 
 func newFromConfig(cfg *Config) (*CamundaClient, error) {
+	userCfg := cfg
+	var resolvedTLS TLSConfig
+	tlsResolved := false
+	if cfg.HTTPClient == nil && cfg.Transport == nil {
+		// Read TLS files exactly once: every later consumer (REST transport,
+		// OAuth client, gRPC dial, weak-key inspection) uses these bytes, so a
+		// path that can only be read once (e.g. a FIFO) never blocks a reread.
+		resolved, err := resolveTLSMaterial(cfg.TLS)
+		if err != nil {
+			return nil, err
+		}
+		resolvedTLS, tlsResolved = resolved, true
+		c := *cfg
+		c.TLS = resolved
+		cfg = &c
+	}
 	// Resolve the clock before any collaborator, so they all share one timeline.
 	clk := cfg.Clock
 	if clk == nil {
@@ -102,7 +124,13 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 	}
 	bp := backpressure.New(backpressureProfile(cfg.BackpressureProfile), clk)
 	// The client is built after the transport chain, which logs through it.
-	cc := &CamundaClient{logger: diag.New(logLevel(cfg.LogLevel), nil, clk), traceScope: retry.NewScope(), activations: new(sync.Map)}
+	cc := &CamundaClient{logger: diag.New(logLevel(cfg.LogLevel), logOutput, clk), traceScope: retry.NewScope(), activations: new(sync.Map)}
+	if cfg.HTTPClient == nil && cfg.Transport == nil {
+		// A custom HTTP client or transport bypasses SDK TLS setup for REST.
+		// The gRPC stream worker still dials with the SDK TLS material, so
+		// grpcConn inspects it at dial time in that case.
+		logWeakTLSKeys(cc.logger, cfg.TLS)
+	}
 
 	rt := transport.New(transport.Options{
 		Base:          base,
@@ -143,7 +171,11 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		return nil, err
 	}
 
-	cc.cfg = cfg
+	cc.cfg = userCfg
+	if tlsResolved {
+		t := resolvedTLS
+		cc.tls = &t
+	}
 	cc.snapshotJobCommandConfig()
 	cc.raw = camundaapi.NewAPIClient(oc)
 	cc.bp = bp
@@ -164,7 +196,30 @@ func (c *CamundaClient) Random() Random { return c.random }
 func (c *CamundaClient) Raw() *camundaapi.APIClient { return c.raw }
 
 // Config returns the resolved configuration.
-func (c *CamundaClient) Config() *Config { return c.cfg }
+func (c *CamundaClient) Config() *Config {
+	return c.cfg
+}
+
+// tlsMaterial returns the TLS material with file paths resolved to their
+// contents, reusing the bytes New read so files are never reread.
+func (c *CamundaClient) tlsMaterial() (TLSConfig, error) {
+	if c.tls != nil {
+		return *c.tls, nil
+	}
+	return resolveTLSMaterial(c.cfg.TLS)
+}
+
+// resolvedConfig returns a copy of the caller's current configuration with
+// TLS file paths replaced by the material New already read.
+func (c *CamundaClient) resolvedConfig() (*Config, error) {
+	t, err := c.tlsMaterial()
+	if err != nil {
+		return nil, err
+	}
+	cfg := *c.cfg
+	cfg.TLS = t
+	return &cfg, nil
+}
 
 // wrapError maps a generated-client error and its HTTP response into the SDK's
 // error taxonomy: an *APIError for non-success HTTP responses, otherwise the
@@ -373,6 +428,33 @@ func buildBaseTransport(cfg *Config) (http.RoundTripper, error) {
 		clone.TLSClientConfig = tlsConf
 	}
 	return clone, nil
+}
+
+// resolveTLSMaterial returns a copy of t with every file path replaced by the
+// file's contents, so the material is read from disk once and all consumers
+// see the same bytes.
+func resolveTLSMaterial(t TLSConfig) (TLSConfig, error) {
+	var err error
+	read := func(inline, path *string) {
+		if err != nil || *inline != "" || *path == "" {
+			*path = ""
+			return
+		}
+		var b []byte
+		if b, err = pemBytes("", *path); err == nil {
+			if len(b) == 0 {
+				// An empty file must not silently disable TLS (which would
+				// let the gRPC dial fall back to plaintext).
+				err = configErrorf("TLS material %q is empty", *path)
+				return
+			}
+			*inline, *path = string(b), ""
+		}
+	}
+	read(&t.Cert, &t.CertPath)
+	read(&t.Key, &t.KeyPath)
+	read(&t.CA, &t.CAPath)
+	return t, err
 }
 
 // pemBytes returns inline PEM if set, else the contents of path, else nil.
