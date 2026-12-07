@@ -26,12 +26,15 @@ import (
 // authentication, adaptive backpressure, and transient retry. Its per-operation
 // methods are generated in facade_generated.go.
 type CamundaClient struct {
+	// cfg is the caller's configuration as given, returned by Config(), so
+	// later mutations (e.g. WorkerDefaults) still take effect.
 	cfg *Config
-	// userCfg is the caller's configuration as given, returned by Config();
-	// cfg may be a copy with TLS file paths resolved to their contents.
-	userCfg *Config
-	raw     *camundaapi.APIClient
-	logger  *diag.Logger
+	// tls holds the TLS material with file paths resolved to their contents
+	// (read once in New); valid when tlsResolved is set.
+	tls         TLSConfig
+	tlsResolved bool
+	raw         *camundaapi.APIClient
+	logger      *diag.Logger
 	// traceScope identifies this client in job-command traces, so command
 	// reservations are per cluster, job key and lease token.
 	traceScope uint64
@@ -81,6 +84,8 @@ func New(opts ...Option) (*CamundaClient, error) {
 
 func newFromConfig(cfg *Config) (*CamundaClient, error) {
 	userCfg := cfg
+	var resolvedTLS TLSConfig
+	tlsResolved := false
 	if cfg.HTTPClient == nil && cfg.Transport == nil {
 		// Read TLS files exactly once: every later consumer (REST transport,
 		// OAuth client, gRPC dial, weak-key inspection) uses these bytes, so a
@@ -89,6 +94,7 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		if err != nil {
 			return nil, err
 		}
+		resolvedTLS, tlsResolved = resolved, true
 		c := *cfg
 		c.TLS = resolved
 		cfg = &c
@@ -165,8 +171,8 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		return nil, err
 	}
 
-	cc.cfg = cfg
-	cc.userCfg = userCfg
+	cc.cfg = userCfg
+	cc.tls, cc.tlsResolved = resolvedTLS, tlsResolved
 	cc.snapshotJobCommandConfig()
 	cc.raw = camundaapi.NewAPIClient(oc)
 	cc.bp = bp
@@ -188,10 +194,28 @@ func (c *CamundaClient) Raw() *camundaapi.APIClient { return c.raw }
 
 // Config returns the resolved configuration.
 func (c *CamundaClient) Config() *Config {
-	if c.userCfg != nil {
-		return c.userCfg
-	}
 	return c.cfg
+}
+
+// tlsMaterial returns the TLS material with file paths resolved to their
+// contents, reusing the bytes New read so files are never reread.
+func (c *CamundaClient) tlsMaterial() (TLSConfig, error) {
+	if c.tlsResolved {
+		return c.tls, nil
+	}
+	return resolveTLSMaterial(c.cfg.TLS)
+}
+
+// resolvedConfig returns a copy of the caller's current configuration with
+// TLS file paths replaced by the material New already read.
+func (c *CamundaClient) resolvedConfig() (*Config, error) {
+	t, err := c.tlsMaterial()
+	if err != nil {
+		return nil, err
+	}
+	cfg := *c.cfg
+	cfg.TLS = t
+	return &cfg, nil
 }
 
 // wrapError maps a generated-client error and its HTTP response into the SDK's
@@ -415,6 +439,12 @@ func resolveTLSMaterial(t TLSConfig) (TLSConfig, error) {
 		}
 		var b []byte
 		if b, err = pemBytes("", *path); err == nil {
+			if len(b) == 0 {
+				// An empty file must not silently disable TLS (which would
+				// let the gRPC dial fall back to plaintext).
+				err = configErrorf("TLS material %q is empty", *path)
+				return
+			}
 			*inline, *path = string(b), ""
 		}
 	}

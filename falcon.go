@@ -156,7 +156,11 @@ func (c *CamundaClient) buildFalconDialer() (*falcon.Dialer, error) {
 		httpClient := &http.Client{Transport: &falconAuthTransport{base: c.cfg.Transport, header: header, userAgent: userAgent(c.cfg)}}
 		return &falcon.Dialer{HTTPClient: httpClient, Random: c.random}, nil
 	}
-	tlsConf, err := buildTLSConfig(c.cfg.TLS)
+	tlsMat, err := c.tlsMaterial()
+	if err != nil {
+		return nil, err
+	}
+	tlsConf, err := buildTLSConfig(tlsMat)
 	if err != nil {
 		return nil, err
 	}
@@ -182,7 +186,11 @@ func (c *CamundaClient) buildFalconDialer() (*falcon.Dialer, error) {
 func (c *CamundaClient) falconAuthHeader() (func(context.Context) (http.Header, error), error) {
 	switch c.cfg.AuthStrategy {
 	case AuthOAuth:
-		ts, err := newOAuthTokenSource(c.cfg, c.clock)
+		rc, err := c.resolvedConfig()
+		if err != nil {
+			return nil, err
+		}
+		ts, err := newOAuthTokenSource(rc, c.clock)
 		if err != nil {
 			return nil, err
 		}

@@ -53,7 +53,7 @@ func (s *staticBearerPerRPC) RequireTransportSecurity() bool { return s.secure }
 func (c *CamundaClient) grpcConn() (*grpc.ClientConn, error) {
 	// Read any TLS files once (New already did unless a custom HTTP option
 	// bypassed SDK TLS), so the dial and the inspection share the same bytes.
-	tlsMat, err := resolveTLSMaterial(c.cfg.TLS)
+	tlsMat, err := c.tlsMaterial()
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +81,11 @@ func (c *CamundaClient) grpcConn() (*grpc.ClientConn, error) {
 
 	opts := []grpc.DialOption{grpc.WithTransportCredentials(creds), grpc.WithUserAgent(userAgent(c.cfg))}
 	if c.cfg.AuthStrategy == AuthOAuth {
-		ts, err := newOAuthTokenSource(c.cfg, c.clock)
+		rc, err := c.resolvedConfig()
+		if err != nil {
+			return nil, err
+		}
+		ts, err := newOAuthTokenSource(rc, c.clock)
 		if err != nil {
 			return nil, err
 		}
