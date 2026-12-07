@@ -15,6 +15,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -271,5 +273,35 @@ func TestWeakTLSKeyWarningsInspectsClientChainIntermediates(t *testing.T) {
 		if len(got) != 1 || !strings.Contains(got[0], "weak-intermediate") || !strings.Contains(got[0], "ECDSA P-256") {
 			t.Fatalf("%s: warnings = %q, want only the P-256 intermediate flagged", name, got)
 		}
+	}
+}
+
+// TestConfigPreservesTLSPaths: resolving TLS files internally must not change
+// what the public Config() accessor returns.
+func TestConfigPreservesTLSPaths(t *testing.T) {
+	ca := newTestCA(t, ecKey(elliptic.P256())(t))
+	leaf := newTestLeaf(t, ca, ecKey(elliptic.P256())(t), x509.ExtKeyUsageClientAuth)
+	dir := t.TempDir()
+	write := func(name string, data []byte) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	certP, keyP, caP := write("c", leaf.certPEM), write("k", leaf.keyPEM), write("ca", ca.certPEM)
+	t.Setenv("CAMUNDA_MTLS_CERT_PATH", certP)
+	t.Setenv("CAMUNDA_MTLS_KEY_PATH", keyP)
+	t.Setenv("CAMUNDA_MTLS_CA_PATH", caP)
+	cli, err := New(WithNoAuth())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := cli.Config().TLS
+	if got.CertPath != certP || got.KeyPath != keyP || got.CAPath != caP {
+		t.Fatalf("paths changed: %+v", got)
+	}
+	if got.Cert != "" || got.Key != "" || got.CA != "" {
+		t.Fatal("Config() exposes inlined TLS material the caller never set")
 	}
 }

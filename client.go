@@ -26,9 +26,12 @@ import (
 // authentication, adaptive backpressure, and transient retry. Its per-operation
 // methods are generated in facade_generated.go.
 type CamundaClient struct {
-	cfg    *Config
-	raw    *camundaapi.APIClient
-	logger *diag.Logger
+	cfg *Config
+	// userCfg is the caller's configuration as given, returned by Config();
+	// cfg may be a copy with TLS file paths resolved to their contents.
+	userCfg *Config
+	raw     *camundaapi.APIClient
+	logger  *diag.Logger
 	// traceScope identifies this client in job-command traces, so command
 	// reservations are per cluster, job key and lease token.
 	traceScope uint64
@@ -77,6 +80,7 @@ func New(opts ...Option) (*CamundaClient, error) {
 }
 
 func newFromConfig(cfg *Config) (*CamundaClient, error) {
+	userCfg := cfg
 	if cfg.HTTPClient == nil && cfg.Transport == nil {
 		// Read TLS files exactly once: every later consumer (REST transport,
 		// OAuth client, gRPC dial, weak-key inspection) uses these bytes, so a
@@ -162,6 +166,7 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 	}
 
 	cc.cfg = cfg
+	cc.userCfg = userCfg
 	cc.snapshotJobCommandConfig()
 	cc.raw = camundaapi.NewAPIClient(oc)
 	cc.bp = bp
@@ -182,7 +187,12 @@ func (c *CamundaClient) Random() Random { return c.random }
 func (c *CamundaClient) Raw() *camundaapi.APIClient { return c.raw }
 
 // Config returns the resolved configuration.
-func (c *CamundaClient) Config() *Config { return c.cfg }
+func (c *CamundaClient) Config() *Config {
+	if c.userCfg != nil {
+		return c.userCfg
+	}
+	return c.cfg
+}
 
 // wrapError maps a generated-client error and its HTTP response into the SDK's
 // error taxonomy: an *APIError for non-success HTTP responses, otherwise the
