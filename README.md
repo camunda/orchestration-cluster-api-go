@@ -83,8 +83,9 @@ generated code stays pure and regenerable.
 - **Job workers** — a REST activate-jobs worker (`NewJobWorker`) and a gRPC
   `StreamActivatedJobs` streaming worker (`NewStreamJobWorker`). Both share one
   `JobHandler` contract: returning variables completes the job, returning a
-  `*BpmnError` throws a BPMN error, and returning any other error fails the job
-  (decrementing its retries). The streaming worker also runs a low-frequency REST
+  `*BpmnError` throws a BPMN error, returning a `*JobFailure` fails the job with
+  the retries, retry back-off and variables it sets, and returning any other
+  error fails the job (decrementing its retries). The streaming worker also runs a low-frequency REST
   sidecar poll (a safety net for jobs re-queued after a timeout or a brief
   reconnect); poll-activated jobs are acknowledged over REST, streamed jobs over
   gRPC. Set `WithStreamPollInterval` to tune or disable it. While polls come
@@ -595,6 +596,35 @@ saying so, rather than completing it without the result — which would, for
 example, approve a task the listener denied. To use job results against such a
 gateway, set `CAMUNDA_FORCE_REST=true` (or `camunda.WithForceREST(true)`) so the
 worker polls over REST.
+
+### Failing a job with retries, back-off and variables
+
+Any error a handler returns fails the job with its message and the job's retries
+decremented by one. To control the failure, return a `*camunda.JobFailure`
+(it may also be wrapped). It carries every field of `JobFailRequest` except the
+lease token, which the SDK sends:
+
+```go
+retries := int32(0)
+return nil, &camunda.JobFailure{
+	Message:      "payment service rejected the card",
+	Retries:      &retries,              // nil: decrement the job's retries
+	RetryBackOff: 30 * time.Second,      // sent in milliseconds
+	Variables:    map[string]any{"declined": true},
+	Cause:        err,                   // returned by Unwrap
+}
+```
+
+`FailActivatedJob` accepts a `*JobFailure` cause the same way. A `*BpmnError`
+likewise carries every `JobErrorRequest` field (`Code`, `Message`, `Variables`).
+
+### Completing a job with a business id
+
+`JobCompletion.BusinessID` assigns a business id to the job's root process
+instance as part of the completion (`JobCompletionRequest.businessId`). Return it
+from a `CompletionHandler`, or pass a whole `JobCompletion` to
+`CompleteActivatedJobWith` when you hold the `*Job`. All three transports (REST,
+gRPC streaming and FALCON) send it, as they do the `JobFailure` fields.
 
 ### Panicking handlers
 

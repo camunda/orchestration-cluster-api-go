@@ -351,7 +351,7 @@ func TestStreamWorkerReceivesAndCompletes(t *testing.T) {
 		t.Fatalf("unexpected job payload: %v (err=%v)", decoded, err)
 	}
 
-	if err := w.Complete(context.Background(), "777", map[string]any{"ok": true}); err != nil {
+	if err := w.Complete(context.Background(), "777", map[string]any{"ok": true}, ""); err != nil {
 		t.Fatalf("Complete: %v", err)
 	}
 	select {
@@ -404,7 +404,7 @@ func TestStreamWorkerFailsAndThrowsErrors(t *testing.T) {
 		t.Fatal("gateway did not receive the subscribe frame")
 	}
 
-	if err := worker.Fail(context.Background(), "job-1", 2, "temporary failure"); err != nil {
+	if err := worker.Fail(context.Background(), "job-1", 2, "temporary failure", FailOptions{}); err != nil {
 		t.Fatalf("Fail: %v", err)
 	}
 	if err := worker.ThrowError(context.Background(), "job-2", "OUT_OF_STOCK", "inventory unavailable",

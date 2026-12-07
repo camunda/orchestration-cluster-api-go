@@ -24,9 +24,13 @@ const (
 // listens to (see CorrectUserTask and DenyUserTask), and how the job of an
 // ad-hoc sub-process tells the engine which elements to activate next (see
 // AdHocSubProcessJobResult). Leave Result nil for an ordinary job.
+//
+// BusinessID, when set, assigns a business id to the job's root process
+// instance as part of completing it (see JobCompletionRequest.businessId).
 type JobCompletion struct {
-	Variables map[string]any
-	Result    *JobResult
+	Variables  map[string]any
+	Result     *JobResult
+	BusinessID *BusinessId
 }
 
 // JobCompletionHandler processes an activated job like a JobHandler, but
@@ -53,6 +57,7 @@ func CompletionHandler(h JobCompletionHandler) JobHandler {
 			return nil, err
 		}
 		job.result = c.Result
+		job.businessID = c.BusinessID
 		return c.Variables, nil
 	}
 }

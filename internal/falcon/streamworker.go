@@ -214,20 +214,37 @@ type jobAck struct {
 	body   json.RawMessage
 }
 
-// Complete completes a job and waits for the gateway's commandResult.
-func (w *StreamWorker) Complete(ctx context.Context, jobKey string, variables map[string]any) error {
+// Complete completes a job and waits for the gateway's commandResult. An empty
+// businessID is omitted.
+func (w *StreamWorker) Complete(ctx context.Context, jobKey string, variables map[string]any, businessID string) error {
 	frame := map[string]any{"type": "completeJob", "jobKey": jobKey}
 	if len(variables) > 0 {
 		frame["variables"] = variables
 	}
+	if businessID != "" {
+		frame["businessId"] = businessID
+	}
 	return w.command(ctx, "completeJob", frame)
 }
 
+// FailOptions carries the optional fields of a failJob frame, mirroring
+// JobFailRequest; zero values are omitted.
+type FailOptions struct {
+	RetryBackOffMs int64
+	Variables      map[string]any
+}
+
 // Fail fails a job and waits for the gateway's commandResult.
-func (w *StreamWorker) Fail(ctx context.Context, jobKey string, retries int32, errorMessage string) error {
+func (w *StreamWorker) Fail(ctx context.Context, jobKey string, retries int32, errorMessage string, opts FailOptions) error {
 	frame := map[string]any{"type": "failJob", "jobKey": jobKey, "retries": retries}
 	if errorMessage != "" {
 		frame["errorMessage"] = errorMessage
+	}
+	if opts.RetryBackOffMs > 0 {
+		frame["retryBackOff"] = opts.RetryBackOffMs
+	}
+	if len(opts.Variables) > 0 {
+		frame["variables"] = opts.Variables
 	}
 	return w.command(ctx, "failJob", frame)
 }

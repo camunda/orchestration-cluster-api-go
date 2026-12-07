@@ -3,6 +3,7 @@ package camunda
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -71,6 +72,9 @@ type Job struct {
 	clock              Clock
 	// result is the job result a CompletionHandler returned, sent on completion.
 	result *JobResult
+	// businessID is the business id a CompletionHandler returned, sent on
+	// completion; nil sends none.
+	businessID *BusinessId
 	// ledger is the per-activation command ledger the worker set for the
 	// running handler. The *ActivatedJob helpers record into it whatever
 	// context they are called with, so their commands are always traced.
@@ -218,9 +222,77 @@ func (e *BpmnError) Error() string {
 	return fmt.Sprintf("bpmn error %q: %s", e.Code, e.Message)
 }
 
+// JobFailure is an error that, when returned by a JobHandler, fails the job with
+// the given retries, retry back-off and variables, mirroring JobFailRequest. Any
+// other non-BPMN error fails the job with its message and the job's retries
+// decremented by one.
+//
+// The SDK injects only what it owns (the job's lease token).
+type JobFailure struct {
+	// Message is the failure message. Empty uses Cause's message, if any.
+	Message string
+	// Retries is the number of retries the job has left. Nil decrements the
+	// job's current retries by one (never below 0), as for any other error.
+	Retries *int32
+	// RetryBackOff delays the next retry; zero retries immediately. It is sent
+	// in whole milliseconds.
+	RetryBackOff time.Duration
+	// Variables are set in the local scope of the job's task.
+	Variables map[string]any
+	// Cause is the underlying error, returned by Unwrap.
+	Cause error
+}
+
+func (e *JobFailure) Error() string {
+	return e.errorMessage()
+}
+
+// Unwrap returns the underlying cause.
+func (e *JobFailure) Unwrap() error { return e.Cause }
+
+// errorMessage is the message sent to the engine.
+func (e *JobFailure) errorMessage() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	if e.Cause != nil {
+		return e.Cause.Error()
+	}
+	return ""
+}
+
+// failRetries returns the retries to send: Retries when set, else the job's
+// retries decremented by one, never below 0.
+func (e *JobFailure) failRetries(job *Job) int32 {
+	if e != nil && e.Retries != nil {
+		return *e.Retries
+	}
+	return max(job.Retries()-1, 0)
+}
+
+// retryBackOffMillis returns RetryBackOff in milliseconds, never negative.
+func (e *JobFailure) retryBackOffMillis() int64 {
+	if e == nil || e.RetryBackOff <= 0 {
+		return 0
+	}
+	return e.RetryBackOff.Milliseconds()
+}
+
+// asJobFailure returns cause as a *JobFailure: the one in its error chain, or a
+// default failure carrying cause's message.
+func asJobFailure(cause error) *JobFailure {
+	var f *JobFailure
+	if errors.As(cause, &f) && f != nil {
+		return f
+	}
+	return &JobFailure{Cause: cause}
+}
+
 // JobHandler processes an activated job:
 //   - returning (variables, nil) completes the job with those variables;
 //   - returning a *BpmnError throws a BPMN error;
+//   - returning a *JobFailure fails the job with its retries, retry back-off and
+//     variables;
 //   - returning any other error fails the job (decrementing its retries).
 //
 // To also complete the job with a job result (user task listener corrections or

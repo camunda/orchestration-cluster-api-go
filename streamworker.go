@@ -764,6 +764,10 @@ func (w *StreamJobWorker) completeJob(ctx context.Context, gw pb.GatewayClient, 
 		}
 	}
 	req.Result = result
+	if job.businessID != nil {
+		bid := string(*job.businessID)
+		req.BusinessId = &bid
+	}
 	if job.leaseToken != "" {
 		req.JobLeaseToken = &job.leaseToken
 	}
@@ -780,13 +784,15 @@ func (w *StreamJobWorker) failJob(ctx context.Context, gw pb.GatewayClient, job 
 		w.client.logger.Error("fail job failed: invalid key", "job", job.key, "error", err)
 		return
 	}
-	retries := job.retries - 1
-	if retries < 0 {
-		retries = 0
-	}
-	req := &pb.FailJobRequest{JobKey: key, Retries: retries}
+	f := asJobFailure(cause)
+	req := &pb.FailJobRequest{JobKey: key, Retries: f.failRetries(job), RetryBackOff: f.retryBackOffMillis()}
 	if cause != nil {
-		req.ErrorMessage = cause.Error()
+		req.ErrorMessage = f.errorMessage()
+	}
+	if len(f.Variables) > 0 {
+		if b, err := json.Marshal(f.Variables); err == nil {
+			req.Variables = string(b)
+		}
 	}
 	if job.leaseToken != "" {
 		req.JobLeaseToken = &job.leaseToken

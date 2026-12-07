@@ -300,7 +300,7 @@ func (c *CamundaClient) falconAck(ctx context.Context, sw *falcon.StreamWorker, 
 	if handlerErr == nil && job.result != nil {
 		c.logger.Error("job result not sent: "+falconJobResultUnsupported, "job", job.Key())
 		return run("failJob", func(ctx context.Context) error {
-			return sw.Fail(ctx, job.Key(), max(job.Retries()-1, 0), falconJobResultUnsupported)
+			return sw.Fail(ctx, job.Key(), max(job.Retries()-1, 0), falconJobResultUnsupported, falcon.FailOptions{})
 		})
 	}
 	if handlerErr != nil {
@@ -310,12 +310,18 @@ func (c *CamundaClient) falconAck(ctx context.Context, sw *falcon.StreamWorker, 
 				return sw.ThrowError(ctx, job.Key(), bpmn.Code, bpmn.Message, bpmn.Variables)
 			})
 		}
+		f := asJobFailure(handlerErr)
 		return run("failJob", func(ctx context.Context) error {
-			return sw.Fail(ctx, job.Key(), max(job.Retries()-1, 0), handlerErr.Error())
+			return sw.Fail(ctx, job.Key(), f.failRetries(job), f.errorMessage(),
+				falcon.FailOptions{RetryBackOffMs: f.retryBackOffMillis(), Variables: f.Variables})
 		})
 	}
+	var businessID string
+	if job.businessID != nil {
+		businessID = string(*job.businessID)
+	}
 	return run("completeJob", func(ctx context.Context) error {
-		return sw.Complete(ctx, job.Key(), vars)
+		return sw.Complete(ctx, job.Key(), vars, businessID)
 	})
 }
 
@@ -726,6 +732,8 @@ func (c *CamundaClient) logOwnJobCommandErr(job *Job, jce *jobCommandError) {
 // it has one, under the job-command retry rule (see the README, "Job commands").
 // Use it instead of CompleteJob when you hold the *Job, so a leased job is not
 // rejected for a missing token.
+//
+// To also send a job result or a business id, use CompleteActivatedJobWith.
 func (c *CamundaClient) CompleteActivatedJob(ctx context.Context, job *Job, vars map[string]any) error {
 	result, err := completionResult(job, vars)
 	if err != nil {
@@ -734,6 +742,16 @@ func (c *CamundaClient) CompleteActivatedJob(ctx context.Context, job *Job, vars
 	return c.runActivatedJobCommand(ctx, "completeJob", job, func(ctx context.Context) error {
 		return c.restCompleteJob(ctx, job, vars, result)
 	})
+}
+
+// CompleteActivatedJobWith completes an activated job with every field of a
+// JobCompletion (variables, job result and business id), sending its lease
+// token when it has one, under the job-command retry rule. It replaces any
+// result or business id a CompletionHandler attached to job.
+func (c *CamundaClient) CompleteActivatedJobWith(ctx context.Context, job *Job, completion JobCompletion) error {
+	job.result = completion.Result
+	job.businessID = completion.BusinessID
+	return c.CompleteActivatedJob(ctx, job, completion.Variables)
 }
 
 // jobCommandError marks an error returned by a *ActivatedJob method, so a
@@ -1261,6 +1279,8 @@ func ownJobCommandErr(err error, job *Job) (*jobCommandError, bool) {
 
 // FailActivatedJob fails an activated job with cause, decrementing its retries
 // and sending its lease token when it has one, under the job-command retry rule.
+// A *JobFailure cause (anywhere in its chain) sets the retries, retry back-off
+// and variables of the failure instead.
 func (c *CamundaClient) FailActivatedJob(ctx context.Context, job *Job, cause error) error {
 	return c.runActivatedJobCommand(ctx, "failJob", job, func(ctx context.Context) error {
 		return c.restFailJob(ctx, job, cause)
@@ -1290,6 +1310,9 @@ func (c *CamundaClient) restCompleteJob(ctx context.Context, job *Job, vars map[
 		if result != nil {
 			req.SetResult(*result)
 		}
+		if job.businessID != nil {
+			req.SetBusinessId(*job.businessID)
+		}
 		if job.leaseToken != "" {
 			req.SetJobLeaseToken(camundaapi.JobLeaseToken(job.leaseToken))
 		}
@@ -1299,11 +1322,12 @@ func (c *CamundaClient) restCompleteJob(ctx context.Context, job *Job, vars map[
 		err = c.wrapError(resp, err)
 	} else {
 		body := emptyObject
-		if len(vars) > 0 || result != nil || job.leaseToken != "" {
+		if len(vars) > 0 || result != nil || job.businessID != nil || job.leaseToken != "" {
 			if len(vars) == 0 {
 				vars = nil
 			}
-			body, err = json.Marshal(jobCompletionBody{Variables: vars, Result: result, JobLeaseToken: job.leaseToken})
+			body, err = json.Marshal(jobCompletionBody{Variables: vars, Result: result,
+				BusinessID: job.businessID, JobLeaseToken: job.leaseToken})
 		}
 		if err == nil {
 			err = c.postJobAck(ctx, "JobAPIService.CompleteJob", job.key, "completion", body)
@@ -1313,21 +1337,24 @@ func (c *CamundaClient) restCompleteJob(ctx context.Context, job *Job, vars map[
 }
 
 func (c *CamundaClient) restFailJob(ctx context.Context, job *Job, cause error) error {
-	retries := job.Retries() - 1
-	if retries < 0 {
-		retries = 0
-	}
+	f := asJobFailure(cause)
+	retries := f.failRetries(job)
+	backOff := f.retryBackOffMillis()
 	var msg *string
 	if cause != nil {
-		m := cause.Error()
+		m := f.errorMessage()
 		msg = &m
 	}
 	var err error
 	if c.useGeneratedAck() {
 		req := camundaapi.NewJobFailRequest()
 		req.SetRetries(retries)
+		req.SetRetryBackOff(backOff)
 		if msg != nil {
 			req.SetErrorMessage(*msg)
+		}
+		if len(f.Variables) > 0 {
+			req.SetVariables(f.Variables)
 		}
 		if job.leaseToken != "" {
 			req.SetJobLeaseToken(camundaapi.JobLeaseToken(job.leaseToken))
@@ -1337,8 +1364,12 @@ func (c *CamundaClient) restFailJob(ctx context.Context, job *Job, cause error) 
 			JobFailRequest(*req).Execute()
 		err = c.wrapError(resp, err)
 	} else {
+		b := jobFailBody{Retries: retries, ErrorMessage: msg, RetryBackOff: backOff, JobLeaseToken: job.leaseToken}
+		if len(f.Variables) > 0 {
+			b.Variables = f.Variables
+		}
 		var body []byte
-		body, err = json.Marshal(jobFailBody{Retries: retries, ErrorMessage: msg, JobLeaseToken: job.leaseToken})
+		body, err = json.Marshal(b)
 		if err == nil {
 			err = c.postJobAck(ctx, "JobAPIService.FailJob", job.key, "failure", body)
 		}
