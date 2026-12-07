@@ -293,7 +293,8 @@ func handlerBpmnError(err error) *BpmnError {
 }
 
 // firstJobOutcomeError walks err's chain depth-first (as errors.As does) and
-// returns the first non-nil *BpmnError or *JobFailure, or nil.
+// returns the first non-nil *BpmnError or *JobFailure, or nil. Like errors.As,
+// it honors a custom As(any) bool method before unwrapping.
 func firstJobOutcomeError(err error) error {
 	for err != nil {
 		switch e := err.(type) {
@@ -304,6 +305,16 @@ func firstJobOutcomeError(err error) error {
 		case *JobFailure:
 			if e != nil {
 				return e
+			}
+		}
+		if a, ok := err.(interface{ As(any) bool }); ok {
+			var f *JobFailure
+			if a.As(&f) && f != nil {
+				return f
+			}
+			var b *BpmnError
+			if a.As(&b) && b != nil {
+				return b
 			}
 		}
 		switch u := err.(type) {
