@@ -79,7 +79,7 @@ func weakTLSKeyWarnings(t TLSConfig) []string {
 func weakKeyDescription(pub any) string {
 	switch k := pub.(type) {
 	case *ecdsa.PublicKey:
-		if p := k.Curve.Params(); p.BitSize < cnsaMinECBits {
+		if p := k.Params(); p.BitSize < cnsaMinECBits {
 			return "ECDSA " + p.Name
 		}
 	case *rsa.PublicKey:
