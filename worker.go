@@ -753,12 +753,26 @@ func (c *CamundaClient) CompleteActivatedJob(ctx context.Context, job *Job, vars
 // token when it has one, under the job-command retry rule. It replaces any
 // result or business id a CompletionHandler attached to job.
 func (c *CamundaClient) CompleteActivatedJobWith(ctx context.Context, job *Job, completion JobCompletion) error {
-	// A per-call shallow copy: concurrent calls on the same job must not race
-	// on (or mix) each other's result and business id. The copy shares the
+	// A per-call job built from the activation fields only: concurrent calls
+	// on the same job must not race on (or mix) each other's result and
+	// business id, and job.result/job.businessID are never read here (a
+	// CompletionHandler adapter may be writing them). The copy shares the
 	// job's ledger and lease token, so the terminal-command guard still holds.
-	jc := *job
-	jc.result = completion.Result
-	jc.businessID = completion.BusinessID
+	jc := Job{
+		key:                job.key,
+		jobType:            job.jobType,
+		retries:            job.retries,
+		processInstanceKey: job.processInstanceKey,
+		elementID:          job.elementID,
+		customHeaders:      job.customHeaders,
+		variables:          job.variables,
+		leaseToken:         job.leaseToken,
+		deadline:           job.deadline,
+		clock:              job.clock,
+		ledger:             job.ledger,
+		result:             completion.Result,
+		businessID:         completion.BusinessID,
+	}
 	return c.CompleteActivatedJob(ctx, &jc, completion.Variables)
 }
 
