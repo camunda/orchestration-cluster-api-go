@@ -311,9 +311,13 @@ func (c *CamundaClient) falconAck(ctx context.Context, sw *falcon.StreamWorker, 
 		}
 		f := asJobFailure(handlerErr)
 		if len(f.Variables) > 0 {
-			// The FALCON FailJob frame has no variables field; the job is
-			// still failed with its retries and back-off.
-			c.logger.Warn("job failure variables not sent: the FALCON command stream does not support them", "job", job.Key())
+			// The FALCON FailJob frame has no variables field
+			// (https://github.com/nanobpm/nano-bpm/issues/2614), so fail the
+			// job over REST, which carries the whole failure, rather than send
+			// a partial command that drops the handler's variables.
+			return run("failJob", func(ctx context.Context) error {
+				return c.restFailJob(ctx, job, handlerErr)
+			})
 		}
 		return run("failJob", func(ctx context.Context) error {
 			return sw.Fail(ctx, job.Key(), f.failRetries(job), f.errorMessage(),

@@ -239,8 +239,8 @@ type JobFailure struct {
 	// in whole milliseconds.
 	RetryBackOff time.Duration
 	// Variables are set in the local scope of the job's task. The FALCON
-	// command stream cannot carry them: a JobWorker on a FALCON gateway fails
-	// the job without them and logs a warning.
+	// command stream cannot carry them, so a JobWorker on a FALCON gateway
+	// sends a failure with Variables over REST.
 	Variables map[string]any
 	// Cause is the underlying error, returned by Unwrap.
 	Cause error

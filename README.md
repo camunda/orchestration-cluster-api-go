@@ -602,11 +602,9 @@ worker polls over REST.
 Any error a handler returns fails the job with its message and the job's retries
 decremented by one. To control the failure, return a `*camunda.JobFailure`
 (it may also be wrapped). It carries every field of `JobFailRequest` except the
-lease token, which the SDK sends. One exception: the FALCON command stream's
-failJob frame has no variables field, so on FALCON the job fails without
-`Variables` and the worker logs a warning
-(https://github.com/nanobpm/nano-bpm/issues/2614). Set `CAMUNDA_FORCE_REST=true`
-if the failure variables must be set:
+lease token, which the SDK sends. The FALCON command stream's failJob frame has
+no variables field (https://github.com/nanobpm/nano-bpm/issues/2614), so on
+FALCON a failure with `Variables` is sent over REST instead, with every field:
 
 <!-- snippet-source: examples/readme.go | regions: JobFailure -->
 ```go
@@ -630,7 +628,7 @@ instance as part of the completion (`JobCompletionRequest.businessId`). Return i
 from a `CompletionHandler`, or pass a whole `JobCompletion` to
 `CompleteActivatedJobWith` when you hold the `*Job`. All three transports (REST,
 gRPC streaming and FALCON) send it, as they do the `JobFailure` fields
-(except `Variables` on FALCON, see above).
+(on FALCON, a failure with `Variables` goes over REST, see above).
 
 ### Panicking handlers
 

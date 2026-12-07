@@ -307,7 +307,9 @@ func TestJobSurfacesCarryEverySpecPropertyFalcon(t *testing.T) {
 	sw := falconAckFixture(t, g, 0)
 	jc := c.resolveJobCommandRetry(nil)
 	ctx := context.Background()
-	if err := c.falconAck(ctx, sw, &Job{key: "1", retries: 3}, nil, fullJobFailure(), jc); err != nil {
+	noVars := fullJobFailure()
+	noVars.Variables = nil
+	if err := c.falconAck(ctx, sw, &Job{key: "1", retries: 3}, nil, noVars, jc); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.falconAck(ctx, sw, &Job{key: "2"}, nil, fullBpmnError(), jc); err != nil {
@@ -333,17 +335,14 @@ func TestJobSurfacesCarryEverySpecPropertyFalcon(t *testing.T) {
 		case "completeJob":
 			unsupported = []string{"result"}
 		case "failJob":
-			// The FALCON FailJob frame has no variables field
-			// (https://github.com/nanobpm/nano-bpm/issues/2614).
+			// The frame has no variables field; a failure with variables
+			// goes over REST (TestFalconFailJobWithVariablesUsesRest).
 			unsupported = []string{"variables"}
 		}
 		assertCarries(t, "FALCON", cmd, f, unsupported...)
 	}
 	if f := byType["failJob"]; f["retries"] != float64(7) || f["retryBackOff"] != float64(1500) {
 		t.Errorf("failJob frame = %v", f)
-	}
-	if v, ok := byType["failJob"]["variables"]; ok {
-		t.Errorf("FALCON failJob frame sent variables %v; the frame does not support them", v)
 	}
 }
 
@@ -397,6 +396,7 @@ func TestJobFailureWithBpmnCauseFailsOnFalcon(t *testing.T) {
 	c, _ := newFalconAckClient(t, g)
 	sw := falconAckFixture(t, g, 0)
 	f := fullJobFailure()
+	f.Variables = nil // a failure with variables goes over REST
 	f.Cause = fullBpmnError()
 	if err := c.falconAck(context.Background(), sw, &Job{key: "1", retries: 3}, nil, f, c.resolveJobCommandRetry(nil)); err != nil {
 		t.Fatal(err)
@@ -436,5 +436,33 @@ func TestCompleteActivatedJobWithDoesNotMutateJob(t *testing.T) {
 	}
 	if job.result != nil || job.businessID != nil {
 		t.Errorf("job mutated: result=%v businessID=%v", job.result, job.businessID)
+	}
+}
+
+// The FALCON failJob frame has no variables field
+// (https://github.com/nanobpm/nano-bpm/issues/2614), so a JobFailure with
+// variables is sent over REST with every field instead of a frame that would
+// drop them.
+func TestFalconFailJobWithVariablesUsesRest(t *testing.T) {
+	g := newAckGateway(t, 0, func(map[string]any) int { return 204 })
+	c, _ := newFalconAckClient(t, g)
+	sw := falconAckFixture(t, g, 0)
+	jc := c.resolveJobCommandRetry(nil)
+	if err := c.falconAck(context.Background(), sw, &Job{key: "1", retries: 3}, nil, fullJobFailure(), jc); err != nil {
+		t.Fatal(err)
+	}
+	cmds, _, _ := g.snapshot()
+	if len(cmds) != 0 {
+		t.Errorf("FALCON commands = %v, want none", cmds)
+	}
+	g.mu.Lock()
+	body := g.restFails["1"]
+	g.mu.Unlock()
+	if body == nil {
+		t.Fatal("no REST failJob sent")
+	}
+	assertCarries(t, "FALCON REST fallback", "failJob", body)
+	if body["retries"] != float64(7) || body["retryBackOff"] != float64(1500) {
+		t.Errorf("REST failJob body = %v", body)
 	}
 }

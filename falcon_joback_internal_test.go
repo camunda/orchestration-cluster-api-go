@@ -58,6 +58,7 @@ type ackGateway struct {
 	credits    int64
 	replenish  int64
 	commands   []map[string]any
+	restFails  map[string]map[string]any // REST failJob bodies by job key
 	conns      int
 	ack        func(frame map[string]any) int
 	releaseAck chan struct{} // when non-nil, acks wait until it is closed
@@ -77,6 +78,17 @@ func newAckGateway(t *testing.T, jobs int, ack func(map[string]any) int) *ackGat
 		_ = json.NewEncoder(w).Encode(map[string]any{"nano": map[string]any{"falconPath": "/falcon"}})
 	})
 	mux.HandleFunc("/falcon", g.serve)
+	mux.HandleFunc("POST /v2/jobs/{key}/failure", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		g.mu.Lock()
+		if g.restFails == nil {
+			g.restFails = map[string]map[string]any{}
+		}
+		g.restFails[r.PathValue("key")] = body
+		g.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	})
 	g.srv = httptest.NewServer(mux)
 	// Hijacked WebSocket connections are not closed by srv.Close, so close
 	// every live socket and wait for the handlers and ack goroutines to exit;
