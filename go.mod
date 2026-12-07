@@ -3,7 +3,7 @@ module github.com/camunda/orchestration-cluster-api-go/v10
 go 1.26.0
 
 require (
-	github.com/coder/websocket v1.8.15
+	github.com/coder/websocket v1.8.16
 	google.golang.org/grpc v1.83.2
 	google.golang.org/protobuf v1.36.12
 )
