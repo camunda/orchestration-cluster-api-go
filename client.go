@@ -77,6 +77,18 @@ func New(opts ...Option) (*CamundaClient, error) {
 }
 
 func newFromConfig(cfg *Config) (*CamundaClient, error) {
+	if cfg.HTTPClient == nil && cfg.Transport == nil {
+		// Read TLS files exactly once: every later consumer (REST transport,
+		// OAuth client, gRPC dial, weak-key inspection) uses these bytes, so a
+		// path that can only be read once (e.g. a FIFO) never blocks a reread.
+		resolved, err := resolveTLSMaterial(cfg.TLS)
+		if err != nil {
+			return nil, err
+		}
+		c := *cfg
+		c.TLS = resolved
+		cfg = &c
+	}
 	// Resolve the clock before any collaborator, so they all share one timeline.
 	clk := cfg.Clock
 	if clk == nil {
@@ -379,6 +391,27 @@ func buildBaseTransport(cfg *Config) (http.RoundTripper, error) {
 		clone.TLSClientConfig = tlsConf
 	}
 	return clone, nil
+}
+
+// resolveTLSMaterial returns a copy of t with every file path replaced by the
+// file's contents, so the material is read from disk once and all consumers
+// see the same bytes.
+func resolveTLSMaterial(t TLSConfig) (TLSConfig, error) {
+	var err error
+	read := func(inline, path *string) {
+		if err != nil || *inline != "" || *path == "" {
+			*path = ""
+			return
+		}
+		var b []byte
+		if b, err = pemBytes("", *path); err == nil {
+			*inline, *path = string(b), ""
+		}
+	}
+	read(&t.Cert, &t.CertPath)
+	read(&t.Key, &t.KeyPath)
+	read(&t.CA, &t.CAPath)
+	return t, err
 }
 
 // pemBytes returns inline PEM if set, else the contents of path, else nil.

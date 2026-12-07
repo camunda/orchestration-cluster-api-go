@@ -29,14 +29,16 @@ var logOutput io.Writer
 // (camunda/orchestration-cluster-api-go#325). It is advisory only: it never
 // returns an error, and material it cannot parse is skipped because
 // buildTLSConfig reports that as a configuration error. The SDK keeps
-// connecting with such keys exactly as before.
+// connecting with such keys exactly as before. It never reads files: callers
+// pass material already resolved by resolveTLSMaterial, so path fields are
+// ignored.
 func weakTLSKeyWarnings(t TLSConfig) []string {
 	if !t.IsConfigured() {
 		return nil
 	}
 	var out []string
-	certPEM, _ := pemBytes(t.Cert, t.CertPath)
-	keyPEM, _ := pemBytes(t.Key, t.KeyPath)
+	certPEM := []byte(t.Cert)
+	keyPEM := []byte(t.Key)
 	if len(certPEM) > 0 && len(keyPEM) > 0 {
 		if pair, err := tls.X509KeyPair(certPEM, keyPEM); err == nil && len(pair.Certificate) > 0 {
 			if leaf, err := x509.ParseCertificate(pair.Certificate[0]); err == nil {
@@ -54,7 +56,7 @@ func weakTLSKeyWarnings(t TLSConfig) []string {
 			}
 		}
 	}
-	caPEM, _ := pemBytes(t.CA, t.CAPath)
+	caPEM := []byte(t.CA)
 	for rest := caPEM; len(rest) > 0; {
 		var block *pem.Block
 		block, rest = pem.Decode(rest)
