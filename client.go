@@ -104,8 +104,9 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 	// The client is built after the transport chain, which logs through it.
 	cc := &CamundaClient{logger: diag.New(logLevel(cfg.LogLevel), logOutput, clk), traceScope: retry.NewScope(), activations: new(sync.Map)}
 	if cfg.HTTPClient == nil && cfg.Transport == nil {
-		// A custom HTTP client or transport bypasses SDK TLS setup, so the
-		// SDK TLS material is unused: do not read or inspect it.
+		// A custom HTTP client or transport bypasses SDK TLS setup for REST.
+		// The gRPC stream worker still dials with the SDK TLS material, so
+		// grpcConn inspects it at dial time in that case.
 		logWeakTLSKeys(cc.logger, cfg.TLS)
 	}
 

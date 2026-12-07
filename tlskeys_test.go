@@ -226,14 +226,26 @@ func TestNewLogsOneWeakTLSKeyWarning(t *testing.T) {
 	if strings.Count(newOut, "below CNSA") != 1 || !strings.Contains(newOut, "RSA-2048") || !strings.Contains(newOut, "ECDSA P-256") {
 		t.Fatalf("New log = %q, want exactly one weak-key WARN naming RSA-2048 and ECDSA P-256", newOut)
 	}
-	// A custom HTTP client or transport bypasses SDK TLS: no inspection.
+	// A custom HTTP client or transport bypasses SDK TLS for REST: no
+	// inspection in New, but the gRPC dial still uses it and warns.
 	for name, opt := range map[string]Option{"WithHTTPClient": WithHTTPClient(&http.Client{}), "WithTransport": WithTransport(&http.Transport{})} {
 		newBuf.Reset()
-		if _, err := New(WithNoAuth(), WithLogLevel(LogWarn), opt); err != nil {
+		cli, err := New(WithNoAuth(), WithLogLevel(LogWarn), opt)
+		if err != nil {
 			t.Fatalf("%s: New: %v", name, err)
 		}
 		if strings.Contains(newBuf.String(), "below CNSA") {
 			t.Fatalf("%s: log = %q, want no weak-key warning for bypassed SDK TLS", name, newBuf.String())
+		}
+		// The gRPC stream worker still dials with the SDK TLS material, so
+		// the dial must warn.
+		conn, err := cli.grpcConn()
+		if err != nil {
+			t.Fatalf("%s: grpcConn: %v", name, err)
+		}
+		_ = conn.Close()
+		if strings.Count(newBuf.String(), "below CNSA") != 1 {
+			t.Fatalf("%s: grpc dial log = %q, want one weak-key warning", name, newBuf.String())
 		}
 	}
 }

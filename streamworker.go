@@ -55,6 +55,11 @@ func (c *CamundaClient) grpcConn() (*grpc.ClientConn, error) {
 	if err != nil {
 		return nil, err
 	}
+	if tlsConf != nil && (c.cfg.HTTPClient != nil || c.cfg.Transport != nil) {
+		// New skipped the CNSA inspection (REST bypasses SDK TLS), but this
+		// dial uses the SDK TLS material, so inspect it now.
+		logWeakTLSKeys(c.logger, c.cfg.TLS)
+	}
 	var creds credentials.TransportCredentials
 	secure := false
 	switch {
