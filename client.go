@@ -30,11 +30,11 @@ type CamundaClient struct {
 	// later mutations (e.g. WorkerDefaults) still take effect.
 	cfg *Config
 	// tls holds the TLS material with file paths resolved to their contents
-	// (read once in New); valid when tlsResolved is set.
-	tls         TLSConfig
-	tlsResolved bool
-	raw         *camundaapi.APIClient
-	logger      *diag.Logger
+	// (read once in New); nil when unresolved. A pointer, so formatting the
+	// client with %v/%+v/%#v prints an address, never the cached key PEM.
+	tls    *TLSConfig
+	raw    *camundaapi.APIClient
+	logger *diag.Logger
 	// traceScope identifies this client in job-command traces, so command
 	// reservations are per cluster, job key and lease token.
 	traceScope uint64
@@ -172,7 +172,10 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 	}
 
 	cc.cfg = userCfg
-	cc.tls, cc.tlsResolved = resolvedTLS, tlsResolved
+	if tlsResolved {
+		t := resolvedTLS
+		cc.tls = &t
+	}
 	cc.snapshotJobCommandConfig()
 	cc.raw = camundaapi.NewAPIClient(oc)
 	cc.bp = bp
@@ -200,8 +203,8 @@ func (c *CamundaClient) Config() *Config {
 // tlsMaterial returns the TLS material with file paths resolved to their
 // contents, reusing the bytes New read so files are never reread.
 func (c *CamundaClient) tlsMaterial() (TLSConfig, error) {
-	if c.tlsResolved {
-		return c.tls, nil
+	if c.tls != nil {
+		return *c.tls, nil
 	}
 	return resolveTLSMaterial(c.cfg.TLS)
 }

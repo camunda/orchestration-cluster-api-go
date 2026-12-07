@@ -2,9 +2,11 @@ package camunda
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -49,5 +51,17 @@ func TestFalconDialerWithTransportIgnoresSDKTLSFiles(t *testing.T) {
 	}
 	if _, err := cli.buildFalconDialer(); err != nil {
 		t.Fatalf("buildFalconDialer err = %v, want nil", err)
+	}
+}
+
+// The cached TLS material must never appear when a client is
+// formatted with %v, %+v or %#v (formatting of an unexported value field bypasses TLSConfig.String).
+func TestClientFormattingDoesNotLeakCachedTLS(t *testing.T) {
+	const secret = "-----BEGIN PRIVATE KEY-----SECRETKEYMATERIAL"
+	cc := &CamundaClient{cfg: &Config{}, tls: &TLSConfig{CA: secret, Cert: secret, Key: secret}}
+	for _, verb := range []string{"%v", "%+v", "%#v"} {
+		if out := fmt.Sprintf(verb, cc); strings.Contains(out, "SECRETKEYMATERIAL") {
+			t.Errorf("%s leaks cached TLS material: %s", verb, out)
+		}
 	}
 }
