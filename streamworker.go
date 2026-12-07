@@ -759,9 +759,14 @@ func (w *StreamJobWorker) completeJob(ctx context.Context, gw pb.GatewayClient, 
 	}
 	req := &pb.CompleteJobRequest{JobKey: key}
 	if len(vars) > 0 {
-		if b, err := json.Marshal(vars); err == nil {
-			req.Variables = string(b)
+		b, err := json.Marshal(vars)
+		if err != nil {
+			// Do not send the command without the variables the handler set:
+			// the REST path fails the same way instead of dropping them.
+			w.client.logger.Error("complete job failed: cannot encode variables", "job", job.key, "error", err)
+			return
 		}
+		req.Variables = string(b)
 	}
 	req.Result = result
 	if job.businessID != nil {
@@ -790,9 +795,14 @@ func (w *StreamJobWorker) failJob(ctx context.Context, gw pb.GatewayClient, job 
 		req.ErrorMessage = f.errorMessage()
 	}
 	if len(f.Variables) > 0 {
-		if b, err := json.Marshal(f.Variables); err == nil {
-			req.Variables = string(b)
+		b, err := json.Marshal(f.Variables)
+		if err != nil {
+			// Do not send the command without the variables the handler set:
+			// the REST path fails the same way instead of dropping them.
+			w.client.logger.Error("fail job failed: cannot encode variables", "job", job.key, "error", err)
+			return
 		}
+		req.Variables = string(b)
 	}
 	if job.leaseToken != "" {
 		req.JobLeaseToken = &job.leaseToken
@@ -812,9 +822,14 @@ func (w *StreamJobWorker) throwError(ctx context.Context, gw pb.GatewayClient, j
 	}
 	req := &pb.ThrowErrorRequest{JobKey: key, ErrorCode: bpmn.Code, ErrorMessage: bpmn.Message}
 	if len(bpmn.Variables) > 0 {
-		if b, err := json.Marshal(bpmn.Variables); err == nil {
-			req.Variables = string(b)
+		b, err := json.Marshal(bpmn.Variables)
+		if err != nil {
+			// Do not send the command without the variables the handler set:
+			// the REST path fails the same way instead of dropping them.
+			w.client.logger.Error("throw job error failed: cannot encode variables", "job", job.key, "error", err)
+			return
 		}
+		req.Variables = string(b)
 	}
 	if job.leaseToken != "" {
 		req.JobLeaseToken = &job.leaseToken

@@ -306,3 +306,13 @@ func TestJobSurfacesCarryEverySpecPropertyFalcon(t *testing.T) {
 		t.Errorf("failJob frame = %v", f)
 	}
 }
+
+// A negative JobFailure.Retries is clamped to 0 on every transport, since all
+// of them read it through failRetries.
+func TestJobFailureNegativeRetriesClampedToZero(t *testing.T) {
+	neg := int32(-3)
+	f := &JobFailure{Retries: &neg}
+	if got := f.failRetries(&Job{key: "1", retries: 5}); got != 0 {
+		t.Fatalf("failRetries(-3) = %d, want 0", got)
+	}
+}

@@ -233,6 +233,7 @@ type JobFailure struct {
 	Message string
 	// Retries is the number of retries the job has left. Nil decrements the
 	// job's current retries by one (never below 0), as for any other error.
+	// A negative value is sent as 0.
 	Retries *int32
 	// RetryBackOff delays the next retry; zero retries immediately. It is sent
 	// in whole milliseconds.
@@ -262,10 +263,10 @@ func (e *JobFailure) errorMessage() string {
 }
 
 // failRetries returns the retries to send: Retries when set, else the job's
-// retries decremented by one, never below 0.
+// retries decremented by one; never below 0.
 func (e *JobFailure) failRetries(job *Job) int32 {
 	if e != nil && e.Retries != nil {
-		return *e.Retries
+		return max(*e.Retries, 0)
 	}
 	return max(job.Retries()-1, 0)
 }
