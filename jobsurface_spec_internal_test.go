@@ -466,3 +466,26 @@ func TestFalconFailJobWithVariablesUsesRest(t *testing.T) {
 		t.Errorf("REST failJob body = %v", body)
 	}
 }
+
+// The REST fallback uses the REST job-command policy: a permanent HTTP
+// rejection is sent once, never retried as an unknown command-stream outcome,
+// even for a leased job.
+func TestFalconFailJobWithVariablesRestRejectionNotRetried(t *testing.T) {
+	for _, status := range []int{400, 404, 409, 500} {
+		g := newAckGateway(t, 0, func(map[string]any) int { return 204 })
+		g.restStatus = status
+		c, _ := newFalconAckClient(t, g)
+		sw := falconAckFixture(t, g, 0)
+		jc := c.resolveJobCommandRetry(nil)
+		job := &Job{key: "1", retries: 3, leaseToken: "lease"}
+		if err := c.falconAck(context.Background(), sw, job, nil, fullJobFailure(), jc); err == nil {
+			t.Errorf("status %d: want error", status)
+		}
+		g.mu.Lock()
+		n := g.restFailN
+		g.mu.Unlock()
+		if n != 1 {
+			t.Errorf("status %d: REST failJob sent %d times, want 1", status, n)
+		}
+	}
+}

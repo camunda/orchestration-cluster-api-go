@@ -59,6 +59,8 @@ type ackGateway struct {
 	replenish  int64
 	commands   []map[string]any
 	restFails  map[string]map[string]any // REST failJob bodies by job key
+	restFailN  int                       // REST failJob requests received
+	restStatus int                       // REST failJob reply status (0: 204)
 	conns      int
 	ack        func(frame map[string]any) int
 	releaseAck chan struct{} // when non-nil, acks wait until it is closed
@@ -86,8 +88,13 @@ func newAckGateway(t *testing.T, jobs int, ack func(map[string]any) int) *ackGat
 			g.restFails = map[string]map[string]any{}
 		}
 		g.restFails[r.PathValue("key")] = body
+		g.restFailN++
+		status := g.restStatus
 		g.mu.Unlock()
-		w.WriteHeader(http.StatusNoContent)
+		if status == 0 {
+			status = http.StatusNoContent
+		}
+		w.WriteHeader(status)
 	})
 	g.srv = httptest.NewServer(mux)
 	// Hijacked WebSocket connections are not closed by srv.Close, so close

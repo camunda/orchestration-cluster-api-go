@@ -315,9 +315,16 @@ func (c *CamundaClient) falconAck(ctx context.Context, sw *falcon.StreamWorker, 
 			// (https://github.com/nanobpm/nano-bpm/issues/2614), so fail the
 			// job over REST, which carries the whole failure, rather than send
 			// a partial command that drops the handler's variables.
-			return run("failJob", func(ctx context.Context) error {
-				return c.restFailJob(ctx, job, handlerErr)
-			})
+			// Use the REST job-command policy, as restAck does, so REST
+			// rejections are classified by the REST classifier rather than
+			// treated as unknown command-stream outcomes.
+			policy := c.jobCommandPolicy(job, jc)
+			err := c.restFailJob(retry.WithJobCommandPolicy(ctx, policy), job, handlerErr)
+			if err != nil {
+				c.logJobCommandFailure("failJob", job.Key(),
+					aggregateOutcome(classifyRESTJobCommandErr(err), policy.Result.Unknown), policy.Result.Attempts, err)
+			}
+			return err
 		}
 		return run("failJob", func(ctx context.Context) error {
 			return sw.Fail(ctx, job.Key(), f.failRetries(job), f.errorMessage(),
