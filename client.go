@@ -254,6 +254,7 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 			mapped.requestURL = orig.URL.String()
 			mapped.requestMethod = orig.Method
 			mapped.requestLeaseToken, mapped.requestTokenKnown = retry.RequestLeaseToken(orig)
+			mapped.requestTrace, mapped.requestTraceKnown = retry.FromContext(orig.Context()), true
 		}
 		retry.AttachResponseError(resp, mapped)
 		return mapped

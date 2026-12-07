@@ -915,3 +915,16 @@ func TestActivatedJobHelperPreSendFailureStillFailsJob(t *testing.T) {
 		})
 	}
 }
+
+// The early OnUnknown warning runs while the command may still be retried,
+// so it must not predict a timeout and re-activation.
+func TestProvisionalUnknownWarningDoesNotPredictTimeout(t *testing.T) {
+	c, buf := newAckClient(t, "http://127.0.0.1:1")
+	c.logProvisionalUnknownJobCommand("completeJob", "9", 1)
+	if strings.Contains(buf.String(), "time out") || strings.Contains(buf.String(), "re-activated") {
+		t.Fatalf("provisional warning predicts the outcome: %s", buf.String())
+	}
+	if !strings.Contains(buf.String(), "outcome unknown") {
+		t.Fatalf("missing unknown-outcome warning: %s", buf.String())
+	}
+}
