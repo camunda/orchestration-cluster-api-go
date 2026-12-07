@@ -1,3 +1,18 @@
+# [11.0.0-alpha.41](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.40...v11.0.0-alpha.41) (2026-12-07)
+
+
+### Bug Fixes
+
+* give the OAuth token client the SDK TLS material and guard post-quantum TLS ([#313](https://github.com/camunda/orchestration-cluster-api-go/issues/313)) ([3aa944a](https://github.com/camunda/orchestration-cluster-api-go/commit/3aa944a806e5eb86333033d58ce8ba3852fccc98)), closes [#312](https://github.com/camunda/orchestration-cluster-api-go/issues/312)
+* warn about a raw job command's unknown outcome when it becomes unknown ([#274](https://github.com/camunda/orchestration-cluster-api-go/issues/274)) ([ae9719a](https://github.com/camunda/orchestration-cluster-api-go/commit/ae9719a62cc65628acaefbfecda6e6118b0a19f6))
+* **worker:** settle Falcon job commands on Nano's commandResult ack ([#318](https://github.com/camunda/orchestration-cluster-api-go/issues/318)) ([021292f](https://github.com/camunda/orchestration-cluster-api-go/commit/021292f266f811bd355bd0edbbe1013bc1d229fa)), closes [#316](https://github.com/camunda/orchestration-cluster-api-go/issues/316)
+
+
+### Features
+
+* add static bearer token auth strategy (BEARER) ([#315](https://github.com/camunda/orchestration-cluster-api-go/issues/315)) ([e55b6e4](https://github.com/camunda/orchestration-cluster-api-go/commit/e55b6e429ebefe4e91cfe342ddf1cc84f10d5cdf)), closes [#314](https://github.com/camunda/orchestration-cluster-api-go/issues/314)
+* **tls:** warn on below-CNSA mTLS keys and document CNSA 1.0 guidance ([#326](https://github.com/camunda/orchestration-cluster-api-go/issues/326)) ([8b64aa0](https://github.com/camunda/orchestration-cluster-api-go/commit/8b64aa01a4f3df64170a02aa7eff7d351090faee)), closes [#325](https://github.com/camunda/orchestration-cluster-api-go/issues/325)
+
 # [11.0.0-alpha.40](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.39...v11.0.0-alpha.40) (2026-12-02)
 
 
