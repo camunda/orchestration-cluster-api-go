@@ -279,8 +279,6 @@ func (e *JobFailure) retryBackOffMillis() int64 {
 	return e.RetryBackOff.Milliseconds()
 }
 
-// asJobFailure returns cause as a *JobFailure: the one in its error chain, or a
-// default failure carrying cause's message.
 // handlerBpmnError returns the *BpmnError a handler error asks to throw, or nil
 // when it should fail the job. The outermost *BpmnError or *JobFailure in the
 // chain decides, so a JobFailure whose Cause is a BpmnError still fails the job
@@ -325,6 +323,8 @@ func firstJobOutcomeError(err error) error {
 	return nil
 }
 
+// asJobFailure returns cause as a *JobFailure: the one in its error chain, or a
+// default failure carrying cause's message.
 func asJobFailure(cause error) *JobFailure {
 	var f *JobFailure
 	if errors.As(cause, &f) && f != nil {
