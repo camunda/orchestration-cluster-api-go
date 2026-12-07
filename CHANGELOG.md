@@ -1,3 +1,10 @@
+# [11.0.0-alpha.42](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.41...v11.0.0-alpha.42) (2026-12-07)
+
+
+### Bug Fixes
+
+* let job handlers set every fail, error and complete request field ([#330](https://github.com/camunda/orchestration-cluster-api-go/issues/330)) ([1abb0f2](https://github.com/camunda/orchestration-cluster-api-go/commit/1abb0f22daa31420d6f94b46c6d073a1089173a2)), closes [#329](https://github.com/camunda/orchestration-cluster-api-go/issues/329)
+
 # [11.0.0-alpha.41](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.40...v11.0.0-alpha.41) (2026-12-07)
 
 
