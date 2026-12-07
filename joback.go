@@ -24,18 +24,20 @@ import (
 // jobCompletionBody is the wire form of JobCompletionRequest for the fields the
 // worker sets.
 type jobCompletionBody struct {
-	Variables     map[string]any        `json:"variables,omitempty"`
-	Result        *camundaapi.JobResult `json:"result,omitempty"`
-	JobLeaseToken string                `json:"jobLeaseToken,omitempty"`
+	Variables     map[string]any         `json:"variables,omitempty"`
+	Result        *camundaapi.JobResult  `json:"result,omitempty"`
+	BusinessID    *camundaapi.BusinessId `json:"businessId,omitempty"`
+	JobLeaseToken string                 `json:"jobLeaseToken,omitempty"`
 }
 
 // jobFailBody is the wire form of JobFailRequest for the fields the worker sets.
 type jobFailBody struct {
 	Retries      int32   `json:"retries"`
 	ErrorMessage *string `json:"errorMessage,omitempty"`
-	// RetryBackOff is always sent as 0, as NewJobFailRequest defaults it.
-	RetryBackOff  int64  `json:"retryBackOff"`
-	JobLeaseToken string `json:"jobLeaseToken,omitempty"`
+	// RetryBackOff is always sent (0 by default, as NewJobFailRequest does).
+	RetryBackOff  int64          `json:"retryBackOff"`
+	Variables     map[string]any `json:"variables,omitempty"`
+	JobLeaseToken string         `json:"jobLeaseToken,omitempty"`
 }
 
 // jobErrorBody is the wire form of JobErrorRequest for the fields the worker sets.

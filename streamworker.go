@@ -740,8 +740,7 @@ func (w *StreamJobWorker) handle(ctx context.Context, gw pb.GatewayClient, job *
 		}
 	}
 	if err != nil {
-		var bpmn *BpmnError
-		if errors.As(err, &bpmn) {
+		if bpmn := handlerBpmnError(err); bpmn != nil {
 			w.throwError(ackCtx, gw, job, bpmn)
 		} else {
 			w.failJob(ackCtx, gw, job, err)
@@ -759,11 +758,20 @@ func (w *StreamJobWorker) completeJob(ctx context.Context, gw pb.GatewayClient, 
 	}
 	req := &pb.CompleteJobRequest{JobKey: key}
 	if len(vars) > 0 {
-		if b, err := json.Marshal(vars); err == nil {
-			req.Variables = string(b)
+		b, err := json.Marshal(vars)
+		if err != nil {
+			// Do not send the command without the variables the handler set:
+			// the REST path fails the same way instead of dropping them.
+			w.client.logger.Error("complete job failed: cannot encode variables", "job", job.key, "error", err)
+			return
 		}
+		req.Variables = string(b)
 	}
 	req.Result = result
+	if job.businessID != nil {
+		bid := string(*job.businessID)
+		req.BusinessId = &bid
+	}
 	if job.leaseToken != "" {
 		req.JobLeaseToken = &job.leaseToken
 	}
@@ -780,13 +788,20 @@ func (w *StreamJobWorker) failJob(ctx context.Context, gw pb.GatewayClient, job 
 		w.client.logger.Error("fail job failed: invalid key", "job", job.key, "error", err)
 		return
 	}
-	retries := job.retries - 1
-	if retries < 0 {
-		retries = 0
-	}
-	req := &pb.FailJobRequest{JobKey: key, Retries: retries}
+	f := asJobFailure(cause)
+	req := &pb.FailJobRequest{JobKey: key, Retries: f.failRetries(job), RetryBackOff: f.retryBackOffMillis()}
 	if cause != nil {
-		req.ErrorMessage = cause.Error()
+		req.ErrorMessage = f.errorMessage()
+	}
+	if len(f.Variables) > 0 {
+		b, err := json.Marshal(f.Variables)
+		if err != nil {
+			// Do not send the command without the variables the handler set:
+			// the REST path fails the same way instead of dropping them.
+			w.client.logger.Error("fail job failed: cannot encode variables", "job", job.key, "error", err)
+			return
+		}
+		req.Variables = string(b)
 	}
 	if job.leaseToken != "" {
 		req.JobLeaseToken = &job.leaseToken
@@ -806,9 +821,14 @@ func (w *StreamJobWorker) throwError(ctx context.Context, gw pb.GatewayClient, j
 	}
 	req := &pb.ThrowErrorRequest{JobKey: key, ErrorCode: bpmn.Code, ErrorMessage: bpmn.Message}
 	if len(bpmn.Variables) > 0 {
-		if b, err := json.Marshal(bpmn.Variables); err == nil {
-			req.Variables = string(b)
+		b, err := json.Marshal(bpmn.Variables)
+		if err != nil {
+			// Do not send the command without the variables the handler set:
+			// the REST path fails the same way instead of dropping them.
+			w.client.logger.Error("throw job error failed: cannot encode variables", "job", job.key, "error", err)
+			return
 		}
+		req.Variables = string(b)
 	}
 	if job.leaseToken != "" {
 		req.JobLeaseToken = &job.leaseToken

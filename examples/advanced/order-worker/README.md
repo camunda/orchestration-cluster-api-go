@@ -25,8 +25,9 @@ them with `CAMUNDA_REST_ADDRESS`, `CAMUNDA_BASIC_AUTH_USERNAME`, and
 
 **Failure classification.** `OUT_OF_STOCK` returns `*camunda.BpmnError`.
 Camunda follows the modeled boundary-error path without consuming a technical
-retry. A timeout returns an ordinary Go error, so the SDK fails the job and the
-engine decrements retries.
+retry. A timeout returns a `*camunda.JobFailure` with a `RetryBackOff`, so the SDK
+fails the job, the engine decrements retries, and the retry waits two seconds.
+`JobFailure` can also set the retries left and variables.
 
 **Bounded worker concurrency.** `WithMaxConcurrentJobs(4)` is a bulkhead for the
 inventory service. Choose this from downstream capacity, not CPU count.

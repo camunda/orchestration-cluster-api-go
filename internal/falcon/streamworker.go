@@ -214,20 +214,36 @@ type jobAck struct {
 	body   json.RawMessage
 }
 
-// Complete completes a job and waits for the gateway's commandResult.
-func (w *StreamWorker) Complete(ctx context.Context, jobKey string, variables map[string]any) error {
+// Complete completes a job and waits for the gateway's commandResult. An empty
+// businessID is omitted; a present one (even empty) is sent, so the gateway
+// can reject an invalid id rather than complete without it.
+func (w *StreamWorker) Complete(ctx context.Context, jobKey string, variables map[string]any, businessID *string) error {
 	frame := map[string]any{"type": "completeJob", "jobKey": jobKey}
 	if len(variables) > 0 {
 		frame["variables"] = variables
 	}
+	if businessID != nil {
+		frame["businessId"] = *businessID
+	}
 	return w.command(ctx, "completeJob", frame)
 }
 
+// FailOptions carries the optional fields of a failJob frame; zero values are
+// omitted. It has no Variables: the FALCON FailJob frame does not carry them
+// (the gateway ignores unknown fields), see
+// https://github.com/nanobpm/nano-bpm/issues/2614.
+type FailOptions struct {
+	RetryBackOffMs int64
+}
+
 // Fail fails a job and waits for the gateway's commandResult.
-func (w *StreamWorker) Fail(ctx context.Context, jobKey string, retries int32, errorMessage string) error {
+func (w *StreamWorker) Fail(ctx context.Context, jobKey string, retries int32, errorMessage string, opts FailOptions) error {
 	frame := map[string]any{"type": "failJob", "jobKey": jobKey, "retries": retries}
 	if errorMessage != "" {
 		frame["errorMessage"] = errorMessage
+	}
+	if opts.RetryBackOffMs > 0 {
+		frame["retryBackOff"] = opts.RetryBackOffMs
 	}
 	return w.command(ctx, "failJob", frame)
 }

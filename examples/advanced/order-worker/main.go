@@ -78,8 +78,13 @@ func run() error {
 			}
 			if input.FailFirstIO && attempt == 1 {
 				// Returning an ordinary error fails the job and decrements retries.
-				// Real code should wrap the downstream error with operational context.
-				return nil, fmt.Errorf("inventory API timeout for order %s", input.ID)
+				// A *camunda.JobFailure also sets the retry back-off (and, if needed,
+				// the retries left and variables), so the retry waits for the
+				// inventory API to recover. Real code should wrap the downstream error.
+				return nil, &camunda.JobFailure{
+					Message:      fmt.Sprintf("inventory API timeout for order %s", input.ID),
+					RetryBackOff: 2 * time.Second,
+				}
 			}
 			return map[string]any{
 				"reservationId": fmt.Sprintf("res-%s", input.ID),

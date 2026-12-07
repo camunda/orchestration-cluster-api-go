@@ -3,6 +3,7 @@ package camunda
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -71,6 +72,9 @@ type Job struct {
 	clock              Clock
 	// result is the job result a CompletionHandler returned, sent on completion.
 	result *JobResult
+	// businessID is the business id a CompletionHandler returned, sent on
+	// completion; nil sends none.
+	businessID *BusinessId
 	// ledger is the per-activation command ledger the worker set for the
 	// running handler. The *ActivatedJob helpers record into it whatever
 	// context they are called with, so their commands are always traced.
@@ -218,9 +222,135 @@ func (e *BpmnError) Error() string {
 	return fmt.Sprintf("bpmn error %q: %s", e.Code, e.Message)
 }
 
+// JobFailure is an error that, when returned by a JobHandler, fails the job with
+// the given retries, retry back-off and variables, mirroring JobFailRequest. Any
+// other non-BPMN error fails the job with its message and the job's retries
+// decremented by one.
+//
+// The SDK injects only what it owns (the job's lease token).
+type JobFailure struct {
+	// Message is the failure message. Empty uses Cause's message, if any.
+	Message string
+	// Retries is the number of retries the job has left. Nil decrements the
+	// job's current retries by one (never below 0), as for any other error.
+	// A negative value is sent as 0.
+	Retries *int32
+	// RetryBackOff delays the next retry; zero retries immediately. It is sent
+	// in whole milliseconds.
+	RetryBackOff time.Duration
+	// Variables are set in the local scope of the job's task. The FALCON
+	// command stream cannot carry them, so a JobWorker on a FALCON gateway
+	// sends a failure with Variables over REST.
+	Variables map[string]any
+	// Cause is the underlying error, returned by Unwrap.
+	Cause error
+}
+
+func (e *JobFailure) Error() string {
+	return e.errorMessage()
+}
+
+// Unwrap returns the underlying cause.
+func (e *JobFailure) Unwrap() error { return e.Cause }
+
+// errorMessage is the message sent to the engine.
+func (e *JobFailure) errorMessage() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	if e.Cause != nil {
+		return e.Cause.Error()
+	}
+	return ""
+}
+
+// failRetries returns the retries to send: Retries when set, else the job's
+// retries decremented by one; never below 0.
+func (e *JobFailure) failRetries(job *Job) int32 {
+	if e != nil && e.Retries != nil {
+		return max(*e.Retries, 0)
+	}
+	return max(job.Retries()-1, 0)
+}
+
+// retryBackOffMillis returns RetryBackOff in milliseconds, never negative.
+func (e *JobFailure) retryBackOffMillis() int64 {
+	if e == nil || e.RetryBackOff <= 0 {
+		return 0
+	}
+	return e.RetryBackOff.Milliseconds()
+}
+
+// handlerBpmnError returns the *BpmnError a handler error asks to throw, or nil
+// when it should fail the job. The outermost *BpmnError or *JobFailure in the
+// chain decides, so a JobFailure whose Cause is a BpmnError still fails the job
+// with its retries, back-off and variables.
+func handlerBpmnError(err error) *BpmnError {
+	switch e := firstJobOutcomeError(err).(type) {
+	case *BpmnError:
+		return e
+	default:
+		return nil
+	}
+}
+
+// firstJobOutcomeError walks err's chain depth-first (as errors.As does) and
+// returns the first non-nil *BpmnError or *JobFailure, or nil. Like errors.As,
+// it honors a custom As(any) bool method before unwrapping.
+func firstJobOutcomeError(err error) error {
+	for err != nil {
+		switch e := err.(type) {
+		case *BpmnError:
+			if e != nil {
+				return e
+			}
+		case *JobFailure:
+			if e != nil {
+				return e
+			}
+		}
+		if a, ok := err.(interface{ As(any) bool }); ok {
+			var f *JobFailure
+			if a.As(&f) && f != nil {
+				return f
+			}
+			var b *BpmnError
+			if a.As(&b) && b != nil {
+				return b
+			}
+		}
+		switch u := err.(type) {
+		case interface{ Unwrap() []error }:
+			for _, inner := range u.Unwrap() {
+				if found := firstJobOutcomeError(inner); found != nil {
+					return found
+				}
+			}
+			return nil
+		case interface{ Unwrap() error }:
+			err = u.Unwrap()
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
+// asJobFailure returns cause as a *JobFailure: the one in its error chain, or a
+// default failure carrying cause's message.
+func asJobFailure(cause error) *JobFailure {
+	var f *JobFailure
+	if errors.As(cause, &f) && f != nil {
+		return f
+	}
+	return &JobFailure{Cause: cause}
+}
+
 // JobHandler processes an activated job:
 //   - returning (variables, nil) completes the job with those variables;
 //   - returning a *BpmnError throws a BPMN error;
+//   - returning a *JobFailure fails the job with its retries, retry back-off and
+//     variables;
 //   - returning any other error fails the job (decrementing its retries).
 //
 // To also complete the job with a job result (user task listener corrections or

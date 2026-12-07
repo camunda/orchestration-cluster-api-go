@@ -642,6 +642,7 @@ RUNTIME_TYPES = [
     "APIError",
     "ResponseBodyError",
     "BpmnError",
+    "JobFailure",
     "PollOption",
     "Clock",
     "ClockController",
