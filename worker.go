@@ -304,8 +304,7 @@ func (c *CamundaClient) falconAck(ctx context.Context, sw *falcon.StreamWorker, 
 		})
 	}
 	if handlerErr != nil {
-		var bpmn *BpmnError
-		if errors.As(handlerErr, &bpmn) {
+		if bpmn := handlerBpmnError(handlerErr); bpmn != nil {
 			return run("throwError", func(ctx context.Context) error {
 				return sw.ThrowError(ctx, job.Key(), bpmn.Code, bpmn.Message, bpmn.Variables)
 			})
@@ -316,9 +315,10 @@ func (c *CamundaClient) falconAck(ctx context.Context, sw *falcon.StreamWorker, 
 				falcon.FailOptions{RetryBackOffMs: f.retryBackOffMillis(), Variables: f.Variables})
 		})
 	}
-	var businessID string
+	var businessID *string
 	if job.businessID != nil {
-		businessID = string(*job.businessID)
+		bid := string(*job.businessID)
+		businessID = &bid
 	}
 	return run("completeJob", func(ctx context.Context) error {
 		return sw.Complete(ctx, job.Key(), vars, businessID)
@@ -692,8 +692,7 @@ func (c *CamundaClient) restAck(ctx context.Context, job *Job, vars map[string]a
 	var command string
 	var err error
 	if handlerErr != nil {
-		var bpmn *BpmnError
-		if errors.As(handlerErr, &bpmn) {
+		if bpmn := handlerBpmnError(handlerErr); bpmn != nil {
 			command, err = "throwError", c.restThrowError(ctx, job, bpmn)
 		} else {
 			command, err = "failJob", c.restFailJob(ctx, job, handlerErr)
@@ -749,9 +748,13 @@ func (c *CamundaClient) CompleteActivatedJob(ctx context.Context, job *Job, vars
 // token when it has one, under the job-command retry rule. It replaces any
 // result or business id a CompletionHandler attached to job.
 func (c *CamundaClient) CompleteActivatedJobWith(ctx context.Context, job *Job, completion JobCompletion) error {
-	job.result = completion.Result
-	job.businessID = completion.BusinessID
-	return c.CompleteActivatedJob(ctx, job, completion.Variables)
+	// A per-call shallow copy: concurrent calls on the same job must not race
+	// on (or mix) each other's result and business id. The copy shares the
+	// job's ledger and lease token, so the terminal-command guard still holds.
+	jc := *job
+	jc.result = completion.Result
+	jc.businessID = completion.BusinessID
+	return c.CompleteActivatedJob(ctx, &jc, completion.Variables)
 }
 
 // jobCommandError marks an error returned by a *ActivatedJob method, so a

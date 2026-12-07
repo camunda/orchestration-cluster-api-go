@@ -281,6 +281,50 @@ func (e *JobFailure) retryBackOffMillis() int64 {
 
 // asJobFailure returns cause as a *JobFailure: the one in its error chain, or a
 // default failure carrying cause's message.
+// handlerBpmnError returns the *BpmnError a handler error asks to throw, or nil
+// when it should fail the job. The outermost *BpmnError or *JobFailure in the
+// chain decides, so a JobFailure whose Cause is a BpmnError still fails the job
+// with its retries, back-off and variables.
+func handlerBpmnError(err error) *BpmnError {
+	switch e := firstJobOutcomeError(err).(type) {
+	case *BpmnError:
+		return e
+	default:
+		return nil
+	}
+}
+
+// firstJobOutcomeError walks err's chain depth-first (as errors.As does) and
+// returns the first non-nil *BpmnError or *JobFailure, or nil.
+func firstJobOutcomeError(err error) error {
+	for err != nil {
+		switch e := err.(type) {
+		case *BpmnError:
+			if e != nil {
+				return e
+			}
+		case *JobFailure:
+			if e != nil {
+				return e
+			}
+		}
+		switch u := err.(type) {
+		case interface{ Unwrap() []error }:
+			for _, inner := range u.Unwrap() {
+				if found := firstJobOutcomeError(inner); found != nil {
+					return found
+				}
+			}
+			return nil
+		case interface{ Unwrap() error }:
+			err = u.Unwrap()
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
 func asJobFailure(cause error) *JobFailure {
 	var f *JobFailure
 	if errors.As(cause, &f) && f != nil {

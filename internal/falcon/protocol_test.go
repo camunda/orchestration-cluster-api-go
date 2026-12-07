@@ -351,7 +351,7 @@ func TestStreamWorkerReceivesAndCompletes(t *testing.T) {
 		t.Fatalf("unexpected job payload: %v (err=%v)", decoded, err)
 	}
 
-	if err := w.Complete(context.Background(), "777", map[string]any{"ok": true}, ""); err != nil {
+	if err := w.Complete(context.Background(), "777", map[string]any{"ok": true}, nil); err != nil {
 		t.Fatalf("Complete: %v", err)
 	}
 	select {

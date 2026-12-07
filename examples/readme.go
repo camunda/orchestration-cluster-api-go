@@ -429,3 +429,16 @@ func engineClock(addr string) error {
 	_ = client
 	return nil
 }
+
+func jobFailure(err error) (map[string]any, error) {
+	// region JobFailure
+	retries := int32(0)
+	return nil, &camunda.JobFailure{
+		Message:      "payment service rejected the card",
+		Retries:      &retries,         // nil: decrement the job's retries
+		RetryBackOff: 30 * time.Second, // sent in milliseconds
+		Variables:    map[string]any{"declined": true},
+		Cause:        err, // returned by Unwrap
+	}
+	// endregion JobFailure
+}

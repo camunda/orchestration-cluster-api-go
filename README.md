@@ -604,14 +604,15 @@ decremented by one. To control the failure, return a `*camunda.JobFailure`
 (it may also be wrapped). It carries every field of `JobFailRequest` except the
 lease token, which the SDK sends:
 
+<!-- snippet-source: examples/readme.go | regions: JobFailure -->
 ```go
 retries := int32(0)
 return nil, &camunda.JobFailure{
 	Message:      "payment service rejected the card",
-	Retries:      &retries,              // nil: decrement the job's retries
-	RetryBackOff: 30 * time.Second,      // sent in milliseconds
+	Retries:      &retries,         // nil: decrement the job's retries
+	RetryBackOff: 30 * time.Second, // sent in milliseconds
 	Variables:    map[string]any{"declined": true},
-	Cause:        err,                   // returned by Unwrap
+	Cause:        err, // returned by Unwrap
 }
 ```
 

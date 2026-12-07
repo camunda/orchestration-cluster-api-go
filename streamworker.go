@@ -740,8 +740,7 @@ func (w *StreamJobWorker) handle(ctx context.Context, gw pb.GatewayClient, job *
 		}
 	}
 	if err != nil {
-		var bpmn *BpmnError
-		if errors.As(err, &bpmn) {
+		if bpmn := handlerBpmnError(err); bpmn != nil {
 			w.throwError(ackCtx, gw, job, bpmn)
 		} else {
 			w.failJob(ackCtx, gw, job, err)

@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -121,10 +123,40 @@ func assertCarries(t *testing.T, surface, command string, body map[string]any, u
 		if skip[p] {
 			continue
 		}
-		if _, ok := body[p]; !ok {
+		got, ok := body[p]
+		if !ok {
 			t.Errorf("%s %s: request lacks %s %q: %v", surface, command, commandSchemas[command], p, body)
+			continue
+		}
+		if want, ok := expectedValues[command][p]; ok && !sameWireValue(got, want) {
+			t.Errorf("%s %s: %s = %#v, want %#v", surface, command, p, got, want)
 		}
 	}
+}
+
+// expectedValues are the values the full* fixtures put on the wire, so a
+// surface that drops a setting (sending a generated default instead) fails.
+var expectedValues = map[string]map[string]any{
+	"failJob": {"errorMessage": "payment service down", "retries": float64(7), "retryBackOff": float64(1500),
+		"variables": map[string]any{"attempt": float64(2)}},
+	"throwError":  {"errorCode": "OUT_OF_STOCK", "errorMessage": "no mugs", "variables": map[string]any{"sku": "mug"}},
+	"completeJob": {"variables": map[string]any{"ok": true}, "businessId": "order-42"},
+}
+
+// sameWireValue compares a decoded wire value with want, normalizing protobuf
+// representations: int64 fields render as JSON strings and gRPC variables are
+// a JSON document in a string.
+func sameWireValue(got, want any) bool {
+	if s, ok := got.(string); ok {
+		if _, wantString := want.(string); !wantString {
+			var decoded any
+			if json.Unmarshal([]byte(s), &decoded) != nil {
+				return false
+			}
+			got = decoded
+		}
+	}
+	return reflect.DeepEqual(got, want)
 }
 
 // restRecorder is a REST stub recording each job-command body by command.
@@ -314,5 +346,87 @@ func TestJobFailureNegativeRetriesClampedToZero(t *testing.T) {
 	f := &JobFailure{Retries: &neg}
 	if got := f.failRetries(&Job{key: "1", retries: 5}); got != 0 {
 		t.Fatalf("failRetries(-3) = %d, want 0", got)
+	}
+}
+
+// A JobFailure whose cause is (or wraps) a BpmnError fails the job; the
+// outermost of the two decides on every surface.
+func TestHandlerBpmnErrorOutermostDecides(t *testing.T) {
+	bpmn := fullBpmnError()
+	cases := map[string]struct {
+		err   error
+		throw bool
+	}{
+		"bpmn":                            {bpmn, true},
+		"wrapped bpmn":                    {fmt.Errorf("x: %w", bpmn), true},
+		"failure with bpmn cause":         {&JobFailure{Cause: bpmn}, false},
+		"wrapped failure with bpmn cause": {fmt.Errorf("x: %w", &JobFailure{Cause: fmt.Errorf("y: %w", bpmn)}), false},
+		"joined failure first":            {errors.Join(&JobFailure{}, bpmn), false},
+		"joined bpmn first":               {errors.Join(bpmn, &JobFailure{}), true},
+		"plain":                           {errors.New("boom"), false},
+	}
+	for name, tc := range cases {
+		if got := handlerBpmnError(tc.err) != nil; got != tc.throw {
+			t.Errorf("%s: throw = %v, want %v", name, got, tc.throw)
+		}
+	}
+}
+
+func TestJobFailureWithBpmnCauseFailsOnREST(t *testing.T) {
+	c, got := restRecorder(t)
+	jc := c.resolveJobCommandRetry(nil)
+	f := fullJobFailure()
+	f.Cause = fullBpmnError()
+	c.restAck(context.Background(), &Job{key: "1", retries: 3, clock: c.clock}, nil, f, jc)
+	if _, ok := got()["failJob"]; !ok || len(got()) != 1 {
+		t.Fatalf("commands = %v, want only failJob", got())
+	}
+	assertCarries(t, "REST handler", "failJob", got()["failJob"])
+}
+
+func TestJobFailureWithBpmnCauseFailsOnFalcon(t *testing.T) {
+	g := newAckGateway(t, 0, func(map[string]any) int { return 204 })
+	c, _ := newFalconAckClient(t, g)
+	sw := falconAckFixture(t, g, 0)
+	f := fullJobFailure()
+	f.Cause = fullBpmnError()
+	if err := c.falconAck(context.Background(), sw, &Job{key: "1", retries: 3}, nil, f, c.resolveJobCommandRetry(nil)); err != nil {
+		t.Fatal(err)
+	}
+	cmds, _, _ := g.snapshot()
+	if len(cmds) != 1 || cmds[0]["type"] != "failJob" {
+		t.Fatalf("commands = %v, want one failJob", cmds)
+	}
+}
+
+// A present-but-empty business id reaches the FALCON gateway, so it can reject
+// the completion instead of completing without the id.
+func TestFalconSendsPresentEmptyBusinessID(t *testing.T) {
+	g := newAckGateway(t, 0, func(map[string]any) int { return 204 })
+	c, _ := newFalconAckClient(t, g)
+	sw := falconAckFixture(t, g, 0)
+	empty := BusinessId("")
+	if err := c.falconAck(context.Background(), sw, &Job{key: "1", businessID: &empty}, nil, nil, c.resolveJobCommandRetry(nil)); err != nil {
+		t.Fatal(err)
+	}
+	cmds, _, _ := g.snapshot()
+	if len(cmds) != 1 {
+		t.Fatalf("commands = %v", cmds)
+	}
+	if v, ok := cmds[0]["businessId"]; !ok || v != "" {
+		t.Errorf("completeJob frame = %v, want businessId \"\"", cmds[0])
+	}
+}
+
+// CompleteActivatedJobWith must not write to the shared *Job, so concurrent
+// calls cannot mix each other's result or business id.
+func TestCompleteActivatedJobWithDoesNotMutateJob(t *testing.T) {
+	c, _ := restRecorder(t)
+	job := &Job{key: "1"}
+	if err := c.CompleteActivatedJobWith(context.Background(), job, fullJobCompletion()); err != nil {
+		t.Fatal(err)
+	}
+	if job.result != nil || job.businessID != nil {
+		t.Errorf("job mutated: result=%v businessID=%v", job.result, job.businessID)
 	}
 }

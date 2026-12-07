@@ -215,14 +215,15 @@ type jobAck struct {
 }
 
 // Complete completes a job and waits for the gateway's commandResult. An empty
-// businessID is omitted.
-func (w *StreamWorker) Complete(ctx context.Context, jobKey string, variables map[string]any, businessID string) error {
+// businessID is omitted; a present one (even empty) is sent, so the gateway
+// can reject an invalid id rather than complete without it.
+func (w *StreamWorker) Complete(ctx context.Context, jobKey string, variables map[string]any, businessID *string) error {
 	frame := map[string]any{"type": "completeJob", "jobKey": jobKey}
 	if len(variables) > 0 {
 		frame["variables"] = variables
 	}
-	if businessID != "" {
-		frame["businessId"] = businessID
+	if businessID != nil {
+		frame["businessId"] = *businessID
 	}
 	return w.command(ctx, "completeJob", frame)
 }
