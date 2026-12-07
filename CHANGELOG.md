@@ -1,3 +1,17 @@
+## [10.6.2](https://github.com/camunda/orchestration-cluster-api-go/compare/v10.6.1...v10.6.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* attribute joined stale-refusal and current job-command errors (backport [#299](https://github.com/camunda/orchestration-cluster-api-go/issues/299) to stable/10) ([#301](https://github.com/camunda/orchestration-cluster-api-go/issues/301)) ([f8e46ca](https://github.com/camunda/orchestration-cluster-api-go/commit/f8e46ca980b2c2a17573b79ddab6c0d696a36e32))
+* **deps:** update module google.golang.org/grpc to v1.83.1 [security] (stable/10) ([#102](https://github.com/camunda/orchestration-cluster-api-go/issues/102)) ([313bba9](https://github.com/camunda/orchestration-cluster-api-go/commit/313bba93aae7790c0a4cf56838236d0ab20d81e0))
+* keep lease identity on every client path and refuse cross-job redirects (backport [#302](https://github.com/camunda/orchestration-cluster-api-go/issues/302) to stable/10) ([#304](https://github.com/camunda/orchestration-cluster-api-go/issues/304)) ([022fcde](https://github.com/camunda/orchestration-cluster-api-go/commit/022fcde31efaefdee1a0d5787545cd3ba96424f6)), closes [#299](https://github.com/camunda/orchestration-cluster-api-go/issues/299)
+
+
+### Performance Improvements
+
+* **worker:** event-driven slot wake-up and lighter REST ack hot path (backport [#235](https://github.com/camunda/orchestration-cluster-api-go/issues/235) to stable/10) ([#236](https://github.com/camunda/orchestration-cluster-api-go/issues/236)) ([d319592](https://github.com/camunda/orchestration-cluster-api-go/commit/d319592368b625ca869b3ea69e1de5145ad7a43f)), closes [#234](https://github.com/camunda/orchestration-cluster-api-go/issues/234)
+
 ## [10.6.1](https://github.com/camunda/orchestration-cluster-api-go/compare/v10.6.0...v10.6.1) (2026-12-01)
 
 
