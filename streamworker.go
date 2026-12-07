@@ -81,11 +81,10 @@ func (c *CamundaClient) grpcConn() (*grpc.ClientConn, error) {
 
 	opts := []grpc.DialOption{grpc.WithTransportCredentials(creds), grpc.WithUserAgent(userAgent(c.cfg))}
 	if c.cfg.AuthStrategy == AuthOAuth {
-		rc, err := c.resolvedConfig()
-		if err != nil {
-			return nil, err
-		}
-		ts, err := newOAuthTokenSource(rc, c.clock)
+		// Reuse the material read above instead of rereading the files.
+		rc := *c.cfg
+		rc.TLS = tlsMat
+		ts, err := newOAuthTokenSource(&rc, c.clock)
 		if err != nil {
 			return nil, err
 		}

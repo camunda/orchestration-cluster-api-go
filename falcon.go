@@ -186,9 +186,14 @@ func (c *CamundaClient) buildFalconDialer() (*falcon.Dialer, error) {
 func (c *CamundaClient) falconAuthHeader() (func(context.Context) (http.Header, error), error) {
 	switch c.cfg.AuthStrategy {
 	case AuthOAuth:
-		rc, err := c.resolvedConfig()
-		if err != nil {
-			return nil, err
+		// Under WithHTTPClient/WithTransport the token client uses the
+		// caller's plumbing and never reads SDK TLS files, so don't resolve them.
+		rc := c.cfg
+		if c.cfg.HTTPClient == nil && c.cfg.Transport == nil {
+			var err error
+			if rc, err = c.resolvedConfig(); err != nil {
+				return nil, err
+			}
 		}
 		ts, err := newOAuthTokenSource(rc, c.clock)
 		if err != nil {

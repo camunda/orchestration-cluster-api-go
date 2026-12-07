@@ -2,6 +2,7 @@ package camunda
 
 import (
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -35,5 +36,18 @@ func TestConfigIsLiveConfiguration(t *testing.T) {
 	cli.Config().WorkerDefaults.MaxConcurrentJobs = 77
 	if got := cli.cfg.WorkerDefaults.MaxConcurrentJobs; got != 77 {
 		t.Fatalf("runtime MaxConcurrentJobs = %d, want 77", got)
+	}
+}
+
+// Under WithTransport the Falcon dialer and its OAuth token client use the
+// caller's transport, so an unreadable SDK CA path must not break the dialer.
+func TestFalconDialerWithTransportIgnoresSDKTLSFiles(t *testing.T) {
+	t.Setenv("CAMUNDA_MTLS_CA_PATH", filepath.Join(t.TempDir(), "missing.pem"))
+	cli, err := New(WithOAuth("id", "secret", "https://token.invalid/token"), WithTransport(http.DefaultTransport))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cli.buildFalconDialer(); err != nil {
+		t.Fatalf("buildFalconDialer err = %v, want nil", err)
 	}
 }
