@@ -213,8 +213,8 @@ pkg.go.dev indexes the tag. Never push a release tag by hand.
   `breaking-change-approved` label.
 - The `security-gate` job (camunda/sdk-infra's shared `sdk-security-gate.yml`) checks the
   branch being released for open code scanning, Dependabot and secret scanning alerts,
-  and the release job needs it. It runs in `mode: report` during rollout, so findings
-  are only warnings. For a hotfix release once it enforces, set the
+  and the release job needs it. It enforces: findings block the
+  release, while infrastructure errors only warn. For a hotfix release, set the
   `SECURITY_GATE_OVERRIDE_REASON` and `SECURITY_GATE_OVERRIDE_EXPIRES` (`YYYY-MM-DD`, at
   most 30 days ahead) repo variables, and delete them afterwards.
 
