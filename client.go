@@ -103,7 +103,11 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 	bp := backpressure.New(backpressureProfile(cfg.BackpressureProfile), clk)
 	// The client is built after the transport chain, which logs through it.
 	cc := &CamundaClient{logger: diag.New(logLevel(cfg.LogLevel), logOutput, clk), traceScope: retry.NewScope(), activations: new(sync.Map)}
-	logWeakTLSKeys(cc.logger, cfg.TLS)
+	if cfg.HTTPClient == nil && cfg.Transport == nil {
+		// A custom HTTP client or transport bypasses SDK TLS setup, so the
+		// SDK TLS material is unused: do not read or inspect it.
+		logWeakTLSKeys(cc.logger, cfg.TLS)
+	}
 
 	rt := transport.New(transport.Options{
 		Base:          base,
