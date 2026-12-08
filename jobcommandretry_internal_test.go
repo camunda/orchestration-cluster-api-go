@@ -928,3 +928,29 @@ func TestProvisionalUnknownWarningDoesNotPredictTimeout(t *testing.T) {
 		t.Fatalf("missing unknown-outcome warning: %s", buf.String())
 	}
 }
+
+// A 500 on a completion is an unknown outcome and is retried on REST; the gRPC
+// counterparts (Internal, Unknown) are retried the same way.
+func TestServerErrorRetriedAlikeOnRESTAndGRPC(t *testing.T) {
+	srv := newAckServer(t, http.StatusInternalServerError, http.StatusNoContent)
+	c, _ := newAckClient(t, srv.URL)
+	c.restAck(context.Background(), &Job{key: "9", retries: 3}, nil, nil, c.resolveJobCommandRetry(nil))
+	if n := srv.completions.Load(); n != 2 {
+		t.Fatalf("REST 500 attempts = %d, want 2", n)
+	}
+	for _, code := range []codes.Code{codes.Internal, codes.Unknown} {
+		c2, buf := newAckClient(t, "http://127.0.0.1:1")
+		calls := 0
+		c2.runGRPCJobCommand(context.Background(), &Job{key: "5"}, "completeJob", c2.resolveJobCommandRetry(nil),
+			func(context.Context) error {
+				calls++
+				if calls == 1 {
+					return status.Error(code, "")
+				}
+				return nil
+			})
+		if calls != 2 {
+			t.Fatalf("%v attempts = %d, want 2 (log %q)", code, calls, buf.String())
+		}
+	}
+}

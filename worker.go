@@ -374,11 +374,8 @@ func falconAttemptClass(err error) attemptClass {
 	switch {
 	case errors.As(err, &ce):
 		ac := attemptClass{outcome: classifyRESTJobCommandStatus(ce.Status)}
-		// As on REST, only a 502/504 unknown outcome is retried; any other
-		// unknown 5xx (500, 501, 505…) may have been applied and is final.
-		if ac.outcome == jobCommandUnknown && ce.Status != http.StatusBadGateway && ce.Status != http.StatusGatewayTimeout {
-			ac.final = true
-		}
+		// As on REST (contract.IsJobCommandOutcomeUnknown), every unknown 5xx
+		// (500, 501, 502, 504, 505…) follows the unknown-outcome retry rule.
 		switch retry.Classify(retry.Evidence{Status: ce.Status}) {
 		case retry.OutcomeNotApplied:
 			ac.notApplied = true

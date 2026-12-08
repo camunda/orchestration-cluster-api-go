@@ -29,9 +29,8 @@ import (
 //	failure      not-applied + unknown   not-applied; unknown only when UnfencedWithinLease
 //	error        not-applied + unknown   same as failure
 //
-// not-applied is 429, 503 or a connection failure before send; unknown is 502,
-// 504 or a transport error after the request was sent. Any other 5xx (e.g. 500)
-// is also unknown (possibly applied) but is not retried.
+// not-applied is 429, 503 or a connection failure before send; unknown is any
+// other 5xx (500, 502, 504…) or a transport error after the request was sent.
 type JobCommandPolicy struct {
 	// UnfencedWithinLease retries unfenced failure/error commands after an
 	// unknown outcome while Now() is before Deadline - Margin. It has no effect
@@ -364,8 +363,8 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			return settledResponse(req), nil
 		}
 
-		// Any 5xx other than a not-applied status (503) may have been applied, whether or not it is
-		// retried (500, 501, 505… are not), matching classifyRESTJobCommandErr.
+		// Any 5xx other than a not-applied status (503) may have been applied and
+		// follows the unknown-outcome retry rule, matching classifyRESTJobCommandErr.
 		outcome := Classify(Evidence{Status: resp.StatusCode})
 		if outcome == OutcomeUnknown {
 			result.Unknown = true
