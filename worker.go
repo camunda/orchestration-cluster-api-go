@@ -483,6 +483,20 @@ func (g *slotGate) wait(ctx context.Context) error {
 	}
 }
 
+// dropExpired discards queued activations whose deadline has passed: their
+// lease is gone, so another worker may already hold the job and running the
+// handler could duplicate its side effects. Jobs with no deadline are kept.
+func dropExpired(jobs []camundaapi.ActivatedJobResult, now time.Time) []camundaapi.ActivatedJobResult {
+	kept := jobs[:0]
+	for _, raw := range jobs {
+		if dl := epochMillis(raw.GetDeadline()); !dl.IsZero() && !now.Before(dl) {
+			continue
+		}
+		kept = append(kept, raw)
+	}
+	return kept
+}
+
 // runRESTPoll is the REST long-polling worker loop (also the FALCON fallback).
 //
 // At capacity it waits for a slot to open rather than for pollInterval; the
@@ -509,6 +523,10 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 
 	for ctx.Err() == nil {
 		if len(overflow) > 0 {
+			overflow = dropExpired(overflow, w.client.clock.Now())
+			if len(overflow) == 0 {
+				continue
+			}
 			taken := gate.acquire(len(overflow))
 			for _, raw := range overflow[:taken] {
 				dispatch(raw)

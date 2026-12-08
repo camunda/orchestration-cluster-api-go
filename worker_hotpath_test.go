@@ -418,7 +418,7 @@ func TestSlotGateClampsHugeMax(t *testing.T) {
 
 // TestSlotGateClampsToInt32 pins that capacity fits the int32 activation field.
 func TestSlotGateClampsToInt32(t *testing.T) {
-	g := newSlotGate(1 << 31)
+	g := newSlotGate(int(^uint(0) >> 1)) // >= 1<<31 on 64-bit, compiles on 32-bit
 	if g.slots.Capacity > math.MaxInt32 {
 		t.Fatalf("capacity=%d exceeds int32", g.slots.Capacity)
 	}

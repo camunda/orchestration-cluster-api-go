@@ -1,6 +1,7 @@
 package camunda
 
 import (
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
 	"net/http"
 	"net/url"
 	"os"
@@ -606,6 +607,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Retry.MaxAttempts < 1 {
 		return configErrorf("retry max attempts must be >= 1, got %d", c.Retry.MaxAttempts)
+	}
+	if c.Retry.MaxAttempts > contract.MaxAttemptCount {
+		return configErrorf("retry max attempts must be <= %d, got %d", contract.MaxAttemptCount, c.Retry.MaxAttempts)
 	}
 	switch c.JobCommandRetry.UnfencedFailAndError {
 	case "", UnfencedRetryOff, UnfencedRetryWithinLease:

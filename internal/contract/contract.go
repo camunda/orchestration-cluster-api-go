@@ -258,7 +258,9 @@ type Decision struct {
 	NextAttempt int
 }
 
-const maxAttemptCount = 100 // Attempt_Count'Last
+// MaxAttemptCount is Attempt_Count'Last: the largest retry budget the kernel
+// honors. Configuration rejects larger values rather than silently capping.
+const MaxAttemptCount = 100
 
 // Step is the per-call retry decision for ordinary calls and job commands.
 func Step(in StepInput) Decision {
@@ -267,7 +269,7 @@ func Step(in StepInput) Decision {
 	}
 	stop := func(r Reason) Decision { return Decision{Action: ActionGiveUp, Reason: r, NextAttempt: in.Attempt} }
 	success := Decision{Action: ActionDone, NextAttempt: in.Attempt}
-	canRetry := in.Attempt < in.MaxAttempts && in.Attempt < maxAttemptCount
+	canRetry := in.Attempt < in.MaxAttempts && in.Attempt < MaxAttemptCount
 
 	if in.Status >= 200 && in.Status <= 299 {
 		return success
