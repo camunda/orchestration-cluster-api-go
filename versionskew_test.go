@@ -218,3 +218,36 @@ func TestVariableResultsDecodeWithoutMetadata(t *testing.T) {
 		})
 	}
 }
+
+// TestUserTaskResultsDecodeWithoutDisplayName guards user task `displayName`:
+// added in 8.11 and required on both user-task result models, but servers
+// predating it omit the field, so GetUserTask, SearchUserTasks and the user
+// task lookup would fail to decode. Relaxed per model (not globally) because
+// `displayName` is genuinely required on the user models.
+func TestUserTaskResultsDecodeWithoutDisplayName(t *testing.T) {
+	const base = `"userTaskKey": "2251799813685300", "state": "CREATED", "elementId": "review",
+  "elementInstanceKey": "2251799813685299", "processInstanceKey": "2251799813685251",
+  "rootProcessInstanceKey": "2251799813685251", "processDefinitionId": "order",
+  "processDefinitionKey": "2251799813685249", "processDefinitionVersion": 1,
+  "tenantId": "<default>", "assignee": null, "candidateGroups": [], "candidateUsers": [],
+  "dueDate": null, "followUpDate": null, "formKey": null, "externalFormReference": null,
+  "customHeaders": {}, "priority": 50, "tags": [], "creationDate": "2026-12-08T10:00:00.000Z"`
+
+	cases := map[string]struct {
+		body string
+		into any
+	}{
+		"UserTaskResult": {
+			`{` + base + `, "name": "Review", "completionDate": null, "isSuspended": false, "processName": "Order"}`,
+			&camundaapi.UserTaskResult{},
+		},
+		"UserTaskLookupResult": {`{` + base + `, "variables": {}}`, &camundaapi.UserTaskLookupResult{}},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			if err := json.Unmarshal([]byte(tc.body), tc.into); err != nil {
+				t.Fatalf("a user task response must decode without displayName: %v", err)
+			}
+		})
+	}
+}
