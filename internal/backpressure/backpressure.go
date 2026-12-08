@@ -19,10 +19,11 @@ package backpressure
 import (
 	"context"
 	"errors"
-	"math"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
 )
 
 // ErrQueueFull is returned by Acquire when the waiter queue is at capacity. It is
@@ -52,19 +53,11 @@ func (s Severity) String() string {
 	}
 }
 
-// BALANCED profile tuning constants (matching the JS/Python/Rust SDKs).
+// Adapter constants. The gate's tuning (bootstrap 16, floor 1, soft 7/10,
+// severe 1/2, growth 3/2, severe threshold 3, recovery 1s / +1, decay 2s,
+// unlimited after 30s healthy) lives in the kernel (contract.NewHTTPGate).
 const (
-	initialMax                = 16
-	floor                     = 1
-	softFactor                = 0.70
-	severeFactor              = 0.50
-	recoveryInterval          = 1 * time.Second
-	recoveryStep              = 1
-	severeThreshold           = 3
-	decayQuiet                = 2 * time.Second
-	maxWaiters                = 1000
-	healthyRecoveryMultiplier = 1.5
-	unlimitedAfterHealthy     = 30 * time.Second
+	maxWaiters = 1000
 
 	backoffInitial  = 25 * time.Millisecond
 	backoffMax      = 2 * time.Second
@@ -98,24 +91,24 @@ func IsBackpressureResponse(status int, body string) bool {
 	}
 }
 
-// Manager is an adaptive backpressure manager, safe for concurrent use and
-// intended to be shared across all clones of a client.
+// Manager is the adapter around the contract kernel's HTTP permit gate
+// (contract.HTTPGate): it owns the lock, the waiter queue, the clock and the
+// severe-floor backoff, and mutates the gate's state only through the kernel.
+// It is safe for concurrent use and intended to be shared across all clones of
+// a client.
 type Manager struct {
-	observeOnly bool
-	clock       Clock
+	clock  Clock
+	origin time.Time
 
-	mu               sync.Mutex
-	notify           chan struct{}
-	severity         Severity
-	consecutive      int
-	lastEventAt      time.Time
-	permitsCurrent   int
-	permitsMax       *int // nil == unlimited
-	lastRecoverCheck time.Time
-	healthySince     time.Time
-	waiters          int
-	backoff          time.Duration
+	mu      sync.Mutex
+	notify  chan struct{}
+	gate    contract.HTTPGate
+	waiters int
+	backoff time.Duration
 }
+
+// Permit is a token for one admitted call; pass it back to Release exactly once.
+type Permit = contract.Token
 
 // Profile selects the manager's behavior.
 type Profile int
@@ -138,33 +131,45 @@ type Clock interface {
 // constructing any collaborator.
 func New(profile Profile, clock Clock) *Manager {
 	return &Manager{
-		observeOnly: profile == Legacy,
-		clock:       clock,
-		notify:      make(chan struct{}),
+		clock:  clock,
+		origin: clock.Now(),
+		notify: make(chan struct{}),
+		gate:   contract.NewHTTPGate(profile == Legacy),
 	}
+}
+
+// nowMs is the kernel's clock argument: milliseconds since the manager was
+// built, wrapped the way the kernel's elapsed-time arithmetic expects.
+func (m *Manager) nowMs() int {
+	ms := m.clock.Now().Sub(m.origin).Milliseconds()
+	if ms < 0 {
+		ms = 0
+	}
+	return int(ms % (contract.GateMsLast + 1))
 }
 
 // Severity returns the current severity level.
 func (m *Manager) Severity() Severity {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.severity
+	return Severity(m.gate.Severity)
 }
 
-// State returns a snapshot of the manager's internal state.
+// State returns a snapshot of the manager's internal state. PermitsCurrent
+// counts every live call, including those admitted while unlimited.
 func (m *Manager) State() State {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	sev, pmax, inFlight, consecutive := m.gate.Snapshot()
 	var pm *int
-	if m.permitsMax != nil {
-		v := *m.permitsMax
-		pm = &v
+	if !m.gate.Unlimited {
+		pm = &pmax
 	}
 	return State{
-		Severity:       m.severity,
-		Consecutive:    m.consecutive,
+		Severity:       Severity(sev),
+		Consecutive:    consecutive,
 		PermitsMax:     pm,
-		PermitsCurrent: m.permitsCurrent,
+		PermitsCurrent: inFlight,
 		Waiters:        m.waiters,
 		BackoffMillis:  m.backoff.Milliseconds(),
 	}
@@ -176,41 +181,34 @@ func (m *Manager) broadcast() {
 	m.notify = make(chan struct{})
 }
 
-// Acquire blocks until a permit is available, respecting ctx cancellation.
-// It returns ErrQueueFull if the waiter queue is at capacity. In the Legacy
-// profile it is a no-op.
-func (m *Manager) Acquire(ctx context.Context) error {
-	if m.observeOnly {
-		return nil
-	}
+// Acquire blocks until the kernel admits the call, respecting ctx cancellation,
+// and returns the permit to Release. It returns ErrQueueFull if the waiter
+// queue is at capacity. In the Legacy profile the kernel always admits.
+func (m *Manager) Acquire(ctx context.Context) (Permit, error) {
 	for {
 		m.mu.Lock()
-		if m.permitsMax == nil {
-			m.mu.Unlock()
-			return nil // unlimited fast path
-		}
 		backoff := m.backoff
+		if m.gate.Unlimited || m.gate.ObserveOnly {
+			backoff = 0
+		}
 		m.mu.Unlock()
 
 		if backoff > 0 {
 			if err := m.clock.Sleep(ctx, backoff); err != nil {
-				return err
+				return Permit{}, err
 			}
 		}
 
 		m.mu.Lock()
-		if m.permitsMax == nil {
+		ok, tok, next := m.gate.Acquire()
+		if ok {
+			m.gate = next
 			m.mu.Unlock()
-			return nil // went unlimited during backoff
-		}
-		if m.permitsCurrent < *m.permitsMax {
-			m.permitsCurrent++
-			m.mu.Unlock()
-			return nil
+			return tok, nil
 		}
 		if m.waiters >= maxWaiters {
 			m.mu.Unlock()
-			return ErrQueueFull
+			return Permit{}, ErrQueueFull
 		}
 		m.waiters++
 		ch := m.notify
@@ -221,7 +219,7 @@ func (m *Manager) Acquire(ctx context.Context) error {
 			m.mu.Lock()
 			m.waiters--
 			m.mu.Unlock()
-			return ctx.Err()
+			return Permit{}, ctx.Err()
 		case <-ch:
 			m.mu.Lock()
 			m.waiters--
@@ -231,64 +229,26 @@ func (m *Manager) Acquire(ctx context.Context) error {
 	}
 }
 
-// Release returns a permit and wakes waiters. In the Legacy profile it is a no-op.
-func (m *Manager) Release() {
-	if m.observeOnly {
-		return
-	}
+// Release returns the permit Acquire gave and wakes waiters. Call it once per
+// permit: the kernel decrements the counter the token names.
+func (m *Manager) Release(p Permit) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.permitsMax == nil {
-		return
-	}
-	if m.permitsCurrent > 0 {
-		m.permitsCurrent--
-	}
+	_, m.gate = m.gate.Release(p)
 	m.broadcast()
 }
 
 // RecordBackpressure records a backpressure signal from the server.
 func (m *Manager) RecordBackpressure() {
-	now := m.clock.Now()
+	now := m.nowMs()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-
-	m.lastEventAt = now
-	m.consecutive++
-	m.healthySince = time.Time{}
-
-	if !m.observeOnly && m.permitsMax == nil {
-		v := initialMax
-		m.permitsMax = &v
-		if m.permitsCurrent > v {
-			m.permitsCurrent = v
-		}
-	}
-
-	if m.consecutive >= severeThreshold {
-		m.severity = Severe
-		if !m.observeOnly {
-			m.scalePermits(severeFactor)
-		}
-	} else if m.severity == Healthy {
-		m.severity = Soft
-		if !m.observeOnly {
-			m.scalePermits(softFactor)
-		}
-	} else {
-		if !m.observeOnly {
-			m.scalePermits(softFactor)
-		}
-	}
-
-	if !m.observeOnly && m.permitsMax != nil && *m.permitsMax <= floor && m.severity == Severe {
+	m.gate = m.gate.OnBackpressure(now)
+	if !m.gate.ObserveOnly && !m.gate.Unlimited && m.gate.PermitsMax <= m.gate.Floor && m.gate.Severity == contract.Severe {
 		if m.backoff == 0 {
 			m.backoff = backoffInitial
 		} else {
-			m.backoff *= backoffEscalate
-			if m.backoff > backoffMax {
-				m.backoff = backoffMax
-			}
+			m.backoff = min(m.backoff*backoffEscalate, backoffMax)
 		}
 	}
 }
@@ -296,85 +256,13 @@ func (m *Manager) RecordBackpressure() {
 // RecordHealthyHint records a successful (non-backpressure) completion, which
 // triggers passive recovery.
 func (m *Manager) RecordHealthyHint() {
-	now := m.clock.Now()
+	now := m.nowMs()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.backoff > 0 {
-		m.backoff = 0
-	}
-	m.maybeRecover(now)
-}
-
-// scalePermits reduces permitsMax by factor. Must hold m.mu.
-func (m *Manager) scalePermits(factor float64) {
-	if m.permitsMax == nil {
-		return
-	}
-	next := int(math.Ceil(float64(*m.permitsMax) * factor))
-	if next < floor {
-		next = floor
-	}
-	if next < *m.permitsMax {
-		*m.permitsMax = next
-	}
-}
-
-// maybeRecover performs a passive recovery step. Must hold m.mu.
-func (m *Manager) maybeRecover(now time.Time) {
-	if m.permitsMax == nil || m.observeOnly {
-		return
-	}
-	if !m.lastRecoverCheck.IsZero() && now.Sub(m.lastRecoverCheck) < recoveryInterval {
-		return
-	}
-	m.lastRecoverCheck = now
-
-	// Decay severity if quiet (stepwise: severe -> soft -> healthy).
-	if now.Sub(m.lastEventAt) > decayQuiet {
-		switch m.severity {
-		case Severe:
-			m.severity = Soft
-		case Soft:
-			m.severity = Healthy
-			m.healthySince = now
-		}
-		if m.severity == Healthy {
-			m.consecutive = 0
-		}
-		if m.backoff > 0 {
-			m.backoff = 0
-		}
-	}
-
-	// Phase 1: additive recovery while not yet healthy.
-	if m.severity != Healthy {
-		if *m.permitsMax < initialMax {
-			next := *m.permitsMax + recoveryStep
-			if next > initialMax {
-				next = initialMax
-			}
-			*m.permitsMax = next
-			if *m.permitsMax > floor && m.backoff > 0 {
-				m.backoff = 0
-			}
-			m.broadcast()
-		}
-		return
-	}
-
-	// Phase 3: sustained healthy -> return to unlimited.
-	if !m.healthySince.IsZero() && now.Sub(m.healthySince) >= unlimitedAfterHealthy {
-		m.permitsMax = nil
-		m.permitsCurrent = 0
-		m.backoff = 0
-		m.broadcast()
-		return
-	}
-
-	// Phase 2: multiplicative growth while healthy (no ceiling).
-	next := int(math.Ceil(float64(*m.permitsMax) * healthyRecoveryMultiplier))
-	if next > *m.permitsMax {
-		*m.permitsMax = next
+	m.backoff = 0
+	before := m.gate
+	m.gate = m.gate.OnHealthy(now)
+	if m.gate.Unlimited != before.Unlimited || m.gate.PermitsMax != before.PermitsMax {
 		m.broadcast()
 	}
 }

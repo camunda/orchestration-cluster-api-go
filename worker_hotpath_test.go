@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/diag"
 )
 
@@ -52,7 +53,7 @@ func TestSlotGateThreshold(t *testing.T) {
 func TestSlotGateTailWakesWhenIdle(t *testing.T) {
 	// A threshold equal to max isolates the idle rule: a tail of in-flight jobs
 	// never frees threshold slots, so only reaching zero may wake the poller.
-	g := &slotGate{max: 8, threshold: 8, wake: make(chan struct{}, 1)}
+	g := &slotGate{slots: contract.NewSlotState(8), threshold: 8, wake: make(chan struct{}, 1)}
 	g.acquire(2)
 	if got := g.free(); got != 0 {
 		t.Fatalf("free with tail below threshold = %d, want 0", got)
@@ -408,7 +409,7 @@ func TestRESTAckLightPathLogsDrainError(t *testing.T) {
 // overflow the int32 gate into a negative capacity.
 func TestSlotGateClampsHugeMax(t *testing.T) {
 	g := newSlotGate(int(^uint(0) >> 1))
-	if g.max <= 0 || g.threshold <= 0 {
-		t.Fatalf("max=%d threshold=%d, want positive", g.max, g.threshold)
+	if g.slots.Capacity <= 0 || g.threshold <= 0 {
+		t.Fatalf("capacity=%d threshold=%d, want positive", g.slots.Capacity, g.threshold)
 	}
 }

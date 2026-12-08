@@ -79,10 +79,11 @@ func (t *BackpressureTransport) base() http.RoundTripper {
 func (t *BackpressureTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	gated := t.Exempt == nil || !t.Exempt(req)
 	if gated {
-		if err := t.Mgr.Acquire(req.Context()); err != nil {
+		permit, err := t.Mgr.Acquire(req.Context())
+		if err != nil {
 			return nil, err
 		}
-		defer t.Mgr.Release()
+		defer t.Mgr.Release(permit)
 	}
 
 	resp, err := t.base().RoundTrip(req)

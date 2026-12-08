@@ -36,6 +36,13 @@ var leafPackages = map[string]bool{
 	"falcon":       true,
 }
 
+// kernelPackages are pure leaf packages every internal package may import:
+// the contract kernel (internal/contract) is the shared source of the
+// state-machine arithmetic the runtime adapters call.
+var kernelPackages = map[string]bool{
+	"contract": true,
+}
+
 // composerAllowed maps composer packages to the internal packages they may import.
 var composerAllowed = map[string]map[string]bool{
 	"transport": {"auth": true, "retry": true, "backpressure": true, "diag": true},
@@ -107,12 +114,12 @@ func TestInternalLayering(t *testing.T) {
 	for _, name := range internalPackageDirs(t) {
 		var deps []string
 		for _, imp := range internalImports(t, filepath.Join("internal", name)) {
-			if strings.HasPrefix(imp, prefix) {
+			if strings.HasPrefix(imp, prefix) && !kernelPackages[strings.TrimPrefix(imp, prefix)] {
 				deps = append(deps, strings.TrimPrefix(imp, prefix))
 			}
 		}
 		switch {
-		case leafPackages[name]:
+		case kernelPackages[name], leafPackages[name]:
 			if len(deps) > 0 {
 				t.Errorf("leaf package internal/%s must not import other internal packages, but imports %v", name, deps)
 			}

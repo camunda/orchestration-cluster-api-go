@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
 )
 
 // Outcome is what is known about whether a job command was applied. Every job
@@ -58,26 +60,24 @@ type Evidence struct {
 	BodyErr error
 }
 
-// Classify is the single job-command outcome classifier.
+// Classify is the single job-command outcome classifier. It maps the evidence
+// onto the kernel's job-command classifiers (contract.IsJobCommandRetryable,
+// contract.IsJobCommandOutcomeUnknown); a transport error is the kernel's
+// status 0, sent unless it is a proven pre-send error.
 func Classify(e Evidence) Outcome {
+	status, sent := e.Status, true
 	if e.Err != nil {
-		if IsPreSendError(e.Err) {
-			return OutcomeNotApplied
-		}
-		return OutcomeUnknown
-	}
-	if e.BodyErr != nil {
+		status, sent = 0, !IsPreSendError(e.Err)
+	} else if e.BodyErr != nil {
 		// Whatever the status line said, the answer was not read in full.
 		return OutcomeUnknown
 	}
-	switch s := e.Status; {
-	case s == 0:
-		return OutcomeUnknown
-	case s < 300:
+	switch {
+	case status >= 200 && status < 300 || (status > 0 && status < 200):
 		return OutcomeApplied
-	case IsNotAppliedStatus(s):
+	case contract.IsJobCommandRetryable(status, sent):
 		return OutcomeNotApplied
-	case s >= 500:
+	case contract.IsJobCommandOutcomeUnknown(status, sent):
 		return OutcomeUnknown
 	}
 	return OutcomeRejected

@@ -66,7 +66,7 @@ func TestStartsUnlimited(t *testing.T) {
 		t.Errorf("expected unlimited on start, got permitsMax=%v", *st.PermitsMax)
 	}
 	// Acquire should be an immediate no-op while unlimited.
-	if err := m.Acquire(context.Background()); err != nil {
+	if _, err := m.Acquire(context.Background()); err != nil {
 		t.Fatalf("Acquire while unlimited: %v", err)
 	}
 }
@@ -89,11 +89,11 @@ func TestBackpressureBootsAndShrinks(t *testing.T) {
 
 func TestEscalatesToSevere(t *testing.T) {
 	m := New(Balanced, newFakeClock())
-	for i := 0; i < severeThreshold; i++ {
+	for i := 0; i < 3; i++ {
 		m.RecordBackpressure()
 	}
 	if st := m.State(); st.Severity != Severe {
-		t.Errorf("expected severe after %d signals, got %v", severeThreshold, st.Severity)
+		t.Errorf("expected severe after %d signals, got %v", 3, st.Severity)
 	}
 }
 
@@ -104,8 +104,8 @@ func TestAcquireGatesAndReleaseWakes(t *testing.T) {
 		m.RecordBackpressure()
 	}
 	st := m.State()
-	if st.PermitsMax == nil || *st.PermitsMax != floor {
-		t.Fatalf("expected permits at floor(%d), got %v", floor, st.PermitsMax)
+	if st.PermitsMax == nil || *st.PermitsMax != 1 {
+		t.Fatalf("expected permits at floor(%d), got %v", 1, st.PermitsMax)
 	}
 	// Clear the backoff-at-floor so Acquire doesn't sleep in this test.
 	m.mu.Lock()
@@ -113,14 +113,15 @@ func TestAcquireGatesAndReleaseWakes(t *testing.T) {
 	m.mu.Unlock()
 
 	// Acquire the single permit.
-	if err := m.Acquire(context.Background()); err != nil {
+	first, err := m.Acquire(context.Background())
+	if err != nil {
 		t.Fatalf("first acquire: %v", err)
 	}
 
 	// Second acquire must block until Release.
 	acquired := make(chan struct{})
 	go func() {
-		_ = m.Acquire(context.Background())
+		_, _ = m.Acquire(context.Background())
 		close(acquired)
 	}()
 	select {
@@ -128,7 +129,7 @@ func TestAcquireGatesAndReleaseWakes(t *testing.T) {
 		t.Fatal("second acquire should have blocked while at capacity")
 	case <-time.After(50 * time.Millisecond):
 	}
-	m.Release()
+	m.Release(first)
 	select {
 	case <-acquired:
 	case <-time.After(time.Second):
@@ -144,12 +145,12 @@ func TestAcquireRespectsContext(t *testing.T) {
 	m.mu.Lock()
 	m.backoff = 0
 	m.mu.Unlock()
-	if err := m.Acquire(context.Background()); err != nil {
+	if _, err := m.Acquire(context.Background()); err != nil {
 		t.Fatalf("acquire permit: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	if err := m.Acquire(ctx); err == nil {
+	if _, err := m.Acquire(ctx); err == nil {
 		t.Fatal("expected context deadline error while at capacity")
 	}
 }
@@ -165,7 +166,7 @@ func TestLegacyObserveOnlyNeverGates(t *testing.T) {
 	}
 	// ...but Acquire never blocks, even without releasing.
 	for i := 0; i < 100; i++ {
-		if err := m.Acquire(context.Background()); err != nil {
+		if _, err := m.Acquire(context.Background()); err != nil {
 			t.Fatalf("legacy acquire should never gate: %v", err)
 		}
 	}
@@ -189,5 +190,35 @@ func TestRecoversToUnlimited(t *testing.T) {
 	}
 	if m.Severity() != Healthy {
 		t.Errorf("expected healthy severity after recovery, got %v", m.Severity())
+	}
+}
+
+// TestPermitFromUnlimitedEpochDrainsCarriedOnly pins the kernel's token rule as
+// wired through the manager: a call admitted while unlimited keeps counting
+// after the cap appears, and its release never frees a capped permit.
+func TestPermitFromUnlimitedEpochDrainsCarriedOnly(t *testing.T) {
+	m := New(Balanced, newFakeClock())
+	old, err := m.Acquire(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.RecordBackpressure() // cap at 12, new generation
+	if got := m.State().PermitsCurrent; got != 1 {
+		t.Fatalf("PermitsCurrent = %d, want the unlimited-epoch call still counted", got)
+	}
+	capped, err := m.Acquire(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Release(old)
+	m.mu.Lock()
+	inFlight, carried := m.gate.InFlight, m.gate.Carried
+	m.mu.Unlock()
+	if inFlight != 1 || carried != 0 {
+		t.Fatalf("after old release inFlight=%d carried=%d, want 1/0", inFlight, carried)
+	}
+	m.Release(capped)
+	if got := m.State().PermitsCurrent; got != 0 {
+		t.Fatalf("PermitsCurrent = %d, want 0", got)
 	}
 }
