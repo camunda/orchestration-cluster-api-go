@@ -242,7 +242,11 @@ func (m *Manager) Release(p Permit) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	_, m.gate = m.gate.Release(p)
-	m.broadcast()
+	// Waking is only needed when someone waits; skipping it keeps the
+	// unlimited/legacy hot path free of the notify-channel reallocation.
+	if m.waiters > 0 {
+		m.broadcast()
+	}
 }
 
 // RecordBackpressure records a backpressure signal from the server.

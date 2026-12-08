@@ -11,6 +11,7 @@ import (
 	"time"
 
 	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/diag"
 
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
@@ -321,12 +322,13 @@ func aggregateOutcome(final jobCommandOutcome, sawUnknown bool) jobCommandOutcom
 
 // jobCommandMaxBackoff is the upper bound of jobCommandBackoff for attempt.
 func (c *CamundaClient) jobCommandMaxBackoff(attempt int) time.Duration {
-	shift := min(attempt, 30)
-	exp := c.cmdRetry.BaseDelay * (1 << uint(shift))
-	if exp <= 0 || exp > c.cmdRetry.MaxDelay {
-		exp = c.cmdRetry.MaxDelay
+	// Same kernel calculation (and base clamp) as the REST retry layer, so
+	// REST and streaming workers back off identically for one policy.
+	base, maxDelay := int64(c.cmdRetry.BaseDelay), int64(c.cmdRetry.MaxDelay)
+	if base <= 0 || base > maxDelay {
+		base = maxDelay
 	}
-	return exp
+	return time.Duration(contract.RetryDelay(max(attempt, 0)+1, base, maxDelay))
 }
 
 // jobCommandBackoff is the full-jitter delay before retry attempt+1, using the
