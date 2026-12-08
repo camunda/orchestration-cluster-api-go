@@ -90,6 +90,12 @@ MODEL_SCOPED_OPTIONAL = {
     "model_variable_result.go": ["metadata"],
     "model_variable_result_base.go": ["metadata"],
     "model_variable_search_result.go": ["metadata"],
+    # TEMPORARY: user task `displayName` added in 8.11 and required on both
+    # user-task result models; servers predating it omit it. Absent means no
+    # display name, the same as the spec's null. Scoped because `displayName`
+    # is genuinely required on the user models.
+    "model_user_task_result.go": ["displayName"],
+    "model_user_task_lookup_result.go": ["displayName"],
 }
 
 
