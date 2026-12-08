@@ -193,6 +193,27 @@ func TestRecoversToUnlimited(t *testing.T) {
 	}
 }
 
+// TestRecoversAfterClockStepsBackward: a clock that steps behind the manager's
+// construction time must not pin elapsed time at zero and stall recovery until
+// the clock catches up again.
+func TestRecoversAfterClockStepsBackward(t *testing.T) {
+	clk := &fakeClock{t: time.Unix(1_000_000, 0)}
+	m := New(Balanced, clk)
+	clk.advance(5 * time.Second)
+	m.RecordBackpressure()
+	clk.advance(-time.Hour) // wall clock stepped back far past the origin
+	for i := 0; i < 200; i++ {
+		clk.advance(2 * time.Second)
+		m.RecordHealthyHint()
+		if m.State().PermitsMax == nil {
+			break
+		}
+	}
+	if st := m.State(); st.PermitsMax != nil {
+		t.Errorf("recovery stalled after backward clock step, permitsMax=%d", *st.PermitsMax)
+	}
+}
+
 // TestPermitFromUnlimitedEpochDrainsCarriedOnly pins the kernel's token rule as
 // wired through the manager: a call admitted while unlimited keeps counting
 // after the cap appears, and its release never frees a capped permit.

@@ -98,7 +98,8 @@ func IsBackpressureResponse(status int, body string) bool {
 // a client.
 type Manager struct {
 	clock  Clock
-	origin time.Time
+	origin time.Time // guarded by mu; re-anchored if the clock steps backward
+	lastMs int64     // guarded by mu; last elapsed value handed to the kernel
 
 	mu      sync.Mutex
 	notify  chan struct{}
@@ -139,12 +140,19 @@ func New(profile Profile, clock Clock) *Manager {
 }
 
 // nowMs is the kernel's clock argument: milliseconds since the manager was
-// built, wrapped the way the kernel's elapsed-time arithmetic expects.
+// built, wrapped the way the kernel's elapsed-time arithmetic expects. The
+// elapsed value never decreases: if the clock steps backward (a Clock without
+// a monotonic reading), the origin is re-anchored so time resumes from the
+// last value instead of pinning at a past instant until the clock catches up,
+// which would stall recovery. Callers must hold mu.
 func (m *Manager) nowMs() int {
-	ms := m.clock.Now().Sub(m.origin).Milliseconds()
-	if ms < 0 {
-		ms = 0
+	now := m.clock.Now()
+	ms := now.Sub(m.origin).Milliseconds()
+	if ms < m.lastMs {
+		m.origin = now.Add(-time.Duration(m.lastMs) * time.Millisecond)
+		ms = m.lastMs
 	}
+	m.lastMs = ms
 	return int(ms % (contract.GateMsLast + 1))
 }
 
