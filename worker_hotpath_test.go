@@ -459,6 +459,39 @@ func TestSlotGateClampsToInt32(t *testing.T) {
 	}
 }
 
+// TestActivateClampsMaxJobsToInt32 pins that activate never wraps an
+// out-of-range batch size into a negative or truncated int32 maxJobsToActivate.
+func TestActivateClampsMaxJobsToInt32(t *testing.T) {
+	if math.MaxInt < math.MaxInt64 {
+		t.Skip("int cannot exceed int32 on this platform")
+	}
+	var got atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			MaxJobsToActivate int64 `json:"maxJobsToActivate"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		got.Store(body.MaxJobsToActivate)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"jobs":[]}`))
+	}))
+	defer srv.Close()
+	c, err := New(WithRestAddress(srv.URL), WithLogLevel(LogOff))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &JobWorker{client: c, jobType: "t", timeout: time.Second}
+	justOver := int64(math.MaxInt32) + 1
+	for _, n := range []int{int(justOver), math.MaxInt} {
+		if _, err := w.activate(context.Background(), n); err != nil {
+			t.Fatal(err)
+		}
+		if got.Load() != math.MaxInt32 {
+			t.Fatalf("activate(%d) sent maxJobsToActivate=%d, want %d", n, got.Load(), math.MaxInt32)
+		}
+	}
+}
+
 // TestJobWorkerOverflowJobsHoldSlots pins that jobs the broker returns beyond the
 // requested batch run only once a slot is reserved for them.
 func TestJobWorkerOverflowJobsHoldSlots(t *testing.T) {
