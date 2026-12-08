@@ -413,6 +413,10 @@ type slotGate struct {
 	// wake has capacity one, so a release while the poller is not waiting is
 	// remembered instead of lost, and releases never block.
 	wake chan struct{}
+	// eager makes every release wake the poller, regardless of threshold. It
+	// is set while activated overflow jobs wait for a slot: their leases are
+	// already running, so any freed slot must be used at once.
+	eager bool
 }
 
 func newSlotGate(maxConcurrent int) *slotGate {
@@ -456,7 +460,7 @@ func (g *slotGate) acquire(n int) int {
 func (g *slotGate) release() {
 	g.mu.Lock()
 	_, g.slots = g.slots.Release(1)
-	wake := g.slots.InFlight == 0 || g.slots.FreeSlots() >= g.threshold
+	wake := g.eager || g.slots.InFlight == 0 || g.slots.FreeSlots() >= g.threshold
 	g.mu.Unlock()
 	if wake {
 		select {
@@ -464,6 +468,13 @@ func (g *slotGate) release() {
 		default:
 		}
 	}
+}
+
+// setEager switches wake-on-any-release on or off (see eager).
+func (g *slotGate) setEager(on bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.eager = on
 }
 
 // stop marks the slot machine stopped: it requests no further batch.
@@ -534,6 +545,7 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 		if len(overflow) > 0 {
 			overflow = dropExpired(overflow, w.client.clock.Now())
 			if len(overflow) == 0 {
+				gate.setEager(false)
 				continue
 			}
 			taken := gate.acquire(len(overflow))
@@ -541,6 +553,9 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 				dispatch(q)
 			}
 			overflow = overflow[taken:]
+			// Queued jobs are already activated: wake on any freed slot,
+			// not only once the batch threshold is reached.
+			gate.setEager(len(overflow) > 0)
 			if len(overflow) > 0 {
 				if err := gate.wait(ctx); err != nil {
 					break

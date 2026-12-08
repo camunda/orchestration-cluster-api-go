@@ -51,6 +51,34 @@ func TestSlotGateThreshold(t *testing.T) {
 	}
 }
 
+// Overflow jobs are already activated, so while they wait any single freed
+// slot must wake the poller, even below the batch threshold (concurrency 8,
+// threshold 2). New activation polls still honour the threshold.
+func TestSlotGateEagerWakesOnAnyReleaseForOverflow(t *testing.T) {
+	g := newSlotGate(8)
+	g.acquire(8)
+	g.setEager(true)
+	g.release() // 1 free < threshold 2
+	select {
+	case <-g.wake:
+	default:
+		t.Fatal("eager gate did not wake on a single freed slot")
+	}
+	if got := g.free(); got != 0 {
+		t.Fatalf("free = %d, want 0: activation polls keep the threshold", got)
+	}
+	if got := g.acquire(1); got != 1 {
+		t.Fatalf("overflow acquire = %d, want 1", got)
+	}
+	g.setEager(false)
+	g.release()
+	select {
+	case <-g.wake:
+		t.Fatal("non-eager gate woke below threshold")
+	default:
+	}
+}
+
 func TestSlotGateTailWakesWhenIdle(t *testing.T) {
 	// A threshold equal to max isolates the idle rule: a tail of in-flight jobs
 	// never frees threshold slots, so only reaching zero may wake the poller.
