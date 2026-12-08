@@ -468,29 +468,25 @@ func TestFalconAckRetriesAfterAckTimeout(t *testing.T) {
 	}
 }
 
-// Only a 502/504 unknown outcome is retried; other unknown 5xx are final, as on REST.
-func TestFalconAttemptClassFinalUnknown(t *testing.T) {
-	for _, st := range []int{500, 501, 505} {
-		if ac := falconAttemptClass(&falcon.CommandError{Status: st}); !ac.final || ac.outcome != jobCommandUnknown {
-			t.Errorf("%d: got %+v, want final unknown", st, ac)
-		}
-	}
-	for _, st := range []int{502, 504} {
-		if ac := falconAttemptClass(&falcon.CommandError{Status: st}); ac.final {
-			t.Errorf("%d: got final, want retryable", st)
+// Every unknown 5xx follows the unknown-outcome retry rule, as on REST
+// (contract.IsJobCommandOutcomeUnknown): none of them is final.
+func TestFalconAttemptClassUnknown5xxRetryable(t *testing.T) {
+	for _, st := range []int{500, 501, 502, 504, 505} {
+		if ac := falconAttemptClass(&falcon.CommandError{Status: st}); ac.final || ac.outcome != jobCommandUnknown {
+			t.Errorf("%d: got %+v, want retryable unknown", st, ac)
 		}
 	}
 }
 
-func TestFalconAckDoesNotRetry500(t *testing.T) {
+func TestFalconAckRetries500LikeREST(t *testing.T) {
 	g := newAckGateway(t, 0, func(map[string]any) int { return 500 })
 	c, _ := newFalconAckClient(t, g)
 	sw := falconAckFixture(t, g, 0)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = c.falconAck(ctx, sw, &Job{key: "5", retries: 3}, nil, nil, c.resolveJobCommandRetry(nil))
-	if cmds, _, _ := g.snapshot(); len(cmds) != 1 {
-		t.Fatalf("got %d completeJob frames, want 1 (500 is final)", len(cmds))
+	if cmds, _, _ := g.snapshot(); len(cmds) < 2 {
+		t.Fatalf("got %d completeJob frames, want a retry (500 is an unknown outcome, retried as on REST)", len(cmds))
 	}
 }
 

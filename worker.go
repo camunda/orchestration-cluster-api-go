@@ -12,10 +12,10 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/falcon"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
 )
@@ -374,11 +374,8 @@ func falconAttemptClass(err error) attemptClass {
 	switch {
 	case errors.As(err, &ce):
 		ac := attemptClass{outcome: classifyRESTJobCommandStatus(ce.Status)}
-		// As on REST, only a 502/504 unknown outcome is retried; any other
-		// unknown 5xx (500, 501, 505…) may have been applied and is final.
-		if ac.outcome == jobCommandUnknown && ce.Status != http.StatusBadGateway && ce.Status != http.StatusGatewayTimeout {
-			ac.final = true
-		}
+		// As on REST (contract.IsJobCommandOutcomeUnknown), every unknown 5xx
+		// (500, 501, 502, 504, 505…) follows the unknown-outcome retry rule.
 		switch retry.Classify(retry.Evidence{Status: ce.Status}) {
 		case retry.OutcomeNotApplied:
 			ac.notApplied = true
@@ -395,60 +392,96 @@ func falconAttemptClass(err error) attemptClass {
 	return attemptClass{outcome: jobCommandUnknown, canceled: errors.Is(err, context.Canceled)}
 }
 
-// slotGate tracks a worker's in-flight jobs and wakes the poll loop when enough
-// capacity has opened up to make another activation worthwhile.
+// slotGate is the worker's adapter around the contract kernel's slot machine
+// (contract.SlotState): it owns the lock and the wake channel, and changes the
+// in-flight count only through the kernel.
 //
 // The poll loop never sleeps a fixed interval while at capacity: it blocks on
-// wake, which release signals as soon as free capacity reaches threshold or the
-// worker becomes idle. The threshold (a quarter of maxConcurrent, at least one)
-// stops a large worker from micro-polling one job at a time; the idle rule
-// ensures a tail of fewer than threshold jobs never stalls the worker.
+// wake, so the kernel's wakePoller (full -> not full: do not wait out
+// pollInterval) always holds. Release signals wake once free capacity reaches
+// threshold or the worker becomes idle. The threshold (the kernel's ActivationFloor: a quarter of
+// maxConcurrent, at least one) stops a large worker from micro-polling one job
+// at a time; the idle rule ensures a tail of fewer than threshold jobs never
+// stalls the worker.
 type slotGate struct {
-	max       int32
-	threshold int32
-	inFlight  atomic.Int32
+	mu        sync.Mutex
+	slots     contract.SlotState
+	threshold int
 	// wake has capacity one, so a release while the poller is not waiting is
 	// remembered instead of lost, and releases never block.
 	wake chan struct{}
+	// eager makes every release wake the poller, regardless of threshold. It
+	// is set while activated overflow jobs wait for a slot: their leases are
+	// already running, so any freed slot must be used at once.
+	eager bool
 }
 
 func newSlotGate(maxConcurrent int) *slotGate {
 	if maxConcurrent < 1 {
 		maxConcurrent = 1
 	}
-	m := int32(math.MaxInt32)
-	if maxConcurrent < math.MaxInt32 {
-		m = int32(maxConcurrent)
+	// The activation request carries maxJobs as int32.
+	if maxConcurrent > math.MaxInt32 {
+		maxConcurrent = math.MaxInt32
 	}
 	return &slotGate{
-		max:       m,
-		threshold: max(1, m/4),
+		slots:     contract.NewSlotState(maxConcurrent),
+		threshold: contract.ActivationFloor(maxConcurrent),
 		wake:      make(chan struct{}, 1),
 	}
 }
 
-// free returns the number of jobs the worker should request now, or 0 when it
-// should wait: below threshold while jobs are still in flight.
+// free returns the batch size the kernel allows the worker to request now, or 0
+// when it should wait: below threshold while jobs are still in flight.
 func (g *slotGate) free() int {
-	n := g.inFlight.Load()
-	f := g.max - n
-	if f <= 0 || (f < g.threshold && n > 0) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	n := g.slots.RequestedBatchSize(g.slots.Capacity)
+	if n <= 0 || (n < g.threshold && g.slots.InFlight > 0) {
 		return 0
 	}
-	return int(f)
+	return n
 }
 
-func (g *slotGate) acquire(n int) { g.inFlight.Add(int32(n)) }
+// acquire reserves slots for n activated jobs and returns how many the kernel
+// granted (fewer only if the broker returned more jobs than requested). In the
+// same critical section it sets eager when jobs are left over, so a release
+// racing the caller can never miss the overflow and drop a wake.
+func (g *slotGate) acquire(n int) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var taken int
+	taken, g.slots = g.slots.Reserve(n)
+	g.eager = taken < n
+	return taken
+}
 
 // release frees one slot and wakes the poller if capacity crossed the threshold.
 func (g *slotGate) release() {
-	n := g.inFlight.Add(-1)
-	if n == 0 || g.max-n >= g.threshold {
+	g.mu.Lock()
+	_, g.slots = g.slots.Release(1)
+	wake := g.eager || g.slots.InFlight == 0 || g.slots.FreeSlots() >= g.threshold
+	g.mu.Unlock()
+	if wake {
 		select {
 		case g.wake <- struct{}{}:
 		default:
 		}
 	}
+}
+
+// setEager switches wake-on-any-release on or off (see eager).
+func (g *slotGate) setEager(on bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.eager = on
+}
+
+// stop marks the slot machine stopped: it requests no further batch.
+func (g *slotGate) stop() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.slots = g.slots.MarkStopped()
 }
 
 // wait blocks until release signals or ctx is canceled.
@@ -461,6 +494,29 @@ func (g *slotGate) wait(ctx context.Context) error {
 	}
 }
 
+// queuedJob is an activated job waiting for a slot. It is registered with the
+// client (trackActivation) on receipt, so jobSuperseded sees it while queued.
+type queuedJob struct {
+	job     *Job
+	untrack func()
+}
+
+// dropExpired discards queued activations whose deadline has passed: their
+// lease is gone, so another worker may already hold the job and running the
+// handler could duplicate its side effects. Jobs with no deadline are kept.
+// Dropped jobs are unregistered.
+func dropExpired(jobs []queuedJob, now time.Time) []queuedJob {
+	kept := jobs[:0]
+	for _, q := range jobs {
+		if dl := q.job.deadline; !dl.IsZero() && !now.Before(dl) {
+			q.untrack()
+			continue
+		}
+		kept = append(kept, q)
+	}
+	return kept
+}
+
 // runRESTPoll is the REST long-polling worker loop (also the FALCON fallback).
 //
 // At capacity it waits for a slot to open rather than for pollInterval; the
@@ -468,8 +524,45 @@ func (g *slotGate) wait(ctx context.Context) error {
 func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 	gate := newSlotGate(w.maxConcurrent)
 	var wg sync.WaitGroup
+	// overflow holds jobs the broker returned beyond the requested batch. They
+	// are dispatched only once a slot is reserved for each, so every running
+	// handler stays accounted for, and no new activation happens meanwhile.
+	// They are registered on receipt so a newer activation is never missed by
+	// the supersession fence while it waits.
+	var overflow []queuedJob
+
+	dispatch := func(q queuedJob) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer gate.release()
+			defer q.untrack()
+			w.handle(ctx, q.job)
+		}()
+	}
 
 	for ctx.Err() == nil {
+		if len(overflow) > 0 {
+			overflow = dropExpired(overflow, w.client.clock.Now())
+			if len(overflow) == 0 {
+				gate.setEager(false)
+				continue
+			}
+			taken := gate.acquire(len(overflow))
+			for _, q := range overflow[:taken] {
+				dispatch(q)
+			}
+			// acquire left eager set if jobs remain: they are already
+			// activated, so any freed slot must wake the poller.
+			overflow = overflow[taken:]
+			if len(overflow) > 0 {
+				if err := gate.wait(ctx); err != nil {
+					break
+				}
+			}
+			continue
+		}
+
 		free := gate.free()
 		if free <= 0 {
 			if err := gate.wait(ctx); err != nil {
@@ -490,18 +583,17 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 			continue
 		}
 
-		gate.acquire(len(jobs))
+		// Register the whole batch before dispatching any of it.
+		batch := make([]queuedJob, len(jobs))
 		for i := range jobs {
 			job := newRESTJob(jobs[i], w.client.clock)
-			untrack := w.client.trackActivation(job)
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				defer gate.release()
-				defer untrack()
-				w.handle(ctx, job)
-			}()
+			batch[i] = queuedJob{job: job, untrack: w.client.trackActivation(job)}
 		}
+		taken := gate.acquire(len(batch))
+		for _, q := range batch[:taken] {
+			dispatch(q)
+		}
+		overflow = append(overflow, batch[taken:]...)
 
 		if len(jobs) == 0 {
 			if err := sleepCtx(ctx, w.client.clock, w.pollInterval); err != nil {
@@ -510,6 +602,10 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 		}
 	}
 
+	for _, q := range overflow {
+		q.untrack()
+	}
+	gate.stop()
 	wg.Wait()
 	return ctx.Err()
 }

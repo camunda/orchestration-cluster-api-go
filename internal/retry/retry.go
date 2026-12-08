@@ -15,6 +15,8 @@ import (
 	"net"
 	"net/http"
 	"time"
+
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
 )
 
 // Config is the transient-error retry policy.
@@ -65,7 +67,7 @@ type Transport struct {
 // apply the command (backpressure or unavailable), so replaying it is safe even
 // for a non-idempotent command.
 func IsNotAppliedStatus(status int) bool {
-	return status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable
+	return contract.IsJobCommandRetryable(status, true)
 }
 
 // Random is the part of the SDK random source this package needs, declared here
@@ -142,16 +144,10 @@ type errReader struct{ err error }
 func (e errReader) Read([]byte) (int, error) { return 0, e.err }
 
 // IsRetryableStatus reports whether an HTTP status code is a transient failure.
+// It is the kernel's classifier (contract.IsRetryableStatus) for a received
+// response: 429, 502, 503 and 504.
 func IsRetryableStatus(status int) bool {
-	switch status {
-	case http.StatusTooManyRequests, // 429
-		http.StatusBadGateway,         // 502
-		http.StatusServiceUnavailable, // 503
-		http.StatusGatewayTimeout:     // 504
-		return true
-	default:
-		return false
-	}
+	return status != 0 && contract.IsRetryableStatus(status)
 }
 
 // IsPreSendError reports whether err proves the request never reached the
@@ -184,18 +180,35 @@ func isRetryableErr(err error) bool {
 	return true
 }
 
+// delayCeiling is the kernel's backoff (contract.RetryDelay) for the
+// zero-based attempt index: min(maxDelay, base * 2^attempt). A non-positive
+// base waits the full maxDelay.
+func (t *Transport) delayCeiling(attempt int) time.Duration {
+	base, maxDelay := int64(t.Cfg.BaseDelay), int64(t.Cfg.MaxDelay)
+	if base <= 0 || base > maxDelay {
+		base = maxDelay
+	}
+	return time.Duration(contract.RetryDelay(attempt+1, base, maxDelay))
+}
+
 // backoff computes the full-jitter delay for a zero-based attempt index:
-// random(0, min(maxDelay, base * 2^attempt)).
+// random(0, delayCeiling(attempt)). The jitter draw stays in the adapter.
 func (t *Transport) backoff(attempt int) time.Duration {
-	shift := attempt
-	if shift > 30 {
-		shift = 30
+	return t.jitter(t.delayCeiling(attempt))
+}
+
+func (t *Transport) jitter(ceiling time.Duration) time.Duration {
+	return time.Duration(float64(ceiling) * t.Random.Float64())
+}
+
+// stepConfig fills the per-call fields of a kernel Step from the policy.
+func (t *Transport) stepInput(class contract.CallClass, attempt, max, status int, sent bool) contract.StepInput {
+	base, maxDelay := int64(t.Cfg.BaseDelay), int64(t.Cfg.MaxDelay)
+	if base <= 0 || base > maxDelay {
+		base = maxDelay
 	}
-	exp := t.Cfg.BaseDelay * (1 << uint(shift))
-	if exp <= 0 || exp > t.Cfg.MaxDelay {
-		exp = t.Cfg.MaxDelay
-	}
-	return time.Duration(float64(exp) * t.Random.Float64())
+	return contract.StepInput{Class: class, Attempt: attempt + 1, Status: status, RequestSent: sent,
+		MaxAttempts: max, BaseDelay: base, MaxDelay: maxDelay}
 }
 
 // RoundTrip implements http.RoundTripper.
@@ -215,6 +228,7 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 	var lastResp *http.Response
 	var lastErr error
+	var delay time.Duration
 
 	for attempt := 0; attempt < max; attempt++ {
 		if attempt > 0 {
@@ -229,7 +243,7 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 				}
 				req.Body = body
 			}
-			if err := t.doSleep(ctx, t.backoff(attempt-1)); err != nil {
+			if err := t.doSleep(ctx, t.jitter(delay)); err != nil {
 				return nil, err
 			}
 		}
@@ -237,16 +251,29 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		resp, err := t.base().RoundTrip(req)
 		if err != nil {
 			lastErr, lastResp = err, nil
-			if !isRetryableErr(err) || attempt == max-1 {
+			// Cancellation ends the call; any other transport error is the
+			// kernel's status 0.
+			if !isRetryableErr(err) {
 				return nil, err
 			}
+			d := contract.Step(t.stepInput(contract.Ordinary, attempt, max, 0, true))
+			if d.Action != contract.ActionRetry {
+				return nil, err
+			}
+			delay = time.Duration(d.Delay)
 			continue
 		}
 
-		retryable := IsRetryableStatus(resp.StatusCode)
-		if !retryable || isTerminalGatewayTimeout(resp) || attempt == max-1 {
+		// A 504 that reports the end of a probe is terminal: the kernel sees
+		// only the status, the adapter reads the problem title.
+		if isTerminalGatewayTimeout(resp) {
 			return resp, nil
 		}
+		d := contract.Step(t.stepInput(contract.Ordinary, attempt, max, resp.StatusCode, true))
+		if d.Action != contract.ActionRetry {
+			return resp, nil
+		}
+		delay = time.Duration(d.Delay)
 
 		// Retryable status and attempts remain: drain+close so the connection
 		// can be reused, then retry.

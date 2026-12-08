@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/diag"
 )
 
@@ -49,10 +51,42 @@ func TestSlotGateThreshold(t *testing.T) {
 	}
 }
 
+// Overflow jobs are already activated, so while they wait any single freed
+// slot must wake the poller, even below the batch threshold (concurrency 8,
+// threshold 2). New activation polls still honour the threshold.
+func TestSlotGateEagerWakesOnAnyReleaseForOverflow(t *testing.T) {
+	g := newSlotGate(8)
+	g.acquire(8)
+	// The broker returned more jobs than fit: acquire itself must turn eager
+	// on, atomically, so no release in between can miss the overflow.
+	if got := g.acquire(1); got != 0 {
+		t.Fatalf("overflow acquire = %d, want 0", got)
+	}
+	g.release() // 1 free < threshold 2
+	select {
+	case <-g.wake:
+	default:
+		t.Fatal("eager gate did not wake on a single freed slot")
+	}
+	if got := g.free(); got != 0 {
+		t.Fatalf("free = %d, want 0: activation polls keep the threshold", got)
+	}
+	if got := g.acquire(1); got != 1 {
+		t.Fatalf("overflow acquire = %d, want 1", got)
+	}
+	// A fully granted acquire clears eager.
+	g.release()
+	select {
+	case <-g.wake:
+		t.Fatal("non-eager gate woke below threshold")
+	default:
+	}
+}
+
 func TestSlotGateTailWakesWhenIdle(t *testing.T) {
 	// A threshold equal to max isolates the idle rule: a tail of in-flight jobs
 	// never frees threshold slots, so only reaching zero may wake the poller.
-	g := &slotGate{max: 8, threshold: 8, wake: make(chan struct{}, 1)}
+	g := &slotGate{slots: contract.NewSlotState(8), threshold: 8, wake: make(chan struct{}, 1)}
 	g.acquire(2)
 	if got := g.free(); got != 0 {
 		t.Fatalf("free with tail below threshold = %d, want 0", got)
@@ -104,6 +138,7 @@ type fakeEngine struct {
 	completions atomic.Int32
 	remaining   atomic.Int64
 	keys        atomic.Int64
+	extra       int // jobs handed out beyond maxJobsToActivate
 }
 
 func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -115,12 +150,12 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		var jobs []string
-		for range body.MaxJobsToActivate {
+		for range body.MaxJobsToActivate + f.extra {
 			if f.remaining.Add(-1) < 0 {
 				f.remaining.Add(1)
 				break
 			}
-			jobs = append(jobs, fmt.Sprintf(`{"type":"t","processDefinitionId":"p","processDefinitionVersion":1,"elementId":"e","customHeaders":{},"worker":"w","retries":3,"deadline":1,"variables":{},"tenantId":"<default>","jobKey":"%d","processInstanceKey":"1","processDefinitionKey":"2","elementInstanceKey":"3","kind":"BPMN_ELEMENT","listenerEventType":"UNSPECIFIED","userTask":null,"tags":[],"rootProcessInstanceKey":"1","businessId":null,"priority":0,"jobLeaseToken":null}`, f.keys.Add(1)))
+			jobs = append(jobs, fmt.Sprintf(`{"type":"t","processDefinitionId":"p","processDefinitionVersion":1,"elementId":"e","customHeaders":{},"worker":"w","retries":3,"deadline":%d,"variables":{},"tenantId":"<default>","jobKey":"%d","processInstanceKey":"1","processDefinitionKey":"2","elementInstanceKey":"3","kind":"BPMN_ELEMENT","listenerEventType":"UNSPECIFIED","userTask":null,"tags":[],"rootProcessInstanceKey":"1","businessId":null,"priority":0,"jobLeaseToken":null}`, time.Now().Add(time.Hour).UnixMilli(), f.keys.Add(1)))
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"jobs":[`+strings.Join(jobs, ",")+`]}`)
@@ -408,7 +443,59 @@ func TestRESTAckLightPathLogsDrainError(t *testing.T) {
 // overflow the int32 gate into a negative capacity.
 func TestSlotGateClampsHugeMax(t *testing.T) {
 	g := newSlotGate(int(^uint(0) >> 1))
-	if g.max <= 0 || g.threshold <= 0 {
-		t.Fatalf("max=%d threshold=%d, want positive", g.max, g.threshold)
+	if g.slots.Capacity <= 0 || g.threshold <= 0 {
+		t.Fatalf("capacity=%d threshold=%d, want positive", g.slots.Capacity, g.threshold)
+	}
+}
+
+// TestSlotGateClampsToInt32 pins that capacity fits the int32 activation field.
+func TestSlotGateClampsToInt32(t *testing.T) {
+	g := newSlotGate(int(^uint(0) >> 1)) // >= 1<<31 on 64-bit, compiles on 32-bit
+	if g.slots.Capacity > math.MaxInt32 {
+		t.Fatalf("capacity=%d exceeds int32", g.slots.Capacity)
+	}
+	if n := g.free(); int32(n) <= 0 {
+		t.Fatalf("free()=%d does not fit int32", n)
+	}
+}
+
+// TestJobWorkerOverflowJobsHoldSlots pins that jobs the broker returns beyond the
+// requested batch run only once a slot is reserved for them.
+func TestJobWorkerOverflowJobsHoldSlots(t *testing.T) {
+	eng := &fakeEngine{extra: 2}
+	eng.remaining.Store(6)
+	srv := httptest.NewServer(eng)
+	defer srv.Close()
+	c, err := New(WithRestAddress(srv.URL), WithLogLevel(LogOff))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var running, peak atomic.Int32
+	w := c.NewJobWorker("t", func(context.Context, *Job) (map[string]any, error) {
+		n := running.Add(1)
+		for {
+			p := peak.Load()
+			if n <= p || peak.CompareAndSwap(p, n) {
+				break
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+		running.Add(-1)
+		return nil, nil
+	}, WithMaxConcurrentJobs(1), WithPollInterval(time.Hour), WithRequestTimeout(10*time.Millisecond))
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for eng.completions.Load() < 6 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	<-done
+	if got := eng.completions.Load(); got != 6 {
+		t.Fatalf("completed %d jobs, want 6", got)
+	}
+	if p := peak.Load(); p > 1 {
+		t.Fatalf("peak concurrency %d exceeds max 1: overflow jobs ran without a slot", p)
 	}
 }

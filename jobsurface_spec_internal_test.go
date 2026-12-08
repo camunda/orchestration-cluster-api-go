@@ -467,11 +467,33 @@ func TestFalconFailJobWithVariablesUsesRest(t *testing.T) {
 	}
 }
 
+// A 500 leaves the outcome unknown. The contract kernel's Step retries a fenced
+// command after an unknown outcome (the server rejects a stale lease token, so
+// the resend cannot act on a re-activated job), up to the attempt limit.
+func TestFalconFailJobRestUnknownOutcomeFencedRetried(t *testing.T) {
+	g := newAckGateway(t, 0, func(map[string]any) int { return 204 })
+	g.restStatus = 500
+	c, _ := newFalconAckClient(t, g)
+	sw := falconAckFixture(t, g, 0)
+	jc := c.resolveJobCommandRetry(nil)
+	job := &Job{key: "1", retries: 3, leaseToken: "lease"}
+	if err := c.falconAck(context.Background(), sw, job, nil, fullJobFailure(), jc); err == nil {
+		t.Error("want error")
+	}
+	g.mu.Lock()
+	n := g.restFailN
+	g.mu.Unlock()
+	if n < 2 {
+		t.Errorf("REST failJob sent %d times, want a retry", n)
+	}
+}
+
 // The REST fallback uses the REST job-command policy: a permanent HTTP
 // rejection is sent once, never retried as an unknown command-stream outcome,
-// even for a leased job.
+// even for a leased job. A 500 is not a rejection: see
+// TestFalconFailJobRestUnknownOutcomeFencedRetried.
 func TestFalconFailJobWithVariablesRestRejectionNotRetried(t *testing.T) {
-	for _, status := range []int{400, 404, 409, 500} {
+	for _, status := range []int{400, 404, 409} {
 		g := newAckGateway(t, 0, func(map[string]any) int { return 204 })
 		g.restStatus = status
 		c, _ := newFalconAckClient(t, g)

@@ -13,6 +13,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
 )
 
 // JobCommandPolicy carries the per-call parts of the job-command retry rule
@@ -27,9 +29,8 @@ import (
 //	failure      not-applied + unknown   not-applied; unknown only when UnfencedWithinLease
 //	error        not-applied + unknown   same as failure
 //
-// not-applied is 429, 503 or a connection failure before send; unknown is 502,
-// 504 or a transport error after the request was sent. Any other 5xx (e.g. 500)
-// is also unknown (possibly applied) but is not retried.
+// not-applied is 429, 503 or a connection failure before send; unknown is any
+// other 5xx (500, 502, 504…) or a transport error after the request was sent.
 type JobCommandPolicy struct {
 	// UnfencedWithinLease retries unfenced failure/error commands after an
 	// unknown outcome while Now() is before Deadline - Margin. It has no effect
@@ -280,6 +281,25 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		traceJobCommand(req, result, resp, err)
 	}
 
+	command := contract.CommandComplete
+	switch kind {
+	case "failure":
+		command = contract.CommandFail
+	case "error":
+		command = contract.CommandThrow
+	}
+	// step asks the kernel whether this attempt is retried. The adapter
+	// supplies what the kernel cannot see: whether the request was sent, an
+	// unknown outcome already recorded (result.Unknown, or a truncated body),
+	// and the lease clock as withinCutoff.
+	step := func(attempt, status int, sent, sawUnknown bool) contract.Decision {
+		in := t.stepInput(contract.Job, attempt, max, status, sent)
+		in.Command, in.Fenced = command, fenced
+		in.SawUnknown = sawUnknown || result.Unknown
+		in.WithinCutoff = canRetryUnknown(t.peekBackoff(attempt))
+		return contract.Step(in)
+	}
+
 	var lastResp *http.Response
 	var lastErr error
 	for attempt := 0; attempt < max; attempt++ {
@@ -311,7 +331,6 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 
 		result.Attempts = attempt + 1
 		resp, err := t.base().RoundTrip(req)
-		last := attempt == max-1
 		if err != nil {
 			lastErr, lastResp = err, nil
 			outcome := Classify(Evidence{Err: err})
@@ -321,10 +340,10 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			}
 			// Stop when the request itself is done; a transport-local
 			// deadline (e.g. ResponseHeaderTimeout) follows the retry rule.
-			if ctx.Err() != nil || errors.Is(err, context.Canceled) || last {
+			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
 				return nil, err
 			}
-			if outcome == OutcomeUnknown && !canRetryUnknown(t.peekBackoff(attempt)) {
+			if step(attempt, 0, outcome == OutcomeUnknown, false).Action != contract.ActionRetry {
 				return nil, err
 			}
 			continue
@@ -344,21 +363,19 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			return settledResponse(req), nil
 		}
 
-		// Any 5xx other than a not-applied status (503) may have been applied, whether or not it is
-		// retried (500, 501, 505… are not), matching classifyRESTJobCommandErr.
+		// Any 5xx other than a not-applied status (503) may have been applied and
+		// follows the unknown-outcome retry rule, matching classifyRESTJobCommandErr.
 		outcome := Classify(Evidence{Status: resp.StatusCode})
 		if outcome == OutcomeUnknown {
 			result.Unknown = true
 			publishUnknown(resp, nil)
 		}
-		var retryable bool
-		switch {
-		case outcome == OutcomeNotApplied:
-			retryable = true
-		case resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusGatewayTimeout:
-			retryable = !isTerminalGatewayTimeout(resp) && canRetryUnknown(t.peekBackoff(attempt))
+		// A 504 that reports the end of a probe is terminal: the kernel sees
+		// only the status, the adapter reads the problem title.
+		if isTerminalGatewayTimeout(resp) {
+			return resp, nil
 		}
-		if !retryable || last {
+		if step(attempt, resp.StatusCode, true, false).Action != contract.ActionRetry {
 			return resp, nil
 		}
 		// Buffer the body so the retained response is still readable if the
@@ -381,7 +398,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			// outcome may be retried.
 			result.Unknown = true
 			publishUnknown(resp, nil)
-			if !canRetryUnknown(t.peekBackoff(attempt)) {
+			if step(attempt, resp.StatusCode, true, true).Action != contract.ActionRetry {
 				return resp, nil
 			}
 		}
@@ -395,15 +412,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 // peekBackoff is the largest delay the next attempt can wait, used to decide
 // whether that attempt would still land before the lease deadline.
 func (t *Transport) peekBackoff(attempt int) time.Duration {
-	shift := attempt
-	if shift > 30 {
-		shift = 30
-	}
-	exp := t.Cfg.BaseDelay * (1 << uint(shift))
-	if exp <= 0 || exp > t.Cfg.MaxDelay {
-		exp = t.Cfg.MaxDelay
-	}
-	return exp
+	return t.delayCeiling(attempt)
 }
 
 // TracedCommand is one job command recorded by a CommandTrace.
