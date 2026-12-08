@@ -265,3 +265,15 @@ jobs:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
           CAMUNDA_SDK_CURRENT_STABLE_MAJOR: ${{ vars.CAMUNDA_SDK_CURRENT_STABLE_MAJOR }}
         run: npx semantic-release
+
+  notify-release-failure:
+    needs: [gate, api-compat, security-gate, release]
+    if: ${{ always() && contains(needs.*.result, 'failure') }}
+    permissions: {}
+    uses: camunda/sdk-infra/.github/workflows/sdk-slack-notify.yml@v1
+    with:
+      repo-name: orchestration-cluster-api-go
+      workflow-name: Release
+      mention-group: ${{ vars.SLACK_MENTION_GROUP }}
+    secrets:
+      slack-webhook-url: ${{ secrets.SLACK_SDK_ALERTS }}
