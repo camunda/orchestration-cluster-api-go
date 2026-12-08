@@ -30,9 +30,9 @@ type VariableHistoryItemResult struct {
 	Name string `json:"name"`
 	// The key of the scope where this variable is directly defined. For process-level variables, this is the process instance key. For local variables, this is the key of the specific element instance where the variable is directly defined.
 	ScopeKey ScopeKey `json:"scopeKey"`
-	// The key of the element instance that caused this change, if any.
+	// The key of the element instance that caused this change, if any. This can belong to a different process instance than the variable, for example the parent's call activity for `CALL_ACTIVITY_INPUT`.
 	ElementInstanceKey NullableElementInstanceKey `json:"elementInstanceKey"`
-	// The model-defined id of the element that caused this change, if any.
+	// The model-defined id of the element that caused this change, if any. This can belong to a different process instance than the variable, for example the parent's call activity for `CALL_ACTIVITY_INPUT`.
 	ElementId NullableElementId `json:"elementId"`
 	// The key of the process instance of this variable.
 	ProcessInstanceKey ProcessInstanceKey `json:"processInstanceKey"`

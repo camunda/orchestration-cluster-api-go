@@ -308,6 +308,35 @@ func (k BusinessId) String() string { return string(k) }
 // Validate reports whether k satisfies the BusinessId constraints.
 func (k BusinessId) Validate() error { return specBusinessId.validate(string(k)) }
 
+// CaseKey is a Camunda semantic key. Construct it with NewCaseKey (validated) or
+// MustCaseKey (panics on invalid input).
+type CaseKey string
+
+var specCaseKey = keySpec{name: "CaseKey", pattern: regexp.MustCompile(`^-?[0-9]+$`), min: 1, max: 25}
+
+// NewCaseKey validates s against the CaseKey constraints and returns a CaseKey.
+func NewCaseKey(s string) (CaseKey, error) {
+	if err := specCaseKey.validate(s); err != nil {
+		return "", err
+	}
+	return CaseKey(s), nil
+}
+
+// MustCaseKey is like NewCaseKey but panics if s is invalid.
+func MustCaseKey(s string) CaseKey {
+	k, err := NewCaseKey(s)
+	if err != nil {
+		panic(err)
+	}
+	return k
+}
+
+// String returns the underlying string value.
+func (k CaseKey) String() string { return string(k) }
+
+// Validate reports whether k satisfies the CaseKey constraints.
+func (k CaseKey) Validate() error { return specCaseKey.validate(string(k)) }
+
 // ClientId is a Camunda semantic key. Construct it with NewClientId (validated) or
 // MustClientId (panics on invalid input).
 type ClientId string

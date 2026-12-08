@@ -62,6 +62,9 @@
       "name": "Batch operation"
     },
     {
+      "name": "Case"
+    },
+    {
       "name": "Clock"
     },
     {
@@ -3405,6 +3408,103 @@
           }
         },
         "x-added-in-version": "8.8",
+        "x-scope": "physical-tenant"
+      }
+    },
+    "/cases/search": {
+      "post": {
+        "x-eventually-consistent": true,
+        "tags": [
+          "Case"
+        ],
+        "operationId": "searchCases",
+        "x-permission-enforcement": "filter",
+        "x-required-permissions": [
+          {
+            "resourceType": "PROCESS_DEFINITION",
+            "permissionType": "READ_PROCESS_INSTANCE"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "summary": "Search cases",
+        "description": "Search for cases based on given criteria. Each case is returned with its stages.\n",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaseSearchQuery"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The case search result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseSearchQueryResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The provided data is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request lacks valid authentication credentials.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. The request is not allowed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal error occurred while processing the request.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "x-added-in-version": "8.11",
         "x-scope": "physical-tenant"
       }
     },
@@ -26461,8 +26561,8 @@
             "basicAuth": []
           }
         ],
-        "summary": "Look up an active user task (alpha)",
-        "description": "Returns an active user task together with the variables visible to it, read from the\nengine's state instead of secondary storage. The task and its variables are read at the\nsame point in processing, so they are consistent with each other and with any command the\nengine has already processed, for example the completion of a previous task.\n\nThe response includes the task's lifecycle `state`. Use it to interpret the returned\nvalues: while a change to the task is in progress, the task fields and variables are the\nones from before the change, and `state` names the pending change. For example, with\n`ASSIGNING` the returned `assignee` is still the previous one, because task listeners can\ndeny the new assignment; with `COMPLETING` the variables don't include the ones sent with\nthe completion yet.\n\nOnly active tasks can be looked up. The lookup returns 404 when the task doesn't exist,\nwhen it was already completed or canceled (use the user task search for those), or when it\nbelongs to a tenant the caller isn't assigned to. It returns 409 when the task's process\ninstance is banned: an instance that hit an unrecoverable error and can only be canceled.\n\nEach lookup is processed by the engine. Use it when a task is opened, not for polling.\n\nThis endpoint is an alpha feature and may be subject to change\nin future releases.\n",
+        "summary": "Look up an active user task",
+        "description": "Returns an active user task together with the variables visible to it, read from the\nengine's state instead of secondary storage. The task and its variables are read at the\nsame point in processing, so they are consistent with each other and with any command the\nengine has already processed, for example the completion of a previous task.\n\nThe response includes the task's lifecycle `state`. Use it to interpret the returned\nvalues: while a change to the task is in progress, the task fields and variables are the\nones from before the change, and `state` names the pending change. For example, with\n`ASSIGNING` the returned `assignee` is still the previous one, because task listeners can\ndeny the new assignment; with `COMPLETING` the variables don't include the ones sent with\nthe completion yet.\n\nOnly active tasks can be looked up. The lookup returns 404 when the task doesn't exist,\nwhen it was already completed or canceled (use the user task search for those), or when it\nbelongs to a tenant the caller isn't assigned to. It returns 409 when the task's process\ninstance is banned: an instance that hit an unrecoverable error and can only be canceled.\n\nEach lookup is processed by the engine. Use it when a task is opened, not for polling.\n",
         "parameters": [
           {
             "name": "userTaskKey",
@@ -29544,7 +29644,8 @@
           "USER",
           "USER_TASK",
           "VARIABLE",
-          "CLIENT"
+          "CLIENT",
+          "PROBE"
         ]
       },
       "AuditLogOperationTypeEnum": {
@@ -31968,6 +32069,404 @@
           }
         }
       },
+      "CaseSearchQuerySortRequest": {
+        "type": "object",
+        "required": [
+          "field"
+        ],
+        "properties": {
+          "field": {
+            "description": "The field to sort by.",
+            "type": "string",
+            "enum": [
+              "caseKey",
+              "processInstanceKey",
+              "processDefinitionId",
+              "tenantId",
+              "businessId",
+              "title",
+              "state"
+            ]
+          },
+          "order": {
+            "$ref": "#/components/schemas/SortOrderEnum"
+          }
+        }
+      },
+      "CaseSearchQuery": {
+        "description": "Case search request.",
+        "type": "object",
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SearchQueryRequest"
+          }
+        ],
+        "properties": {
+          "sort": {
+            "description": "Sort field criteria.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CaseSearchQuerySortRequest"
+            }
+          },
+          "filter": {
+            "description": "The case search filters.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaseFilter"
+              }
+            ]
+          }
+        }
+      },
+      "CaseFilter": {
+        "description": "Case search filter.",
+        "type": "object",
+        "properties": {
+          "caseKey": {
+            "description": "The unique key of the case.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaseKeyFilterProperty"
+              }
+            ]
+          },
+          "processInstanceKey": {
+            "description": "The key of the process instance the case runs in.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProcessInstanceKeyFilterProperty"
+              }
+            ]
+          },
+          "processDefinitionId": {
+            "description": "The BPMN process id of the process definition the case belongs to.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProcessDefinitionIdFilterProperty"
+              }
+            ]
+          },
+          "tenantId": {
+            "description": "The tenant ID of the case.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StringFilterProperty"
+              }
+            ]
+          },
+          "businessId": {
+            "description": "The business id of the case.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StringFilterProperty"
+              }
+            ]
+          },
+          "title": {
+            "description": "The title of the case.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StringFilterProperty"
+              }
+            ]
+          },
+          "state": {
+            "description": "The state of the case.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaseStateFilterProperty"
+              }
+            ]
+          },
+          "stages": {
+            "description": "Filters cases by their stages. A case matches an entry when at least one of its\nstages matches all properties of that entry. The case must match all entries.\n",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CaseStageFilter"
+            }
+          }
+        }
+      },
+      "CaseStageFilter": {
+        "description": "Case stage search filter.",
+        "type": "object",
+        "properties": {
+          "elementId": {
+            "description": "The BPMN element id of the stage.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ElementIdFilterProperty"
+              }
+            ]
+          },
+          "state": {
+            "description": "The state of the stage.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaseStageStateFilterProperty"
+              }
+            ]
+          }
+        }
+      },
+      "CaseSearchQueryResult": {
+        "description": "Case search response.",
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SearchQueryResponse"
+          }
+        ],
+        "properties": {
+          "items": {
+            "description": "The matching cases.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CaseResult"
+            }
+          }
+        }
+      },
+      "CaseResult": {
+        "type": "object",
+        "required": [
+          "businessId",
+          "caseKey",
+          "processDefinitionId",
+          "processInstanceKey",
+          "stages",
+          "state",
+          "tenantId",
+          "title"
+        ],
+        "properties": {
+          "caseKey": {
+            "description": "The unique key of the case.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaseKey"
+              }
+            ]
+          },
+          "processInstanceKey": {
+            "description": "The key of the process instance the case runs in.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProcessInstanceKey"
+              }
+            ]
+          },
+          "processDefinitionId": {
+            "description": "The BPMN process id of the process definition the case belongs to.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProcessDefinitionId"
+              }
+            ]
+          },
+          "tenantId": {
+            "description": "The tenant ID of the case.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TenantId"
+              }
+            ]
+          },
+          "businessId": {
+            "description": "The business id of the case, or `null` if none was provided.",
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BusinessId"
+              }
+            ]
+          },
+          "title": {
+            "description": "The title of the case, or `null` if it has none.",
+            "type": "string",
+            "nullable": true
+          },
+          "state": {
+            "description": "The state of the case.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaseStateEnum"
+              }
+            ]
+          },
+          "stages": {
+            "description": "The stages of the case with their state and the stage graph.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CaseStageResult"
+            }
+          }
+        }
+      },
+      "CaseStageResult": {
+        "description": "A stage of a case.",
+        "type": "object",
+        "required": [
+          "alternative",
+          "elementId",
+          "name",
+          "nextStageIds",
+          "start",
+          "state"
+        ],
+        "properties": {
+          "elementId": {
+            "description": "The BPMN element id of the stage.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ElementId"
+              }
+            ]
+          },
+          "name": {
+            "description": "The name of the stage, or an empty string if it has none.",
+            "type": "string"
+          },
+          "start": {
+            "description": "Whether the case can start with this stage.",
+            "type": "boolean"
+          },
+          "alternative": {
+            "description": "Whether the stage is marked as alternative, that is, off the main path of the case.",
+            "type": "boolean"
+          },
+          "state": {
+            "description": "The state of the stage.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaseStageStateEnum"
+              }
+            ]
+          },
+          "nextStageIds": {
+            "description": "The element ids of the stages the case can enter directly after this stage.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ElementId"
+            }
+          }
+        }
+      },
+      "CaseStateEnum": {
+        "description": "The state of a case.",
+        "type": "string",
+        "enum": [
+          "ACTIVE",
+          "SUSPENDED",
+          "COMPLETED",
+          "TERMINATED"
+        ]
+      },
+      "CaseStageStateEnum": {
+        "description": "The state of a case stage.",
+        "type": "string",
+        "enum": [
+          "NOT_STARTED",
+          "ACTIVE",
+          "COMPLETED",
+          "TERMINATED"
+        ]
+      },
+      "CaseStateFilterProperty": {
+        "description": "CaseStateEnum property with full advanced search capabilities.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/CaseStateExactMatch"
+          },
+          {
+            "$ref": "#/components/schemas/AdvancedCaseStateFilter"
+          }
+        ]
+      },
+      "AdvancedCaseStateFilter": {
+        "title": "Advanced filter",
+        "description": "Advanced CaseStateEnum filter.",
+        "type": "object",
+        "properties": {
+          "$eq": {
+            "description": "Checks for equality with the provided value.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaseStateEnum"
+              }
+            ]
+          },
+          "$neq": {
+            "description": "Checks for inequality with the provided value.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaseStateEnum"
+              }
+            ]
+          },
+          "$exists": {
+            "description": "Checks if the current property exists.",
+            "type": "boolean"
+          },
+          "$in": {
+            "description": "Checks if the property matches any of the provided values.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CaseStateEnum"
+            }
+          }
+        }
+      },
+      "CaseStageStateFilterProperty": {
+        "description": "CaseStageStateEnum property with full advanced search capabilities.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/CaseStageStateExactMatch"
+          },
+          {
+            "$ref": "#/components/schemas/AdvancedCaseStageStateFilter"
+          }
+        ]
+      },
+      "AdvancedCaseStageStateFilter": {
+        "title": "Advanced filter",
+        "description": "Advanced CaseStageStateEnum filter.",
+        "type": "object",
+        "properties": {
+          "$eq": {
+            "description": "Checks for equality with the provided value.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaseStageStateEnum"
+              }
+            ]
+          },
+          "$neq": {
+            "description": "Checks for inequality with the provided value.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaseStageStateEnum"
+              }
+            ]
+          },
+          "$exists": {
+            "description": "Checks if the current property exists.",
+            "type": "boolean"
+          },
+          "$in": {
+            "description": "Checks if the property matches any of the provided values.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CaseStageStateEnum"
+            }
+          }
+        }
+      },
       "ClockAddRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -33870,7 +34369,7 @@
           "changeId": {
             "description": "The ID of the cluster change that performs the restore.",
             "type": "string",
-            "example": "-2"
+            "example": "7"
           },
           "startedAt": {
             "description": "The time the restore started, as an ISO 8601 timestamp.",
@@ -42502,6 +43001,18 @@
           }
         ]
       },
+      "CaseKey": {
+        "description": "System-generated key for a case.",
+        "format": "CaseKey",
+        "x-semantic-type": "CaseKey",
+        "example": "2251799813690746",
+        "type": "string",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/LongKey"
+          }
+        ]
+      },
       "AuditLogKey": {
         "allOf": [
           {
@@ -43518,6 +44029,58 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DecisionRequirementsKey"
+            }
+          }
+        }
+      },
+      "CaseKeyFilterProperty": {
+        "description": "CaseKey property with full advanced search capabilities.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/CaseKeyExactMatch"
+          },
+          {
+            "$ref": "#/components/schemas/AdvancedCaseKeyFilter"
+          }
+        ]
+      },
+      "AdvancedCaseKeyFilter": {
+        "title": "Advanced filter",
+        "description": "Advanced CaseKey filter.",
+        "type": "object",
+        "properties": {
+          "$eq": {
+            "description": "Checks for equality with the provided value.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaseKey"
+              }
+            ]
+          },
+          "$neq": {
+            "description": "Checks for inequality with the provided value.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaseKey"
+              }
+            ]
+          },
+          "$exists": {
+            "description": "Checks if the current property exists.",
+            "type": "boolean"
+          },
+          "$in": {
+            "description": "Checks if the property matches any of the provided values.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CaseKey"
+            }
+          },
+          "$notIn": {
+            "description": "Checks if the property matches none of the provided values.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CaseKey"
             }
           }
         }
@@ -46660,7 +47223,7 @@
           },
           "variables": {
             "additionalProperties": true,
-            "description": "All the variables visible in the root scope.",
+            "description": "The result variables of the process instance. Only filled when the request sets\n`awaitCompletion` to `true`; otherwise this is an empty object. Use `fetchVariables`\nto limit which variables are returned.\n",
             "type": "object"
           },
           "processDefinitionKey": {
@@ -48899,7 +49462,7 @@
       },
       "SecretStatusEnum": {
         "type": "string",
-        "description": "The state a secret store reports for a secret.\n\n- `ACTIVE`: the store reports the secret as usable.\n- `DISABLED`: the secret was disabled in its store.\n- `EXPIRED`: the secret's expiry date has passed.\n- `NOT_YET_ACTIVE`: the secret's activation date is in the future.\n\nA secret has exactly one status. When several apply, `DISABLED` wins over `EXPIRED`, and\n`EXPIRED` over `NOT_YET_ACTIVE`: a secret that is both disabled and expired is listed only\nas `DISABLED`, so an `EXPIRED` filter skips it.\n\nA store that cannot report states reports every secret as `ACTIVE`.\n",
+        "description": "The state a secret store reports for a secret.\n\n- `ACTIVE`: the store does not report the secret as disabled, expired or not yet active.\n  This does not guarantee that its value resolves.\n- `DISABLED`: the secret was disabled in its store.\n- `EXPIRED`: the secret's expiry date has passed.\n- `NOT_YET_ACTIVE`: the secret's activation date is in the future.\n\nA secret has exactly one status. When several apply, `DISABLED` wins over `EXPIRED`, and\n`EXPIRED` over `NOT_YET_ACTIVE`: a secret that is both disabled and expired is listed only\nas `DISABLED`, so an `EXPIRED` filter skips it.\n\nA store that cannot report states reports every secret as `ACTIVE`. A store that keeps\nevery secret as a field of one container secret may list no fields at all while that\ncontainer secret is disabled, so a `DISABLED` filter returns nothing for it.\n",
         "enum": [
           "ACTIVE",
           "DISABLED",
@@ -49764,7 +50327,8 @@
               "dueDate",
               "priority",
               "name",
-              "businessId"
+              "businessId",
+              "displayName"
             ]
           },
           "order": {
@@ -49884,6 +50448,14 @@
             ],
             "description": "The task name. This only works for data created with 8.8 and onwards. Instances from prior versions don't contain this data and cannot be found.\n"
           },
+          "displayName": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StringFilterProperty"
+              }
+            ],
+            "description": "The display name of the user task. User tasks without a display name, because the model defines none or its evaluation failed, and user tasks created before version 8.11 have no value to match and cannot be found.\n"
+          },
           "candidateGroup": {
             "allOf": [
               {
@@ -49986,6 +50558,14 @@
             ],
             "description": "The key of the process instance."
           },
+          "rootProcessInstanceKey": {
+            "description": "The key of the root process instance. The root process instance is the top-level ancestor in the process instance hierarchy. Filters user tasks belonging to a specific call hierarchy, including user tasks of called process instances. User tasks created before version 8.9 do not have a root process instance key and are not matched by this filter.\n",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProcessInstanceKeyFilterProperty"
+              }
+            ]
+          },
           "elementInstanceKey": {
             "allOf": [
               {
@@ -50054,6 +50634,14 @@
           {
             "propertyName": "isSuspended",
             "addedInVersion": "8.11"
+          },
+          {
+            "propertyName": "rootProcessInstanceKey",
+            "addedInVersion": "8.11"
+          },
+          {
+            "propertyName": "displayName",
+            "addedInVersion": "8.11"
           }
         ]
       },
@@ -50088,6 +50676,7 @@
           "completionDate",
           "creationDate",
           "customHeaders",
+          "displayName",
           "dueDate",
           "elementId",
           "elementInstanceKey",
@@ -50113,6 +50702,12 @@
             "nullable": true,
             "type": "string",
             "description": "The name for this user task."
+          },
+          "displayName": {
+            "description": "The display name of the user task, evaluated from the model when the user task was\ncreated. This is `null` when the model defines no display name, when its evaluation\nfails, and for user tasks created before version 8.11. An empty or failed evaluation\nleaves the field empty.\n",
+            "nullable": true,
+            "type": "string",
+            "maxLength": 256
           },
           "state": {
             "$ref": "#/components/schemas/UserTaskStateEnum"
@@ -50378,6 +50973,10 @@
           {
             "propertyName": "tags",
             "addedInVersion": "8.9"
+          },
+          {
+            "propertyName": "displayName",
+            "addedInVersion": "8.11"
           }
         ]
       },
@@ -50624,6 +51223,7 @@
       },
       "UserTaskLookupRequest": {
         "type": "object",
+        "additionalProperties": false,
         "properties": {
           "fetchVariables": {
             "description": "The names of the variables to return. If absent or empty, all variables visible to the user task are returned. A name without a matching variable is left out of the response.\n",
@@ -50647,6 +51247,7 @@
           "candidateUsers",
           "creationDate",
           "customHeaders",
+          "displayName",
           "dueDate",
           "elementId",
           "elementInstanceKey",
@@ -50803,6 +51404,12 @@
                 "$ref": "#/components/schemas/BusinessId"
               }
             ]
+          },
+          "displayName": {
+            "description": "The display name of the user task, evaluated from the model when the user task was\ncreated. This is `null` when the model defines no display name or when its evaluation\nfails. An empty or failed evaluation leaves the field empty.\n",
+            "nullable": true,
+            "type": "string",
+            "maxLength": 256
           },
           "creationDate": {
             "type": "string",
@@ -51644,7 +52251,7 @@
             ]
           },
           "elementId": {
-            "description": "The model-defined id of the element that caused this change, if any.",
+            "description": "The model-defined id of the element that caused this change, if any. This can\nbelong to a different process instance than the variable, for example the parent's\ncall activity for `CALL_ACTIVITY_INPUT`.\n",
             "allOf": [
               {
                 "$ref": "#/components/schemas/ElementIdFilterProperty"
@@ -51652,7 +52259,7 @@
             ]
           },
           "elementInstanceKey": {
-            "description": "The key of the element instance that caused this change, if any.",
+            "description": "The key of the element instance that caused this change, if any. This can belong to\na different process instance than the variable, for example the parent's call\nactivity for `CALL_ACTIVITY_INPUT`.\n",
             "allOf": [
               {
                 "$ref": "#/components/schemas/ElementInstanceKeyFilterProperty"
@@ -51860,7 +52467,7 @@
                 "$ref": "#/components/schemas/ElementInstanceKey"
               }
             ],
-            "description": "The key of the element instance that caused this change, if any.",
+            "description": "The key of the element instance that caused this change, if any. This can belong to\na different process instance than the variable, for example the parent's call\nactivity for `CALL_ACTIVITY_INPUT`.\n",
             "nullable": true
           },
           "elementId": {
@@ -51869,7 +52476,7 @@
                 "$ref": "#/components/schemas/ElementId"
               }
             ],
-            "description": "The model-defined id of the element that caused this change, if any.",
+            "description": "The model-defined id of the element that caused this change, if any. This can\nbelong to a different process instance than the variable, for example the parent's\ncall activity for `CALL_ACTIVITY_INPUT`.\n",
             "nullable": true
           },
           "processInstanceKey": {
@@ -51963,6 +52570,7 @@
           "JOB_FAILURE",
           "JOB_ERROR",
           "EXECUTION_LISTENER_COMPLETION",
+          "TASK_LISTENER_COMPLETION",
           "MESSAGE_CORRELATION",
           "SIGNAL_BROADCAST",
           "CONDITIONAL_EVALUATION",
@@ -52264,6 +52872,26 @@
         "allOf": [
           {
             "$ref": "#/components/schemas/BatchOperationItemStateEnum"
+          }
+        ]
+      },
+      "CaseStateExactMatch": {
+        "type": "string",
+        "title": "Exact match",
+        "description": "Matches the value exactly.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CaseStateEnum"
+          }
+        ]
+      },
+      "CaseStageStateExactMatch": {
+        "type": "string",
+        "title": "Exact match",
+        "description": "Matches the value exactly.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CaseStageStateEnum"
           }
         ]
       },
@@ -52595,6 +53223,16 @@
         "allOf": [
           {
             "$ref": "#/components/schemas/DecisionRequirementsKey"
+          }
+        ]
+      },
+      "CaseKeyExactMatch": {
+        "type": "string",
+        "title": "Exact match",
+        "description": "Matches the value exactly.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CaseKey"
           }
         ]
       },

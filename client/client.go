@@ -64,6 +64,8 @@ type APIClient struct {
 
 	BatchOperationAPI *BatchOperationAPIService
 
+	CaseAPI *CaseAPIService
+
 	ClockAPI *ClockAPIService
 
 	ClusterAPI *ClusterAPIService
@@ -157,6 +159,7 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.AuthorizationAPI = (*AuthorizationAPIService)(&c.common)
 	c.BackupAPI = (*BackupAPIService)(&c.common)
 	c.BatchOperationAPI = (*BatchOperationAPIService)(&c.common)
+	c.CaseAPI = (*CaseAPIService)(&c.common)
 	c.ClockAPI = (*ClockAPIService)(&c.common)
 	c.ClusterAPI = (*ClusterAPIService)(&c.common)
 	c.ClusterVariableAPI = (*ClusterVariableAPIService)(&c.common)

@@ -27,7 +27,7 @@ type CreateProcessInstanceResult struct {
 	ProcessDefinitionVersion int32 `json:"processDefinitionVersion"`
 	// The tenant id of the created process instance.
 	TenantId TenantId `json:"tenantId" validate:"regexp=^(<default>|[\\\\w\\\\.\\\\-]{1,31})$"`
-	// All the variables visible in the root scope.
+	// The result variables of the process instance. Only filled when the request sets `awaitCompletion` to `true`; otherwise this is an empty object. Use `fetchVariables` to limit which variables are returned.
 	Variables map[string]interface{} `json:"variables"`
 	// The key of the process definition which was used to create the process instance.
 	ProcessDefinitionKey ProcessDefinitionKey `json:"processDefinitionKey"`

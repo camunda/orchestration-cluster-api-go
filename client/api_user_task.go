@@ -717,7 +717,7 @@ func (r ApiLookupUserTaskRequest) Execute() (*UserTaskLookupResult, *http.Respon
 }
 
 /*
-LookupUserTask Look up an active user task (alpha)
+LookupUserTask Look up an active user task
 
 Returns an active user task together with the variables visible to it, read from the
 engine's state instead of secondary storage. The task and its variables are read at the
@@ -737,9 +737,6 @@ belongs to a tenant the caller isn't assigned to. It returns 409 when the task's
 instance is banned: an instance that hit an unrecoverable error and can only be canceled.
 
 Each lookup is processed by the engine. Use it when a task is opened, not for polling.
-
-This endpoint is an alpha feature and may be subject to change
-in future releases.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param userTaskKey The key of the user task to look up.

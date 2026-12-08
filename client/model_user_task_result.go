@@ -23,8 +23,10 @@ var _ MappedNullable = &UserTaskResult{}
 // UserTaskResult struct for UserTaskResult
 type UserTaskResult struct {
 	// The name for this user task.
-	Name  NullableString    `json:"name"`
-	State UserTaskStateEnum `json:"state"`
+	Name NullableString `json:"name"`
+	// The display name of the user task, evaluated from the model when the user task was created. This is `null` when the model defines no display name, when its evaluation fails, and for user tasks created before version 8.11. An empty or failed evaluation leaves the field empty.
+	DisplayName NullableString    `json:"displayName"`
+	State       UserTaskStateEnum `json:"state"`
 	// The assignee of the user task.
 	Assignee NullableString `json:"assignee"`
 	// The element ID of the user task.
@@ -81,9 +83,10 @@ type _UserTaskResult UserTaskResult
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewUserTaskResult(name NullableString, state UserTaskStateEnum, assignee NullableString, elementId ElementId, candidateGroups []string, candidateUsers []string, processDefinitionId ProcessDefinitionId, creationDate time.Time, completionDate NullableTime, followUpDate NullableTime, dueDate NullableTime, tenantId TenantId, externalFormReference NullableString, processDefinitionVersion int32, customHeaders map[string]string, priority int32, isSuspended bool, userTaskKey UserTaskKey, elementInstanceKey ElementInstanceKey, processName NullableString, processDefinitionKey ProcessDefinitionKey, processInstanceKey ProcessInstanceKey, rootProcessInstanceKey NullableProcessInstanceKey, businessId NullableBusinessId, formKey NullableFormKey, tags []Tag) *UserTaskResult {
+func NewUserTaskResult(name NullableString, displayName NullableString, state UserTaskStateEnum, assignee NullableString, elementId ElementId, candidateGroups []string, candidateUsers []string, processDefinitionId ProcessDefinitionId, creationDate time.Time, completionDate NullableTime, followUpDate NullableTime, dueDate NullableTime, tenantId TenantId, externalFormReference NullableString, processDefinitionVersion int32, customHeaders map[string]string, priority int32, isSuspended bool, userTaskKey UserTaskKey, elementInstanceKey ElementInstanceKey, processName NullableString, processDefinitionKey ProcessDefinitionKey, processInstanceKey ProcessInstanceKey, rootProcessInstanceKey NullableProcessInstanceKey, businessId NullableBusinessId, formKey NullableFormKey, tags []Tag) *UserTaskResult {
 	this := UserTaskResult{}
 	this.Name = name
+	this.DisplayName = displayName
 	this.State = state
 	this.Assignee = assignee
 	this.ElementId = elementId
@@ -146,6 +149,32 @@ func (o *UserTaskResult) GetNameOk() (*string, bool) {
 // SetName sets field value
 func (o *UserTaskResult) SetName(v string) {
 	o.Name.Set(&v)
+}
+
+// GetDisplayName returns the DisplayName field value
+// If the value is explicit nil, the zero value for string will be returned
+func (o *UserTaskResult) GetDisplayName() string {
+	if o == nil || o.DisplayName.Get() == nil {
+		var ret string
+		return ret
+	}
+
+	return *o.DisplayName.Get()
+}
+
+// GetDisplayNameOk returns a tuple with the DisplayName field value
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *UserTaskResult) GetDisplayNameOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.DisplayName.Get(), o.DisplayName.IsSet()
+}
+
+// SetDisplayName sets field value
+func (o *UserTaskResult) SetDisplayName(v string) {
+	o.DisplayName.Set(&v)
 }
 
 // GetState returns the State field value
@@ -777,6 +806,7 @@ func (o UserTaskResult) MarshalJSON() ([]byte, error) {
 func (o UserTaskResult) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["name"] = o.Name.Get()
+	toSerialize["displayName"] = o.DisplayName.Get()
 	toSerialize["state"] = o.State
 	toSerialize["assignee"] = o.Assignee.Get()
 	toSerialize["elementId"] = o.ElementId
@@ -811,6 +841,7 @@ func (o *UserTaskResult) UnmarshalJSON(data []byte) (err error) {
 	// that every required field exists as a key in the generic map.
 	requiredProperties := []string{
 		"name",
+		"displayName",
 		"state",
 		"assignee",
 		"elementId",
