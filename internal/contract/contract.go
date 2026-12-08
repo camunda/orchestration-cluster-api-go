@@ -624,7 +624,7 @@ func failRetries(asked, jobRetries int) int {
 
 // DecideHandler is Decide_Handler. askedRetries < 0 means jobRetries - 1.
 func DecideHandler(outcome Outcome, kind Kind, ledgerTerminal bool, jobRetries, askedRetries int) HandlerDecision {
-	if ledgerTerminal && !(outcome == Returned && kind == KindLeave) {
+	if ledgerTerminal && (outcome != Returned || kind != KindLeave) {
 		sup := HandlerFail
 		if outcome == Returned {
 			switch kind {
