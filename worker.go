@@ -447,12 +447,15 @@ func (g *slotGate) free() int {
 }
 
 // acquire reserves slots for n activated jobs and returns how many the kernel
-// granted (fewer only if the broker returned more jobs than requested).
+// granted (fewer only if the broker returned more jobs than requested). In the
+// same critical section it sets eager when jobs are left over, so a release
+// racing the caller can never miss the overflow and drop a wake.
 func (g *slotGate) acquire(n int) int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	var taken int
 	taken, g.slots = g.slots.Reserve(n)
+	g.eager = taken < n
 	return taken
 }
 
@@ -552,10 +555,9 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 			for _, q := range overflow[:taken] {
 				dispatch(q)
 			}
+			// acquire left eager set if jobs remain: they are already
+			// activated, so any freed slot must wake the poller.
 			overflow = overflow[taken:]
-			// Queued jobs are already activated: wake on any freed slot,
-			// not only once the batch threshold is reached.
-			gate.setEager(len(overflow) > 0)
 			if len(overflow) > 0 {
 				if err := gate.wait(ctx); err != nil {
 					break

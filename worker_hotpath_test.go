@@ -57,7 +57,11 @@ func TestSlotGateThreshold(t *testing.T) {
 func TestSlotGateEagerWakesOnAnyReleaseForOverflow(t *testing.T) {
 	g := newSlotGate(8)
 	g.acquire(8)
-	g.setEager(true)
+	// The broker returned more jobs than fit: acquire itself must turn eager
+	// on, atomically, so no release in between can miss the overflow.
+	if got := g.acquire(1); got != 0 {
+		t.Fatalf("overflow acquire = %d, want 0", got)
+	}
 	g.release() // 1 free < threshold 2
 	select {
 	case <-g.wake:
@@ -70,7 +74,7 @@ func TestSlotGateEagerWakesOnAnyReleaseForOverflow(t *testing.T) {
 	if got := g.acquire(1); got != 1 {
 		t.Fatalf("overflow acquire = %d, want 1", got)
 	}
-	g.setEager(false)
+	// A fully granted acquire clears eager.
 	g.release()
 	select {
 	case <-g.wake:
