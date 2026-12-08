@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -105,6 +106,7 @@ type fakeEngine struct {
 	completions atomic.Int32
 	remaining   atomic.Int64
 	keys        atomic.Int64
+	extra       int // jobs handed out beyond maxJobsToActivate
 }
 
 func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -116,7 +118,7 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		var jobs []string
-		for range body.MaxJobsToActivate {
+		for range body.MaxJobsToActivate + f.extra {
 			if f.remaining.Add(-1) < 0 {
 				f.remaining.Add(1)
 				break
@@ -411,5 +413,57 @@ func TestSlotGateClampsHugeMax(t *testing.T) {
 	g := newSlotGate(int(^uint(0) >> 1))
 	if g.slots.Capacity <= 0 || g.threshold <= 0 {
 		t.Fatalf("capacity=%d threshold=%d, want positive", g.slots.Capacity, g.threshold)
+	}
+}
+
+// TestSlotGateClampsToInt32 pins that capacity fits the int32 activation field.
+func TestSlotGateClampsToInt32(t *testing.T) {
+	g := newSlotGate(1 << 31)
+	if g.slots.Capacity > math.MaxInt32 {
+		t.Fatalf("capacity=%d exceeds int32", g.slots.Capacity)
+	}
+	if n := g.free(); int32(n) <= 0 {
+		t.Fatalf("free()=%d does not fit int32", n)
+	}
+}
+
+// TestJobWorkerOverflowJobsHoldSlots pins that jobs the broker returns beyond the
+// requested batch run only once a slot is reserved for them.
+func TestJobWorkerOverflowJobsHoldSlots(t *testing.T) {
+	eng := &fakeEngine{extra: 2}
+	eng.remaining.Store(6)
+	srv := httptest.NewServer(eng)
+	defer srv.Close()
+	c, err := New(WithRestAddress(srv.URL), WithLogLevel(LogOff))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var running, peak atomic.Int32
+	w := c.NewJobWorker("t", func(context.Context, *Job) (map[string]any, error) {
+		n := running.Add(1)
+		for {
+			p := peak.Load()
+			if n <= p || peak.CompareAndSwap(p, n) {
+				break
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+		running.Add(-1)
+		return nil, nil
+	}, WithMaxConcurrentJobs(1), WithPollInterval(time.Hour), WithRequestTimeout(10*time.Millisecond))
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for eng.completions.Load() < 6 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	<-done
+	if got := eng.completions.Load(); got != 6 {
+		t.Fatalf("completed %d jobs, want 6", got)
+	}
+	if p := peak.Load(); p > 1 {
+		t.Fatalf("peak concurrency %d exceeds max 1: overflow jobs ran without a slot", p)
 	}
 }

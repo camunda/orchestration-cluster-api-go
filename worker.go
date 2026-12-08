@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -418,6 +419,10 @@ func newSlotGate(maxConcurrent int) *slotGate {
 	if maxConcurrent < 1 {
 		maxConcurrent = 1
 	}
+	// The activation request carries maxJobs as int32.
+	if maxConcurrent > math.MaxInt32 {
+		maxConcurrent = math.MaxInt32
+	}
 	return &slotGate{
 		slots:     contract.NewSlotState(maxConcurrent),
 		threshold: contract.ActivationFloor(maxConcurrent),
@@ -485,8 +490,38 @@ func (g *slotGate) wait(ctx context.Context) error {
 func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 	gate := newSlotGate(w.maxConcurrent)
 	var wg sync.WaitGroup
+	// overflow holds jobs the broker returned beyond the requested batch. They
+	// are dispatched only once a slot is reserved for each, so every running
+	// handler stays accounted for, and no new activation happens meanwhile.
+	var overflow []camundaapi.ActivatedJobResult
+
+	dispatch := func(raw camundaapi.ActivatedJobResult) {
+		job := newRESTJob(raw, w.client.clock)
+		untrack := w.client.trackActivation(job)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer gate.release()
+			defer untrack()
+			w.handle(ctx, job)
+		}()
+	}
 
 	for ctx.Err() == nil {
+		if len(overflow) > 0 {
+			taken := gate.acquire(len(overflow))
+			for _, raw := range overflow[:taken] {
+				dispatch(raw)
+			}
+			overflow = overflow[taken:]
+			if len(overflow) > 0 {
+				if err := gate.wait(ctx); err != nil {
+					break
+				}
+			}
+			continue
+		}
+
 		free := gate.free()
 		if free <= 0 {
 			if err := gate.wait(ctx); err != nil {
@@ -508,20 +543,10 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 		}
 
 		taken := gate.acquire(len(jobs))
-		for i := range jobs {
-			job := newRESTJob(jobs[i], w.client.clock)
-			untrack := w.client.trackActivation(job)
-			holdsSlot := i < taken
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				if holdsSlot {
-					defer gate.release()
-				}
-				defer untrack()
-				w.handle(ctx, job)
-			}()
+		for i := range jobs[:taken] {
+			dispatch(jobs[i])
 		}
+		overflow = append(overflow, jobs[taken:]...)
 
 		if len(jobs) == 0 {
 			if err := sleepCtx(ctx, w.client.clock, w.pollInterval); err != nil {

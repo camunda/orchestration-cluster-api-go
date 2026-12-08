@@ -206,6 +206,13 @@ func (m *Manager) Acquire(ctx context.Context) (Permit, error) {
 			m.mu.Unlock()
 			return tok, nil
 		}
+		if m.gate.Unlimited || m.gate.ObserveOnly {
+			// The kernel bounds its carried-call counter at Slot_Count'Last, but
+			// observe-only (Legacy) and unlimited modes never gate: admit beyond
+			// that bound with an uncounted permit (its Release is a no-op).
+			m.mu.Unlock()
+			return Permit{Generation: tok.Generation}, nil
+		}
 		if m.waiters >= maxWaiters {
 			m.mu.Unlock()
 			return Permit{}, ErrQueueFull
@@ -240,9 +247,10 @@ func (m *Manager) Release(p Permit) {
 
 // RecordBackpressure records a backpressure signal from the server.
 func (m *Manager) RecordBackpressure() {
-	now := m.nowMs()
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// Sample under the lock so timestamps follow state-update order.
+	now := m.nowMs()
 	m.gate = m.gate.OnBackpressure(now)
 	if !m.gate.ObserveOnly && !m.gate.Unlimited && m.gate.PermitsMax <= m.gate.Floor && m.gate.Severity == contract.Severe {
 		if m.backoff == 0 {
@@ -256,9 +264,10 @@ func (m *Manager) RecordBackpressure() {
 // RecordHealthyHint records a successful (non-backpressure) completion, which
 // triggers passive recovery.
 func (m *Manager) RecordHealthyHint() {
-	now := m.nowMs()
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// Sample under the lock so timestamps follow state-update order.
+	now := m.nowMs()
 	m.backoff = 0
 	before := m.gate
 	m.gate = m.gate.OnHealthy(now)

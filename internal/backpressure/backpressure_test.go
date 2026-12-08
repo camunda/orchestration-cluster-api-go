@@ -222,3 +222,18 @@ func TestPermitFromUnlimitedEpochDrainsCarriedOnly(t *testing.T) {
 		t.Fatalf("PermitsCurrent = %d, want 0", got)
 	}
 }
+
+// TestNeverGatesBeyondSlotBound pins that Legacy (observe-only) and unlimited
+// Balanced admit calls past the kernel's carried-call bound instead of queueing.
+func TestNeverGatesBeyondSlotBound(t *testing.T) {
+	for _, p := range []Profile{Legacy, Balanced} {
+		m := New(p, newFakeClock())
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		for i := 0; i < 10_050; i++ {
+			if _, err := m.Acquire(ctx); err != nil {
+				t.Fatalf("profile %v: acquire %d: %v", p, i, err)
+			}
+		}
+		cancel()
+	}
+}
