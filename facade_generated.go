@@ -925,6 +925,27 @@ func (c *CamundaClient) SuspendBatchOperation(ctx context.Context, batchOperatio
 }
 
 // SearchCases calls the SearchCases operation.
+//
+// Example:
+//
+//	query := camunda.NewCaseSearchQuery()
+//
+//	filter := camunda.NewCaseFilter()
+//	state := camunda.CASESTATEENUM_ACTIVE
+//	filter.SetState(camunda.CaseStateExactMatchAsCaseStateFilterProperty(&state))
+//	query.SetFilter(*filter)
+//
+//	page := camunda.NewLimitPagination()
+//	page.SetLimit(20)
+//	query.SetPage(camunda.LimitPaginationAsSearchQueryPageRequest(page))
+//
+//	result, err := client.SearchCases(ctx, *query)
+//	if err != nil {
+//		return err
+//	}
+//	for _, c := range result.GetItems() {
+//		fmt.Printf("%v: %q (%s)\n", c.GetCaseKey(), c.GetTitle(), c.GetState())
+//	}
 func (c *CamundaClient) SearchCases(ctx context.Context, body CaseSearchQuery, opts ...func(ApiSearchCasesRequest) ApiSearchCasesRequest) (*CaseSearchQueryResult, error) {
 	req := c.raw.CaseAPI.SearchCases(ctx)
 	req = req.CaseSearchQuery(body)

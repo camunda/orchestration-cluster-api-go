@@ -768,7 +768,6 @@ func (o *UserTaskLookupResult) UnmarshalJSON(data []byte) (err error) {
 		"customHeaders",
 		"priority",
 		"tags",
-		"displayName",
 		"creationDate",
 		"variables",
 	}
