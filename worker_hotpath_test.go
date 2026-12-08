@@ -123,7 +123,7 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				f.remaining.Add(1)
 				break
 			}
-			jobs = append(jobs, fmt.Sprintf(`{"type":"t","processDefinitionId":"p","processDefinitionVersion":1,"elementId":"e","customHeaders":{},"worker":"w","retries":3,"deadline":1,"variables":{},"tenantId":"<default>","jobKey":"%d","processInstanceKey":"1","processDefinitionKey":"2","elementInstanceKey":"3","kind":"BPMN_ELEMENT","listenerEventType":"UNSPECIFIED","userTask":null,"tags":[],"rootProcessInstanceKey":"1","businessId":null,"priority":0,"jobLeaseToken":null}`, f.keys.Add(1)))
+			jobs = append(jobs, fmt.Sprintf(`{"type":"t","processDefinitionId":"p","processDefinitionVersion":1,"elementId":"e","customHeaders":{},"worker":"w","retries":3,"deadline":%d,"variables":{},"tenantId":"<default>","jobKey":"%d","processInstanceKey":"1","processDefinitionKey":"2","elementInstanceKey":"3","kind":"BPMN_ELEMENT","listenerEventType":"UNSPECIFIED","userTask":null,"tags":[],"rootProcessInstanceKey":"1","businessId":null,"priority":0,"jobLeaseToken":null}`, time.Now().Add(time.Hour).UnixMilli(), f.keys.Add(1)))
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"jobs":[`+strings.Join(jobs, ",")+`]}`)

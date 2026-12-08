@@ -3,29 +3,29 @@ package camunda
 import (
 	"testing"
 	"time"
-
-	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
 )
 
 // TestDropExpiredDiscardsLapsedLeases pins that overflow jobs whose activation
 // deadline passed while queued are never dispatched (their lease is gone).
 func TestDropExpiredDiscardsLapsedLeases(t *testing.T) {
 	now := time.UnixMilli(10_000)
-	mk := func(key string, dl int64) camundaapi.ActivatedJobResult {
-		var j camundaapi.ActivatedJobResult
-		j.SetJobKey(camundaapi.JobKey(key))
-		j.SetDeadline(dl)
-		return j
+	untracked := map[string]bool{}
+	mk := func(key string, dl int64) queuedJob {
+		return queuedJob{job: &Job{key: key, deadline: epochMillis(dl)}, untrack: func() { untracked[key] = true }}
 	}
-	got := dropExpired([]camundaapi.ActivatedJobResult{
+	got := dropExpired([]queuedJob{
 		mk("past", 9_999), mk("exact", 10_000), mk("future", 10_001), mk("none", 0),
 	}, now)
 	var keys []string
-	for _, j := range got {
-		keys = append(keys, string(j.GetJobKey()))
+	for _, q := range got {
+		keys = append(keys, q.job.key)
 	}
 	if len(keys) != 2 || keys[0] != "future" || keys[1] != "none" {
 		t.Fatalf("kept %v, want [future none]", keys)
+	}
+	// Dropped jobs must be unregistered from the supersession fence.
+	if !untracked["past"] || !untracked["exact"] || untracked["future"] || untracked["none"] {
+		t.Fatalf("untracked %v, want only past and exact", untracked)
 	}
 }
 

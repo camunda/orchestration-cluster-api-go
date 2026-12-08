@@ -483,16 +483,25 @@ func (g *slotGate) wait(ctx context.Context) error {
 	}
 }
 
+// queuedJob is an activated job waiting for a slot. It is registered with the
+// client (trackActivation) on receipt, so jobSuperseded sees it while queued.
+type queuedJob struct {
+	job     *Job
+	untrack func()
+}
+
 // dropExpired discards queued activations whose deadline has passed: their
 // lease is gone, so another worker may already hold the job and running the
 // handler could duplicate its side effects. Jobs with no deadline are kept.
-func dropExpired(jobs []camundaapi.ActivatedJobResult, now time.Time) []camundaapi.ActivatedJobResult {
+// Dropped jobs are unregistered.
+func dropExpired(jobs []queuedJob, now time.Time) []queuedJob {
 	kept := jobs[:0]
-	for _, raw := range jobs {
-		if dl := epochMillis(raw.GetDeadline()); !dl.IsZero() && !now.Before(dl) {
+	for _, q := range jobs {
+		if dl := q.job.deadline; !dl.IsZero() && !now.Before(dl) {
+			q.untrack()
 			continue
 		}
-		kept = append(kept, raw)
+		kept = append(kept, q)
 	}
 	return kept
 }
@@ -507,17 +516,17 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 	// overflow holds jobs the broker returned beyond the requested batch. They
 	// are dispatched only once a slot is reserved for each, so every running
 	// handler stays accounted for, and no new activation happens meanwhile.
-	var overflow []camundaapi.ActivatedJobResult
+	// They are registered on receipt so a newer activation is never missed by
+	// the supersession fence while it waits.
+	var overflow []queuedJob
 
-	dispatch := func(raw camundaapi.ActivatedJobResult) {
-		job := newRESTJob(raw, w.client.clock)
-		untrack := w.client.trackActivation(job)
+	dispatch := func(q queuedJob) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			defer gate.release()
-			defer untrack()
-			w.handle(ctx, job)
+			defer q.untrack()
+			w.handle(ctx, q.job)
 		}()
 	}
 
@@ -528,8 +537,8 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 				continue
 			}
 			taken := gate.acquire(len(overflow))
-			for _, raw := range overflow[:taken] {
-				dispatch(raw)
+			for _, q := range overflow[:taken] {
+				dispatch(q)
 			}
 			overflow = overflow[taken:]
 			if len(overflow) > 0 {
@@ -560,11 +569,17 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 			continue
 		}
 
-		taken := gate.acquire(len(jobs))
-		for i := range jobs[:taken] {
-			dispatch(jobs[i])
+		// Register the whole batch before dispatching any of it.
+		batch := make([]queuedJob, len(jobs))
+		for i := range jobs {
+			job := newRESTJob(jobs[i], w.client.clock)
+			batch[i] = queuedJob{job: job, untrack: w.client.trackActivation(job)}
 		}
-		overflow = append(overflow, jobs[taken:]...)
+		taken := gate.acquire(len(batch))
+		for _, q := range batch[:taken] {
+			dispatch(q)
+		}
+		overflow = append(overflow, batch[taken:]...)
 
 		if len(jobs) == 0 {
 			if err := sleepCtx(ctx, w.client.clock, w.pollInterval); err != nil {
@@ -573,6 +588,9 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 		}
 	}
 
+	for _, q := range overflow {
+		q.untrack()
+	}
 	gate.stop()
 	wg.Wait()
 	return ctx.Err()
