@@ -27,9 +27,9 @@ type VariableHistoryItemFilter struct {
 	Name *StringFilterProperty `json:"name,omitempty"`
 	// The key of the scope that defines where this variable is directly defined. This can be a process instance key (for process-level variables) or an element instance key (for local variables scoped to tasks, sub-processes, gateways, events, etc.).
 	ScopeKey *ScopeKeyFilterProperty `json:"scopeKey,omitempty"`
-	// The model-defined id of the element that caused this change, if any.
+	// The model-defined id of the element that caused this change, if any. This can belong to a different process instance than the variable, for example the parent's call activity for `CALL_ACTIVITY_INPUT`.
 	ElementId *ElementIdFilterProperty `json:"elementId,omitempty"`
-	// The key of the element instance that caused this change, if any.
+	// The key of the element instance that caused this change, if any. This can belong to a different process instance than the variable, for example the parent's call activity for `CALL_ACTIVITY_INPUT`.
 	ElementInstanceKey *ElementInstanceKeyFilterProperty `json:"elementInstanceKey,omitempty"`
 	// The unique key of this variable history item.
 	VariableHistoryItemKey *VariableHistoryItemKeyFilterProperty `json:"variableHistoryItemKey,omitempty"`

@@ -183,6 +183,14 @@ type ApiSearchBatchOperationsRequest = camundaapi.ApiSearchBatchOperationsReques
 // Fields and methods are documented on [camundaapi.ApiSuspendBatchOperationRequest].
 type ApiSuspendBatchOperationRequest = camundaapi.ApiSuspendBatchOperationRequest
 
+// CaseAPIService CaseAPI service
+//
+// Fields and methods are documented on [camundaapi.CaseAPIService].
+type CaseAPIService = camundaapi.CaseAPIService
+
+// Fields and methods are documented on [camundaapi.ApiSearchCasesRequest].
+type ApiSearchCasesRequest = camundaapi.ApiSearchCasesRequest
+
 // ClockAPIService ClockAPI service
 //
 // Fields and methods are documented on [camundaapi.ClockAPIService].
@@ -1437,6 +1445,87 @@ type NullableAdvancedBatchOperationTypeFilter = camundaapi.NullableAdvancedBatch
 
 func NewNullableAdvancedBatchOperationTypeFilter(val *AdvancedBatchOperationTypeFilter) *NullableAdvancedBatchOperationTypeFilter {
 	return camundaapi.NewNullableAdvancedBatchOperationTypeFilter(val)
+}
+
+// AdvancedCaseKeyFilter Advanced CaseKey filter.
+//
+// Fields and methods are documented on [camundaapi.AdvancedCaseKeyFilter].
+type AdvancedCaseKeyFilter = camundaapi.AdvancedCaseKeyFilter
+
+// NewAdvancedCaseKeyFilter instantiates a new AdvancedCaseKeyFilter object
+// This constructor will assign default values to properties that have it defined,
+// and makes sure properties required by API are set, but the set of arguments
+// will change when the set of required properties is changed
+func NewAdvancedCaseKeyFilter() *AdvancedCaseKeyFilter {
+	return camundaapi.NewAdvancedCaseKeyFilter()
+}
+
+// NewAdvancedCaseKeyFilterWithDefaults instantiates a new AdvancedCaseKeyFilter object
+// This constructor will only assign default values to properties that have it defined,
+// but it doesn't guarantee that properties required by API are set
+func NewAdvancedCaseKeyFilterWithDefaults() *AdvancedCaseKeyFilter {
+	return camundaapi.NewAdvancedCaseKeyFilterWithDefaults()
+}
+
+// Fields and methods are documented on [camundaapi.NullableAdvancedCaseKeyFilter].
+type NullableAdvancedCaseKeyFilter = camundaapi.NullableAdvancedCaseKeyFilter
+
+func NewNullableAdvancedCaseKeyFilter(val *AdvancedCaseKeyFilter) *NullableAdvancedCaseKeyFilter {
+	return camundaapi.NewNullableAdvancedCaseKeyFilter(val)
+}
+
+// AdvancedCaseStageStateFilter Advanced CaseStageStateEnum filter.
+//
+// Fields and methods are documented on [camundaapi.AdvancedCaseStageStateFilter].
+type AdvancedCaseStageStateFilter = camundaapi.AdvancedCaseStageStateFilter
+
+// NewAdvancedCaseStageStateFilter instantiates a new AdvancedCaseStageStateFilter object
+// This constructor will assign default values to properties that have it defined,
+// and makes sure properties required by API are set, but the set of arguments
+// will change when the set of required properties is changed
+func NewAdvancedCaseStageStateFilter() *AdvancedCaseStageStateFilter {
+	return camundaapi.NewAdvancedCaseStageStateFilter()
+}
+
+// NewAdvancedCaseStageStateFilterWithDefaults instantiates a new AdvancedCaseStageStateFilter object
+// This constructor will only assign default values to properties that have it defined,
+// but it doesn't guarantee that properties required by API are set
+func NewAdvancedCaseStageStateFilterWithDefaults() *AdvancedCaseStageStateFilter {
+	return camundaapi.NewAdvancedCaseStageStateFilterWithDefaults()
+}
+
+// Fields and methods are documented on [camundaapi.NullableAdvancedCaseStageStateFilter].
+type NullableAdvancedCaseStageStateFilter = camundaapi.NullableAdvancedCaseStageStateFilter
+
+func NewNullableAdvancedCaseStageStateFilter(val *AdvancedCaseStageStateFilter) *NullableAdvancedCaseStageStateFilter {
+	return camundaapi.NewNullableAdvancedCaseStageStateFilter(val)
+}
+
+// AdvancedCaseStateFilter Advanced CaseStateEnum filter.
+//
+// Fields and methods are documented on [camundaapi.AdvancedCaseStateFilter].
+type AdvancedCaseStateFilter = camundaapi.AdvancedCaseStateFilter
+
+// NewAdvancedCaseStateFilter instantiates a new AdvancedCaseStateFilter object
+// This constructor will assign default values to properties that have it defined,
+// and makes sure properties required by API are set, but the set of arguments
+// will change when the set of required properties is changed
+func NewAdvancedCaseStateFilter() *AdvancedCaseStateFilter {
+	return camundaapi.NewAdvancedCaseStateFilter()
+}
+
+// NewAdvancedCaseStateFilterWithDefaults instantiates a new AdvancedCaseStateFilter object
+// This constructor will only assign default values to properties that have it defined,
+// but it doesn't guarantee that properties required by API are set
+func NewAdvancedCaseStateFilterWithDefaults() *AdvancedCaseStateFilter {
+	return camundaapi.NewAdvancedCaseStateFilterWithDefaults()
+}
+
+// Fields and methods are documented on [camundaapi.NullableAdvancedCaseStateFilter].
+type NullableAdvancedCaseStateFilter = camundaapi.NullableAdvancedCaseStateFilter
+
+func NewNullableAdvancedCaseStateFilter(val *AdvancedCaseStateFilter) *NullableAdvancedCaseStateFilter {
+	return camundaapi.NewNullableAdvancedCaseStateFilter(val)
 }
 
 // AdvancedCategoryFilter Advanced AuditLogCategoryEnum filter.
@@ -4039,6 +4128,7 @@ const (
 	AUDITLOGENTITYTYPEENUM_USER_TASK        AuditLogEntityTypeEnum = "USER_TASK"
 	AUDITLOGENTITYTYPEENUM_VARIABLE         AuditLogEntityTypeEnum = "VARIABLE"
 	AUDITLOGENTITYTYPEENUM_CLIENT           AuditLogEntityTypeEnum = "CLIENT"
+	AUDITLOGENTITYTYPEENUM_PROBE            AuditLogEntityTypeEnum = "PROBE"
 )
 
 // All allowed values of AuditLogEntityTypeEnum enum
@@ -5333,6 +5423,323 @@ type NullableCancelProcessInstanceRequest = camundaapi.NullableCancelProcessInst
 
 func NewNullableCancelProcessInstanceRequest(val *CancelProcessInstanceRequest) *NullableCancelProcessInstanceRequest {
 	return camundaapi.NewNullableCancelProcessInstanceRequest(val)
+}
+
+// CaseFilter Case search filter.
+//
+// Fields and methods are documented on [camundaapi.CaseFilter].
+type CaseFilter = camundaapi.CaseFilter
+
+// NewCaseFilter instantiates a new CaseFilter object
+// This constructor will assign default values to properties that have it defined,
+// and makes sure properties required by API are set, but the set of arguments
+// will change when the set of required properties is changed
+func NewCaseFilter() *CaseFilter {
+	return camundaapi.NewCaseFilter()
+}
+
+// NewCaseFilterWithDefaults instantiates a new CaseFilter object
+// This constructor will only assign default values to properties that have it defined,
+// but it doesn't guarantee that properties required by API are set
+func NewCaseFilterWithDefaults() *CaseFilter {
+	return camundaapi.NewCaseFilterWithDefaults()
+}
+
+// Fields and methods are documented on [camundaapi.NullableCaseFilter].
+type NullableCaseFilter = camundaapi.NullableCaseFilter
+
+func NewNullableCaseFilter(val *CaseFilter) *NullableCaseFilter {
+	return camundaapi.NewNullableCaseFilter(val)
+}
+
+// CaseKeyFilterProperty - CaseKey property with full advanced search capabilities.
+//
+// Fields and methods are documented on [camundaapi.CaseKeyFilterProperty].
+type CaseKeyFilterProperty = camundaapi.CaseKeyFilterProperty
+
+// AdvancedCaseKeyFilterAsCaseKeyFilterProperty is a convenience function that returns AdvancedCaseKeyFilter wrapped in CaseKeyFilterProperty
+func AdvancedCaseKeyFilterAsCaseKeyFilterProperty(v *AdvancedCaseKeyFilter) CaseKeyFilterProperty {
+	return camundaapi.AdvancedCaseKeyFilterAsCaseKeyFilterProperty(v)
+}
+
+// CaseKeyExactMatchAsCaseKeyFilterProperty is a convenience function that returns CaseKeyExactMatch wrapped in CaseKeyFilterProperty
+func CaseKeyExactMatchAsCaseKeyFilterProperty(v *CaseKeyExactMatch) CaseKeyFilterProperty {
+	return camundaapi.CaseKeyExactMatchAsCaseKeyFilterProperty(v)
+}
+
+// Fields and methods are documented on [camundaapi.NullableCaseKeyFilterProperty].
+type NullableCaseKeyFilterProperty = camundaapi.NullableCaseKeyFilterProperty
+
+func NewNullableCaseKeyFilterProperty(val *CaseKeyFilterProperty) *NullableCaseKeyFilterProperty {
+	return camundaapi.NewNullableCaseKeyFilterProperty(val)
+}
+
+// CaseResult struct for CaseResult
+//
+// Fields and methods are documented on [camundaapi.CaseResult].
+type CaseResult = camundaapi.CaseResult
+
+// NewCaseResult instantiates a new CaseResult object
+// This constructor will assign default values to properties that have it defined,
+// and makes sure properties required by API are set, but the set of arguments
+// will change when the set of required properties is changed
+func NewCaseResult(caseKey CaseKey, processInstanceKey ProcessInstanceKey, processDefinitionId ProcessDefinitionId, tenantId TenantId, businessId NullableBusinessId, title NullableString, state CaseStateEnum, stages []CaseStageResult) *CaseResult {
+	return camundaapi.NewCaseResult(caseKey, processInstanceKey, processDefinitionId, tenantId, businessId, title, state, stages)
+}
+
+// NewCaseResultWithDefaults instantiates a new CaseResult object
+// This constructor will only assign default values to properties that have it defined,
+// but it doesn't guarantee that properties required by API are set
+func NewCaseResultWithDefaults() *CaseResult {
+	return camundaapi.NewCaseResultWithDefaults()
+}
+
+// Fields and methods are documented on [camundaapi.NullableCaseResult].
+type NullableCaseResult = camundaapi.NullableCaseResult
+
+func NewNullableCaseResult(val *CaseResult) *NullableCaseResult {
+	return camundaapi.NewNullableCaseResult(val)
+}
+
+// CaseSearchQuery struct for CaseSearchQuery
+//
+// Fields and methods are documented on [camundaapi.CaseSearchQuery].
+type CaseSearchQuery = camundaapi.CaseSearchQuery
+
+// NewCaseSearchQuery instantiates a new CaseSearchQuery object
+// This constructor will assign default values to properties that have it defined,
+// and makes sure properties required by API are set, but the set of arguments
+// will change when the set of required properties is changed
+func NewCaseSearchQuery() *CaseSearchQuery {
+	return camundaapi.NewCaseSearchQuery()
+}
+
+// NewCaseSearchQueryWithDefaults instantiates a new CaseSearchQuery object
+// This constructor will only assign default values to properties that have it defined,
+// but it doesn't guarantee that properties required by API are set
+func NewCaseSearchQueryWithDefaults() *CaseSearchQuery {
+	return camundaapi.NewCaseSearchQueryWithDefaults()
+}
+
+// Fields and methods are documented on [camundaapi.NullableCaseSearchQuery].
+type NullableCaseSearchQuery = camundaapi.NullableCaseSearchQuery
+
+func NewNullableCaseSearchQuery(val *CaseSearchQuery) *NullableCaseSearchQuery {
+	return camundaapi.NewNullableCaseSearchQuery(val)
+}
+
+// CaseSearchQueryResult struct for CaseSearchQueryResult
+//
+// Fields and methods are documented on [camundaapi.CaseSearchQueryResult].
+type CaseSearchQueryResult = camundaapi.CaseSearchQueryResult
+
+// NewCaseSearchQueryResult instantiates a new CaseSearchQueryResult object
+// This constructor will assign default values to properties that have it defined,
+// and makes sure properties required by API are set, but the set of arguments
+// will change when the set of required properties is changed
+func NewCaseSearchQueryResult(page SearchQueryPageResponse, items []CaseResult) *CaseSearchQueryResult {
+	return camundaapi.NewCaseSearchQueryResult(page, items)
+}
+
+// NewCaseSearchQueryResultWithDefaults instantiates a new CaseSearchQueryResult object
+// This constructor will only assign default values to properties that have it defined,
+// but it doesn't guarantee that properties required by API are set
+func NewCaseSearchQueryResultWithDefaults() *CaseSearchQueryResult {
+	return camundaapi.NewCaseSearchQueryResultWithDefaults()
+}
+
+// Fields and methods are documented on [camundaapi.NullableCaseSearchQueryResult].
+type NullableCaseSearchQueryResult = camundaapi.NullableCaseSearchQueryResult
+
+func NewNullableCaseSearchQueryResult(val *CaseSearchQueryResult) *NullableCaseSearchQueryResult {
+	return camundaapi.NewNullableCaseSearchQueryResult(val)
+}
+
+// CaseSearchQuerySortRequest struct for CaseSearchQuerySortRequest
+//
+// Fields and methods are documented on [camundaapi.CaseSearchQuerySortRequest].
+type CaseSearchQuerySortRequest = camundaapi.CaseSearchQuerySortRequest
+
+// NewCaseSearchQuerySortRequest instantiates a new CaseSearchQuerySortRequest object
+// This constructor will assign default values to properties that have it defined,
+// and makes sure properties required by API are set, but the set of arguments
+// will change when the set of required properties is changed
+func NewCaseSearchQuerySortRequest(field string) *CaseSearchQuerySortRequest {
+	return camundaapi.NewCaseSearchQuerySortRequest(field)
+}
+
+// NewCaseSearchQuerySortRequestWithDefaults instantiates a new CaseSearchQuerySortRequest object
+// This constructor will only assign default values to properties that have it defined,
+// but it doesn't guarantee that properties required by API are set
+func NewCaseSearchQuerySortRequestWithDefaults() *CaseSearchQuerySortRequest {
+	return camundaapi.NewCaseSearchQuerySortRequestWithDefaults()
+}
+
+// Fields and methods are documented on [camundaapi.NullableCaseSearchQuerySortRequest].
+type NullableCaseSearchQuerySortRequest = camundaapi.NullableCaseSearchQuerySortRequest
+
+func NewNullableCaseSearchQuerySortRequest(val *CaseSearchQuerySortRequest) *NullableCaseSearchQuerySortRequest {
+	return camundaapi.NewNullableCaseSearchQuerySortRequest(val)
+}
+
+// CaseStageFilter Case stage search filter.
+//
+// Fields and methods are documented on [camundaapi.CaseStageFilter].
+type CaseStageFilter = camundaapi.CaseStageFilter
+
+// NewCaseStageFilter instantiates a new CaseStageFilter object
+// This constructor will assign default values to properties that have it defined,
+// and makes sure properties required by API are set, but the set of arguments
+// will change when the set of required properties is changed
+func NewCaseStageFilter() *CaseStageFilter {
+	return camundaapi.NewCaseStageFilter()
+}
+
+// NewCaseStageFilterWithDefaults instantiates a new CaseStageFilter object
+// This constructor will only assign default values to properties that have it defined,
+// but it doesn't guarantee that properties required by API are set
+func NewCaseStageFilterWithDefaults() *CaseStageFilter {
+	return camundaapi.NewCaseStageFilterWithDefaults()
+}
+
+// Fields and methods are documented on [camundaapi.NullableCaseStageFilter].
+type NullableCaseStageFilter = camundaapi.NullableCaseStageFilter
+
+func NewNullableCaseStageFilter(val *CaseStageFilter) *NullableCaseStageFilter {
+	return camundaapi.NewNullableCaseStageFilter(val)
+}
+
+// CaseStageResult A stage of a case.
+//
+// Fields and methods are documented on [camundaapi.CaseStageResult].
+type CaseStageResult = camundaapi.CaseStageResult
+
+// NewCaseStageResult instantiates a new CaseStageResult object
+// This constructor will assign default values to properties that have it defined,
+// and makes sure properties required by API are set, but the set of arguments
+// will change when the set of required properties is changed
+func NewCaseStageResult(elementId ElementId, name string, start bool, alternative bool, state CaseStageStateEnum, nextStageIds []ElementId) *CaseStageResult {
+	return camundaapi.NewCaseStageResult(elementId, name, start, alternative, state, nextStageIds)
+}
+
+// NewCaseStageResultWithDefaults instantiates a new CaseStageResult object
+// This constructor will only assign default values to properties that have it defined,
+// but it doesn't guarantee that properties required by API are set
+func NewCaseStageResultWithDefaults() *CaseStageResult {
+	return camundaapi.NewCaseStageResultWithDefaults()
+}
+
+// Fields and methods are documented on [camundaapi.NullableCaseStageResult].
+type NullableCaseStageResult = camundaapi.NullableCaseStageResult
+
+func NewNullableCaseStageResult(val *CaseStageResult) *NullableCaseStageResult {
+	return camundaapi.NewNullableCaseStageResult(val)
+}
+
+// CaseStageStateEnum The state of a case stage.
+//
+// Fields and methods are documented on [camundaapi.CaseStageStateEnum].
+type CaseStageStateEnum = camundaapi.CaseStageStateEnum
+
+// List of CaseStageStateEnum
+const (
+	CASESTAGESTATEENUM_NOT_STARTED CaseStageStateEnum = "NOT_STARTED"
+	CASESTAGESTATEENUM_ACTIVE      CaseStageStateEnum = "ACTIVE"
+	CASESTAGESTATEENUM_COMPLETED   CaseStageStateEnum = "COMPLETED"
+	CASESTAGESTATEENUM_TERMINATED  CaseStageStateEnum = "TERMINATED"
+)
+
+// All allowed values of CaseStageStateEnum enum
+var (
+	AllowedCaseStageStateEnumEnumValues = camundaapi.AllowedCaseStageStateEnumEnumValues
+)
+
+// NewCaseStageStateEnumFromValue returns a pointer to a valid CaseStageStateEnum
+// for the value passed as argument, or an error if the value passed is not allowed by the enum
+func NewCaseStageStateEnumFromValue(v string) (*CaseStageStateEnum, error) {
+	return camundaapi.NewCaseStageStateEnumFromValue(v)
+}
+
+// Fields and methods are documented on [camundaapi.NullableCaseStageStateEnum].
+type NullableCaseStageStateEnum = camundaapi.NullableCaseStageStateEnum
+
+func NewNullableCaseStageStateEnum(val *CaseStageStateEnum) *NullableCaseStageStateEnum {
+	return camundaapi.NewNullableCaseStageStateEnum(val)
+}
+
+// CaseStageStateFilterProperty - CaseStageStateEnum property with full advanced search capabilities.
+//
+// Fields and methods are documented on [camundaapi.CaseStageStateFilterProperty].
+type CaseStageStateFilterProperty = camundaapi.CaseStageStateFilterProperty
+
+// AdvancedCaseStageStateFilterAsCaseStageStateFilterProperty is a convenience function that returns AdvancedCaseStageStateFilter wrapped in CaseStageStateFilterProperty
+func AdvancedCaseStageStateFilterAsCaseStageStateFilterProperty(v *AdvancedCaseStageStateFilter) CaseStageStateFilterProperty {
+	return camundaapi.AdvancedCaseStageStateFilterAsCaseStageStateFilterProperty(v)
+}
+
+// CaseStageStateExactMatchAsCaseStageStateFilterProperty is a convenience function that returns CaseStageStateExactMatch wrapped in CaseStageStateFilterProperty
+func CaseStageStateExactMatchAsCaseStageStateFilterProperty(v *CaseStageStateExactMatch) CaseStageStateFilterProperty {
+	return camundaapi.CaseStageStateExactMatchAsCaseStageStateFilterProperty(v)
+}
+
+// Fields and methods are documented on [camundaapi.NullableCaseStageStateFilterProperty].
+type NullableCaseStageStateFilterProperty = camundaapi.NullableCaseStageStateFilterProperty
+
+func NewNullableCaseStageStateFilterProperty(val *CaseStageStateFilterProperty) *NullableCaseStageStateFilterProperty {
+	return camundaapi.NewNullableCaseStageStateFilterProperty(val)
+}
+
+// CaseStateEnum The state of a case.
+//
+// Fields and methods are documented on [camundaapi.CaseStateEnum].
+type CaseStateEnum = camundaapi.CaseStateEnum
+
+// List of CaseStateEnum
+const (
+	CASESTATEENUM_ACTIVE     CaseStateEnum = "ACTIVE"
+	CASESTATEENUM_SUSPENDED  CaseStateEnum = "SUSPENDED"
+	CASESTATEENUM_COMPLETED  CaseStateEnum = "COMPLETED"
+	CASESTATEENUM_TERMINATED CaseStateEnum = "TERMINATED"
+)
+
+// All allowed values of CaseStateEnum enum
+var (
+	AllowedCaseStateEnumEnumValues = camundaapi.AllowedCaseStateEnumEnumValues
+)
+
+// NewCaseStateEnumFromValue returns a pointer to a valid CaseStateEnum
+// for the value passed as argument, or an error if the value passed is not allowed by the enum
+func NewCaseStateEnumFromValue(v string) (*CaseStateEnum, error) {
+	return camundaapi.NewCaseStateEnumFromValue(v)
+}
+
+// Fields and methods are documented on [camundaapi.NullableCaseStateEnum].
+type NullableCaseStateEnum = camundaapi.NullableCaseStateEnum
+
+func NewNullableCaseStateEnum(val *CaseStateEnum) *NullableCaseStateEnum {
+	return camundaapi.NewNullableCaseStateEnum(val)
+}
+
+// CaseStateFilterProperty - CaseStateEnum property with full advanced search capabilities.
+//
+// Fields and methods are documented on [camundaapi.CaseStateFilterProperty].
+type CaseStateFilterProperty = camundaapi.CaseStateFilterProperty
+
+// AdvancedCaseStateFilterAsCaseStateFilterProperty is a convenience function that returns AdvancedCaseStateFilter wrapped in CaseStateFilterProperty
+func AdvancedCaseStateFilterAsCaseStateFilterProperty(v *AdvancedCaseStateFilter) CaseStateFilterProperty {
+	return camundaapi.AdvancedCaseStateFilterAsCaseStateFilterProperty(v)
+}
+
+// CaseStateExactMatchAsCaseStateFilterProperty is a convenience function that returns CaseStateExactMatch wrapped in CaseStateFilterProperty
+func CaseStateExactMatchAsCaseStateFilterProperty(v *CaseStateExactMatch) CaseStateFilterProperty {
+	return camundaapi.CaseStateExactMatchAsCaseStateFilterProperty(v)
+}
+
+// Fields and methods are documented on [camundaapi.NullableCaseStateFilterProperty].
+type NullableCaseStateFilterProperty = camundaapi.NullableCaseStateFilterProperty
+
+func NewNullableCaseStateFilterProperty(val *CaseStateFilterProperty) *NullableCaseStateFilterProperty {
+	return camundaapi.NewNullableCaseStateFilterProperty(val)
 }
 
 // CategoryFilterProperty - AuditLogCategoryEnum property with full advanced search capabilities.
@@ -16948,7 +17355,7 @@ func NewNullableSecretResolveResult(val *SecretResolveResult) *NullableSecretRes
 	return camundaapi.NewNullableSecretResolveResult(val)
 }
 
-// SecretStatusEnum The state a secret store reports for a secret.  - `ACTIVE`: the store reports the secret as usable. - `DISABLED`: the secret was disabled in its store. - `EXPIRED`: the secret's expiry date has passed. - `NOT_YET_ACTIVE`: the secret's activation date is in the future.  A secret has exactly one status. When several apply, `DISABLED` wins over `EXPIRED`, and `EXPIRED` over `NOT_YET_ACTIVE`: a secret that is both disabled and expired is listed only as `DISABLED`, so an `EXPIRED` filter skips it.  A store that cannot report states reports every secret as `ACTIVE`.
+// SecretStatusEnum The state a secret store reports for a secret.  - `ACTIVE`: the store does not report the secret as disabled, expired or not yet active.   This does not guarantee that its value resolves. - `DISABLED`: the secret was disabled in its store. - `EXPIRED`: the secret's expiry date has passed. - `NOT_YET_ACTIVE`: the secret's activation date is in the future.  A secret has exactly one status. When several apply, `DISABLED` wins over `EXPIRED`, and `EXPIRED` over `NOT_YET_ACTIVE`: a secret that is both disabled and expired is listed only as `DISABLED`, so an `EXPIRED` filter skips it.  A store that cannot report states reports every secret as `ACTIVE`. A store that keeps every secret as a field of one container secret may list no fields at all while that container secret is disabled, so a `DISABLED` filter returns nothing for it.
 //
 // Fields and methods are documented on [camundaapi.SecretStatusEnum].
 type SecretStatusEnum = camundaapi.SecretStatusEnum
@@ -18738,8 +19145,8 @@ type UserTaskLookupResult = camundaapi.UserTaskLookupResult
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewUserTaskLookupResult(userTaskKey UserTaskKey, state UserTaskLookupStateEnum, elementId ElementId, elementInstanceKey ElementInstanceKey, processInstanceKey ProcessInstanceKey, rootProcessInstanceKey NullableProcessInstanceKey, processDefinitionId ProcessDefinitionId, processDefinitionKey ProcessDefinitionKey, processDefinitionVersion int32, tenantId TenantId, assignee NullableString, candidateGroups []string, candidateUsers []string, dueDate NullableTime, followUpDate NullableTime, formKey NullableFormKey, externalFormReference NullableString, customHeaders map[string]string, priority int32, tags []Tag, businessId NullableBusinessId, creationDate time.Time, variables map[string]interface{}) *UserTaskLookupResult {
-	return camundaapi.NewUserTaskLookupResult(userTaskKey, state, elementId, elementInstanceKey, processInstanceKey, rootProcessInstanceKey, processDefinitionId, processDefinitionKey, processDefinitionVersion, tenantId, assignee, candidateGroups, candidateUsers, dueDate, followUpDate, formKey, externalFormReference, customHeaders, priority, tags, businessId, creationDate, variables)
+func NewUserTaskLookupResult(userTaskKey UserTaskKey, state UserTaskLookupStateEnum, elementId ElementId, elementInstanceKey ElementInstanceKey, processInstanceKey ProcessInstanceKey, rootProcessInstanceKey NullableProcessInstanceKey, processDefinitionId ProcessDefinitionId, processDefinitionKey ProcessDefinitionKey, processDefinitionVersion int32, tenantId TenantId, assignee NullableString, candidateGroups []string, candidateUsers []string, dueDate NullableTime, followUpDate NullableTime, formKey NullableFormKey, externalFormReference NullableString, customHeaders map[string]string, priority int32, tags []Tag, businessId NullableBusinessId, displayName NullableString, creationDate time.Time, variables map[string]interface{}) *UserTaskLookupResult {
+	return camundaapi.NewUserTaskLookupResult(userTaskKey, state, elementId, elementInstanceKey, processInstanceKey, rootProcessInstanceKey, processDefinitionId, processDefinitionKey, processDefinitionVersion, tenantId, assignee, candidateGroups, candidateUsers, dueDate, followUpDate, formKey, externalFormReference, customHeaders, priority, tags, businessId, displayName, creationDate, variables)
 }
 
 // NewUserTaskLookupResultWithDefaults instantiates a new UserTaskLookupResult object
@@ -18825,8 +19232,8 @@ type UserTaskResult = camundaapi.UserTaskResult
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewUserTaskResult(name NullableString, state UserTaskStateEnum, assignee NullableString, elementId ElementId, candidateGroups []string, candidateUsers []string, processDefinitionId ProcessDefinitionId, creationDate time.Time, completionDate NullableTime, followUpDate NullableTime, dueDate NullableTime, tenantId TenantId, externalFormReference NullableString, processDefinitionVersion int32, customHeaders map[string]string, priority int32, isSuspended bool, userTaskKey UserTaskKey, elementInstanceKey ElementInstanceKey, processName NullableString, processDefinitionKey ProcessDefinitionKey, processInstanceKey ProcessInstanceKey, rootProcessInstanceKey NullableProcessInstanceKey, businessId NullableBusinessId, formKey NullableFormKey, tags []Tag) *UserTaskResult {
-	return camundaapi.NewUserTaskResult(name, state, assignee, elementId, candidateGroups, candidateUsers, processDefinitionId, creationDate, completionDate, followUpDate, dueDate, tenantId, externalFormReference, processDefinitionVersion, customHeaders, priority, isSuspended, userTaskKey, elementInstanceKey, processName, processDefinitionKey, processInstanceKey, rootProcessInstanceKey, businessId, formKey, tags)
+func NewUserTaskResult(name NullableString, displayName NullableString, state UserTaskStateEnum, assignee NullableString, elementId ElementId, candidateGroups []string, candidateUsers []string, processDefinitionId ProcessDefinitionId, creationDate time.Time, completionDate NullableTime, followUpDate NullableTime, dueDate NullableTime, tenantId TenantId, externalFormReference NullableString, processDefinitionVersion int32, customHeaders map[string]string, priority int32, isSuspended bool, userTaskKey UserTaskKey, elementInstanceKey ElementInstanceKey, processName NullableString, processDefinitionKey ProcessDefinitionKey, processInstanceKey ProcessInstanceKey, rootProcessInstanceKey NullableProcessInstanceKey, businessId NullableBusinessId, formKey NullableFormKey, tags []Tag) *UserTaskResult {
+	return camundaapi.NewUserTaskResult(name, displayName, state, assignee, elementId, candidateGroups, candidateUsers, processDefinitionId, creationDate, completionDate, followUpDate, dueDate, tenantId, externalFormReference, processDefinitionVersion, customHeaders, priority, isSuspended, userTaskKey, elementInstanceKey, processName, processDefinitionKey, processInstanceKey, rootProcessInstanceKey, businessId, formKey, tags)
 }
 
 // NewUserTaskResultWithDefaults instantiates a new UserTaskResult object
@@ -19528,6 +19935,7 @@ const (
 	VARIABLEHISTORYITEMVARIABLEOPERATIONTYPEENUM_JOB_FAILURE                          VariableHistoryItemVariableOperationTypeEnum = "JOB_FAILURE"
 	VARIABLEHISTORYITEMVARIABLEOPERATIONTYPEENUM_JOB_ERROR                            VariableHistoryItemVariableOperationTypeEnum = "JOB_ERROR"
 	VARIABLEHISTORYITEMVARIABLEOPERATIONTYPEENUM_EXECUTION_LISTENER_COMPLETION        VariableHistoryItemVariableOperationTypeEnum = "EXECUTION_LISTENER_COMPLETION"
+	VARIABLEHISTORYITEMVARIABLEOPERATIONTYPEENUM_TASK_LISTENER_COMPLETION             VariableHistoryItemVariableOperationTypeEnum = "TASK_LISTENER_COMPLETION"
 	VARIABLEHISTORYITEMVARIABLEOPERATIONTYPEENUM_MESSAGE_CORRELATION                  VariableHistoryItemVariableOperationTypeEnum = "MESSAGE_CORRELATION"
 	VARIABLEHISTORYITEMVARIABLEOPERATIONTYPEENUM_SIGNAL_BROADCAST                     VariableHistoryItemVariableOperationTypeEnum = "SIGNAL_BROADCAST"
 	VARIABLEHISTORYITEMVARIABLEOPERATIONTYPEENUM_CONDITIONAL_EVALUATION               VariableHistoryItemVariableOperationTypeEnum = "CONDITIONAL_EVALUATION"
@@ -20200,6 +20608,22 @@ func NewBusinessId(s string) (BusinessId, error) {
 // MustBusinessId is like NewBusinessId but panics if s is invalid.
 func MustBusinessId(s string) BusinessId {
 	return camundaapi.MustBusinessId(s)
+}
+
+// CaseKey is a Camunda semantic key. Construct it with NewCaseKey (validated) or
+// MustCaseKey (panics on invalid input).
+//
+// Fields and methods are documented on [camundaapi.CaseKey].
+type CaseKey = camundaapi.CaseKey
+
+// NewCaseKey validates s against the CaseKey constraints and returns a CaseKey.
+func NewCaseKey(s string) (CaseKey, error) {
+	return camundaapi.NewCaseKey(s)
+}
+
+// MustCaseKey is like NewCaseKey but panics if s is invalid.
+func MustCaseKey(s string) CaseKey {
+	return camundaapi.MustCaseKey(s)
 }
 
 // ClientId is a Camunda semantic key. Construct it with NewClientId (validated) or
@@ -21172,6 +21596,15 @@ type BatchOperationStateExactMatch = camundaapi.BatchOperationStateExactMatch
 
 // Fields and methods are documented on [camundaapi.BatchOperationTypeExactMatch].
 type BatchOperationTypeExactMatch = camundaapi.BatchOperationTypeExactMatch
+
+// Fields and methods are documented on [camundaapi.CaseKeyExactMatch].
+type CaseKeyExactMatch = camundaapi.CaseKeyExactMatch
+
+// Fields and methods are documented on [camundaapi.CaseStageStateExactMatch].
+type CaseStageStateExactMatch = camundaapi.CaseStageStateExactMatch
+
+// Fields and methods are documented on [camundaapi.CaseStateExactMatch].
+type CaseStateExactMatch = camundaapi.CaseStateExactMatch
 
 // Fields and methods are documented on [camundaapi.CategoryExactMatch].
 type CategoryExactMatch = camundaapi.CategoryExactMatch

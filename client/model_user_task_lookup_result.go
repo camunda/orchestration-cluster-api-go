@@ -63,6 +63,8 @@ type UserTaskLookupResult struct {
 	Tags []Tag `json:"tags"`
 	// The business ID of the owning process instance, inherited when the user task was created. This is `null` for user tasks whose owning process instance has no business ID.
 	BusinessId NullableBusinessId `json:"businessId"`
+	// The display name of the user task, evaluated from the model when the user task was created. This is `null` when the model defines no display name or when its evaluation fails. An empty or failed evaluation leaves the field empty.
+	DisplayName NullableString `json:"displayName"`
 	// The creation date of the user task.
 	CreationDate time.Time `json:"creationDate"`
 	// The variables visible to the user task, as a JSON object of name and value. If a name exists in several scopes, the value of the innermost scope is returned. Values are never truncated.
@@ -75,7 +77,7 @@ type _UserTaskLookupResult UserTaskLookupResult
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewUserTaskLookupResult(userTaskKey UserTaskKey, state UserTaskLookupStateEnum, elementId ElementId, elementInstanceKey ElementInstanceKey, processInstanceKey ProcessInstanceKey, rootProcessInstanceKey NullableProcessInstanceKey, processDefinitionId ProcessDefinitionId, processDefinitionKey ProcessDefinitionKey, processDefinitionVersion int32, tenantId TenantId, assignee NullableString, candidateGroups []string, candidateUsers []string, dueDate NullableTime, followUpDate NullableTime, formKey NullableFormKey, externalFormReference NullableString, customHeaders map[string]string, priority int32, tags []Tag, businessId NullableBusinessId, creationDate time.Time, variables map[string]interface{}) *UserTaskLookupResult {
+func NewUserTaskLookupResult(userTaskKey UserTaskKey, state UserTaskLookupStateEnum, elementId ElementId, elementInstanceKey ElementInstanceKey, processInstanceKey ProcessInstanceKey, rootProcessInstanceKey NullableProcessInstanceKey, processDefinitionId ProcessDefinitionId, processDefinitionKey ProcessDefinitionKey, processDefinitionVersion int32, tenantId TenantId, assignee NullableString, candidateGroups []string, candidateUsers []string, dueDate NullableTime, followUpDate NullableTime, formKey NullableFormKey, externalFormReference NullableString, customHeaders map[string]string, priority int32, tags []Tag, businessId NullableBusinessId, displayName NullableString, creationDate time.Time, variables map[string]interface{}) *UserTaskLookupResult {
 	this := UserTaskLookupResult{}
 	this.UserTaskKey = userTaskKey
 	this.State = state
@@ -98,6 +100,7 @@ func NewUserTaskLookupResult(userTaskKey UserTaskKey, state UserTaskLookupStateE
 	this.Priority = priority
 	this.Tags = tags
 	this.BusinessId = businessId
+	this.DisplayName = displayName
 	this.CreationDate = creationDate
 	this.Variables = variables
 	return &this
@@ -629,6 +632,32 @@ func (o *UserTaskLookupResult) SetBusinessId(v BusinessId) {
 	o.BusinessId.Set(&v)
 }
 
+// GetDisplayName returns the DisplayName field value
+// If the value is explicit nil, the zero value for string will be returned
+func (o *UserTaskLookupResult) GetDisplayName() string {
+	if o == nil || o.DisplayName.Get() == nil {
+		var ret string
+		return ret
+	}
+
+	return *o.DisplayName.Get()
+}
+
+// GetDisplayNameOk returns a tuple with the DisplayName field value
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *UserTaskLookupResult) GetDisplayNameOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.DisplayName.Get(), o.DisplayName.IsSet()
+}
+
+// SetDisplayName sets field value
+func (o *UserTaskLookupResult) SetDisplayName(v string) {
+	o.DisplayName.Set(&v)
+}
+
 // GetCreationDate returns the CreationDate field value
 func (o *UserTaskLookupResult) GetCreationDate() time.Time {
 	if o == nil {
@@ -708,6 +737,7 @@ func (o UserTaskLookupResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["priority"] = o.Priority
 	toSerialize["tags"] = o.Tags
 	toSerialize["businessId"] = o.BusinessId.Get()
+	toSerialize["displayName"] = o.DisplayName.Get()
 	toSerialize["creationDate"] = o.CreationDate
 	toSerialize["variables"] = o.Variables
 	return toSerialize, nil

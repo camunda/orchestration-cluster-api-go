@@ -35,6 +35,7 @@ const (
 	AUDITLOGENTITYTYPEENUM_USER_TASK        AuditLogEntityTypeEnum = "USER_TASK"
 	AUDITLOGENTITYTYPEENUM_VARIABLE         AuditLogEntityTypeEnum = "VARIABLE"
 	AUDITLOGENTITYTYPEENUM_CLIENT           AuditLogEntityTypeEnum = "CLIENT"
+	AUDITLOGENTITYTYPEENUM_PROBE            AuditLogEntityTypeEnum = "PROBE"
 )
 
 // All allowed values of AuditLogEntityTypeEnum enum
@@ -54,6 +55,7 @@ var AllowedAuditLogEntityTypeEnumEnumValues = []AuditLogEntityTypeEnum{
 	"USER_TASK",
 	"VARIABLE",
 	"CLIENT",
+	"PROBE",
 }
 
 func (v *AuditLogEntityTypeEnum) UnmarshalJSON(src []byte) error {

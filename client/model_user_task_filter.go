@@ -33,6 +33,8 @@ type UserTaskFilter struct {
 	ElementId *ElementId `json:"elementId,omitempty"`
 	// The task name. This only works for data created with 8.8 and onwards. Instances from prior versions don't contain this data and cannot be found.
 	Name *StringFilterProperty `json:"name,omitempty"`
+	// The display name of the user task. User tasks without a display name, because the model defines none or its evaluation failed, and user tasks created before version 8.11 have no value to match and cannot be found.
+	DisplayName *StringFilterProperty `json:"displayName,omitempty"`
 	// The candidate group for this user task.
 	CandidateGroup *StringFilterProperty `json:"candidateGroup,omitempty"`
 	// The candidate user for this user task.
@@ -59,6 +61,8 @@ type UserTaskFilter struct {
 	ProcessDefinitionKey *ProcessDefinitionKeyFilterProperty `json:"processDefinitionKey,omitempty"`
 	// The key of the process instance.
 	ProcessInstanceKey *ProcessInstanceKeyFilterProperty `json:"processInstanceKey,omitempty"`
+	// The key of the root process instance. The root process instance is the top-level ancestor in the process instance hierarchy. Filters user tasks belonging to a specific call hierarchy, including user tasks of called process instances. User tasks created before version 8.9 do not have a root process instance key and are not matched by this filter.
+	RootProcessInstanceKey *ProcessInstanceKeyFilterProperty `json:"rootProcessInstanceKey,omitempty"`
 	// The key of the element instance.
 	ElementInstanceKey *ElementInstanceKey `json:"elementInstanceKey,omitempty"`
 	// List of tags. Tags need to start with a letter; then alphanumerics, `_`, `-`, `:`, or `.`; length ≤ 100.
@@ -306,6 +310,38 @@ func (o *UserTaskFilter) HasName() bool {
 // SetName gets a reference to the given StringFilterProperty and assigns it to the Name field.
 func (o *UserTaskFilter) SetName(v StringFilterProperty) {
 	o.Name = &v
+}
+
+// GetDisplayName returns the DisplayName field value if set, zero value otherwise.
+func (o *UserTaskFilter) GetDisplayName() StringFilterProperty {
+	if o == nil || IsNil(o.DisplayName) {
+		var ret StringFilterProperty
+		return ret
+	}
+	return *o.DisplayName
+}
+
+// GetDisplayNameOk returns a tuple with the DisplayName field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *UserTaskFilter) GetDisplayNameOk() (*StringFilterProperty, bool) {
+	if o == nil || IsNil(o.DisplayName) {
+		return nil, false
+	}
+	return o.DisplayName, true
+}
+
+// HasDisplayName returns a boolean if a field has been set.
+func (o *UserTaskFilter) HasDisplayName() bool {
+	if o != nil && !IsNil(o.DisplayName) {
+		return true
+	}
+
+	return false
+}
+
+// SetDisplayName gets a reference to the given StringFilterProperty and assigns it to the DisplayName field.
+func (o *UserTaskFilter) SetDisplayName(v StringFilterProperty) {
+	o.DisplayName = &v
 }
 
 // GetCandidateGroup returns the CandidateGroup field value if set, zero value otherwise.
@@ -724,6 +760,38 @@ func (o *UserTaskFilter) SetProcessInstanceKey(v ProcessInstanceKeyFilterPropert
 	o.ProcessInstanceKey = &v
 }
 
+// GetRootProcessInstanceKey returns the RootProcessInstanceKey field value if set, zero value otherwise.
+func (o *UserTaskFilter) GetRootProcessInstanceKey() ProcessInstanceKeyFilterProperty {
+	if o == nil || IsNil(o.RootProcessInstanceKey) {
+		var ret ProcessInstanceKeyFilterProperty
+		return ret
+	}
+	return *o.RootProcessInstanceKey
+}
+
+// GetRootProcessInstanceKeyOk returns a tuple with the RootProcessInstanceKey field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *UserTaskFilter) GetRootProcessInstanceKeyOk() (*ProcessInstanceKeyFilterProperty, bool) {
+	if o == nil || IsNil(o.RootProcessInstanceKey) {
+		return nil, false
+	}
+	return o.RootProcessInstanceKey, true
+}
+
+// HasRootProcessInstanceKey returns a boolean if a field has been set.
+func (o *UserTaskFilter) HasRootProcessInstanceKey() bool {
+	if o != nil && !IsNil(o.RootProcessInstanceKey) {
+		return true
+	}
+
+	return false
+}
+
+// SetRootProcessInstanceKey gets a reference to the given ProcessInstanceKeyFilterProperty and assigns it to the RootProcessInstanceKey field.
+func (o *UserTaskFilter) SetRootProcessInstanceKey(v ProcessInstanceKeyFilterProperty) {
+	o.RootProcessInstanceKey = &v
+}
+
 // GetElementInstanceKey returns the ElementInstanceKey field value if set, zero value otherwise.
 func (o *UserTaskFilter) GetElementInstanceKey() ElementInstanceKey {
 	if o == nil || IsNil(o.ElementInstanceKey) {
@@ -851,6 +919,9 @@ func (o UserTaskFilter) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.Name) {
 		toSerialize["name"] = o.Name
 	}
+	if !IsNil(o.DisplayName) {
+		toSerialize["displayName"] = o.DisplayName
+	}
 	if !IsNil(o.CandidateGroup) {
 		toSerialize["candidateGroup"] = o.CandidateGroup
 	}
@@ -889,6 +960,9 @@ func (o UserTaskFilter) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.ProcessInstanceKey) {
 		toSerialize["processInstanceKey"] = o.ProcessInstanceKey
+	}
+	if !IsNil(o.RootProcessInstanceKey) {
+		toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey
 	}
 	if !IsNil(o.ElementInstanceKey) {
 		toSerialize["elementInstanceKey"] = o.ElementInstanceKey

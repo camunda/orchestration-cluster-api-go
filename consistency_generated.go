@@ -60,6 +60,7 @@ var eventuallyConsistentOps = map[string]bool{
 	"searchAuthorizations":                              true,
 	"searchBatchOperationItems":                         true,
 	"searchBatchOperations":                             true,
+	"searchCases":                                       true,
 	"searchClientsForGroup":                             true,
 	"searchClientsForRole":                              true,
 	"searchClientsForTenant":                            true,
