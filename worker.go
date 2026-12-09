@@ -622,11 +622,13 @@ func toTenantIDs(ids []string) []camundaapi.TenantId {
 
 func (w *JobWorker) activate(ctx context.Context, maxJobs int) ([]camundaapi.ActivatedJobResult, error) {
 	// newSlotGate already caps capacity, but the bound must hold here, at the
-	// conversion, for every caller.
-	if maxJobs > math.MaxInt32 {
-		maxJobs = math.MaxInt32
+	// conversion, for every caller. The conversion sits inside the guard so
+	// CodeQL can see the bound (it does not follow a clamp-then-convert).
+	batch := int32(math.MaxInt32)
+	if maxJobs < math.MaxInt32 {
+		batch = int32(maxJobs)
 	}
-	req := camundaapi.NewJobActivationRequest(w.jobType, w.timeout.Milliseconds(), int32(maxJobs))
+	req := camundaapi.NewJobActivationRequest(w.jobType, w.timeout.Milliseconds(), batch)
 	if w.name != "" {
 		req.SetWorker(w.name)
 	}
