@@ -1,3 +1,18 @@
+# [11.0.0-alpha.43](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.42...v11.0.0-alpha.43) (2026-12-09)
+
+
+### Bug Fixes
+
+* decode user tasks from servers that omit displayName ([#341](https://github.com/camunda/orchestration-cluster-api-go/issues/341)) ([d85502d](https://github.com/camunda/orchestration-cluster-api-go/commit/d85502df1af86a020658da9a73531d72c66feb16))
+* **worker:** clamp the activation batch size at the int32 conversion ([#338](https://github.com/camunda/orchestration-cluster-api-go/issues/338)) ([dfed733](https://github.com/camunda/orchestration-cluster-api-go/commit/dfed7333ef6ff9d190b12a80e19c649fd20ed59c))
+* **worker:** convert the activation batch size inside its bound check ([#342](https://github.com/camunda/orchestration-cluster-api-go/issues/342)) ([2142815](https://github.com/camunda/orchestration-cluster-api-go/commit/214281548d5a99e7c7154b71b2c7bc4d75cb6326)), closes [#338](https://github.com/camunda/orchestration-cluster-api-go/issues/338)
+
+
+### Features
+
+* add example coverage for searchCases ([#340](https://github.com/camunda/orchestration-cluster-api-go/issues/340)) ([22387a9](https://github.com/camunda/orchestration-cluster-api-go/commit/22387a9353e0c0aaed7d89d1d30d698c0c48b01a))
+* extract the contract kernel and replay the golden traces ([#335](https://github.com/camunda/orchestration-cluster-api-go/issues/335)) ([3af3f82](https://github.com/camunda/orchestration-cluster-api-go/commit/3af3f828ab125dba2e4e9be77cc737df43da0813)), closes [#283](https://github.com/camunda/orchestration-cluster-api-go/issues/283)
+
 # [11.0.0-alpha.42](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.41...v11.0.0-alpha.42) (2026-12-07)
 
 
