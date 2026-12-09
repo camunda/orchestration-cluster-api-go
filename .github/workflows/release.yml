@@ -195,7 +195,7 @@ jobs:
       contents: read
       security-events: read
       id-token: write # Vault login in the gate's read-only collect job
-    uses: camunda/sdk-infra/.github/workflows/sdk-security-gate.yml@ab93aa19805ca346b8b653f8cb691508886ca24b # v1.19.0
+    uses: camunda/sdk-infra/.github/workflows/sdk-security-gate.yml@a05f3face015d594983a11320c40408196b07e3e # v1
     with:
       override-reason: ${{ vars.SECURITY_GATE_OVERRIDE_REASON }}
       override-expires: ${{ vars.SECURITY_GATE_OVERRIDE_EXPIRES }}
@@ -270,7 +270,7 @@ jobs:
     needs: [gate, api-compat, security-gate, release]
     if: ${{ always() && contains(needs.*.result, 'failure') }}
     permissions: {}
-    uses: camunda/sdk-infra/.github/workflows/sdk-slack-notify.yml@ab93aa19805ca346b8b653f8cb691508886ca24b # v1.19.0
+    uses: camunda/sdk-infra/.github/workflows/sdk-slack-notify.yml@a05f3face015d594983a11320c40408196b07e3e # v1
     with:
       repo-name: orchestration-cluster-api-go
       workflow-name: Release
