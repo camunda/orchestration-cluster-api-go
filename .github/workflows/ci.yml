@@ -101,7 +101,7 @@ jobs:
     # The commit-range linter is meaningful on pull requests; on direct pushes the
     # before/after range is degenerate, so scope it to PRs.
     if: github.event_name == 'pull_request'
-    uses: camunda/sdk-infra/.github/workflows/sdk-commitlint.yml@7630ca5ec4ddad99f669eba094d80e73d87a714f # v1
+    uses: camunda/sdk-infra/.github/workflows/sdk-commitlint.yml@22f75a2cbcb6383768b3a5de310140dcd9ce7c9e # v1
 
   # A `BREAKING CHANGE:` footer makes semantic-release cut a new major, which the
   # module path (`/vN`) cannot follow, so every later release on the branch would
@@ -111,7 +111,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: camunda/sdk-infra/.github/workflows/sdk-breaking-change-guard.yml@7630ca5ec4ddad99f669eba094d80e73d87a714f # v1
+    uses: camunda/sdk-infra/.github/workflows/sdk-breaking-change-guard.yml@22f75a2cbcb6383768b3a5de310140dcd9ce7c9e # v1
 
   integration:
     name: Integration tests
@@ -122,7 +122,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - uses: camunda/sdk-infra/actions/start-camunda@7630ca5ec4ddad99f669eba094d80e73d87a714f # v1
+      - uses: camunda/sdk-infra/actions/start-camunda@22f75a2cbcb6383768b3a5de310140dcd9ce7c9e # v1
         with:
           stack: simple
           docker-dir: docker
@@ -137,7 +137,7 @@ jobs:
         run: go test -race -tags integration ./test/integration/...
       - name: Stop Camunda
         if: always()
-        uses: camunda/sdk-infra/actions/stop-camunda@7630ca5ec4ddad99f669eba094d80e73d87a714f # v1
+        uses: camunda/sdk-infra/actions/stop-camunda@22f75a2cbcb6383768b3a5de310140dcd9ce7c9e # v1
         with:
           docker-dir: docker
           artifact-name: integration-docker-logs
