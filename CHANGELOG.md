@@ -1,3 +1,10 @@
+## [10.6.3](https://github.com/camunda/orchestration-cluster-api-go/compare/v10.6.2...v10.6.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* **deps:** update module golang.org/x/net to v0.64.0 [security] ([#365](https://github.com/camunda/orchestration-cluster-api-go/issues/365)) ([b1d60b9](https://github.com/camunda/orchestration-cluster-api-go/commit/b1d60b9e5f3739e6fb2918818000324cf44adf23))
+
 ## [10.6.2](https://github.com/camunda/orchestration-cluster-api-go/compare/v10.6.1...v10.6.2) (2026-12-07)
 
 
