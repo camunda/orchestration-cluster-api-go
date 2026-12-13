@@ -541,6 +541,9 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 		}()
 	}
 
+	// failures counts consecutive failed activations; it drives the error
+	// backoff and resets on the first success.
+	failures := 0
 	for ctx.Err() == nil {
 		if len(overflow) > 0 {
 			overflow = dropExpired(overflow, w.client.clock.Now())
@@ -576,12 +579,14 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 			if ctx.Err() != nil {
 				break
 			}
-			w.client.logger.Warn("activate jobs failed", "type", w.jobType, "error", err)
-			if err := sleepCtx(ctx, w.client.clock, w.pollInterval); err != nil {
+			failures++
+			w.client.logger.Warn("activate jobs failed", "type", w.jobType, "error", err, "attempt", failures)
+			if err := sleepCtx(ctx, w.client.clock, activationErrorDelay(w.client.random, failures, w.pollInterval)); err != nil {
 				break
 			}
 			continue
 		}
+		failures = 0
 
 		// Register the whole batch before dispatching any of it.
 		batch := make([]queuedJob, len(jobs))
@@ -1594,4 +1599,22 @@ func (c *CamundaClient) warnUnloggedUnknown(trace *retry.CommandTrace, job *Job)
 		c.logJobCommandFailure(jobCommandName(tc.Kind), tc.JobKey, jobCommandUnknown, tc.Result.Attempts,
 			errors.New("the handler discarded the command error"))
 	}
+}
+
+// Activation-error backoff bounds: the kernel retry delay the reference workers
+// use after consecutive failed activations (Ada: Retry_Delay_Ms(attempt, 100, 2000)).
+const (
+	activationRetryBase = 100 * time.Millisecond
+	activationRetryMax  = 2 * time.Second
+)
+
+// activationErrorDelay is the wait before retrying after the attempt-th
+// consecutive failed activation (attempt >= 1). It draws from
+// [ceiling/2, ceiling), where ceiling is contract.RetryDelay(attempt, 100ms, 2s),
+// so a failing fleet spreads out and backs off exponentially. floor (the
+// worker's poll interval) wins when it is larger.
+func activationErrorDelay(r Random, attempt int, floor time.Duration) time.Duration {
+	ceiling := time.Duration(contract.RetryDelay(max(attempt, 1), int64(activationRetryBase), int64(activationRetryMax)))
+	d := ceiling/2 + time.Duration(float64(ceiling/2)*r.Float64())
+	return max(d, floor)
 }
