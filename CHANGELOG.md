@@ -1,3 +1,10 @@
+# [11.0.0-alpha.45](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.44...v11.0.0-alpha.45) (2026-12-13)
+
+
+### Bug Fixes
+
+* **worker:** back off failed activations with the kernel RetryDelay ([#368](https://github.com/camunda/orchestration-cluster-api-go/issues/368)) ([1bbac05](https://github.com/camunda/orchestration-cluster-api-go/commit/1bbac0554971a738e7e3df6fb30727b0ebc69ec5)), closes [#367](https://github.com/camunda/orchestration-cluster-api-go/issues/367)
+
 # [11.0.0-alpha.44](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.43...v11.0.0-alpha.44) (2026-12-11)
 
 
