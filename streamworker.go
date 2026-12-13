@@ -585,8 +585,8 @@ func (w *StreamJobWorker) watchStream(ctx context.Context, cancel context.Cancel
 // the primary channel); the next cycle retries. Poll-activated jobs are
 // acknowledged over REST.
 func (w *StreamJobWorker) runSidecarPoll(ctx context.Context, sem chan struct{}, wg *sync.WaitGroup) {
-	delay := w.pollInterval
-	failures := 0 // consecutive failed polls; drives the error backoff
+	idle := w.pollInterval // empty-poll cadence, independent of error backoff
+	failures := 0          // consecutive failed polls; drives the error backoff
 	for ctx.Err() == nil {
 		jobs, err := w.pollOnce(ctx)
 		if err != nil && ctx.Err() == nil {
@@ -630,33 +630,42 @@ func (w *StreamJobWorker) runSidecarPoll(ctx context.Context, sem chan struct{},
 				w.client.restAck(ackCtx, job, vars, herr, w.jobCmd)
 			}()
 		}
+		var wait time.Duration
 		if err == nil {
 			failures = 0
-			delay = w.sidecarDelay(delay, len(jobs), w.streamUp.Load())
+			idle = w.sidecarDelay(idle, len(jobs), w.streamUp.Load())
+			wait = idle
 		} else {
 			// Back off failed activations with the kernel retry delay, never
 			// sooner than the current cadence (pollInterval while the stream
-			// is down, the grown idle delay while it is up).
+			// is down, the idle delay while it is up). The error wait is kept
+			// separate from the idle cadence, so a failure never inflates the
+			// empty-poll cadence that later polls (and failures) build on.
 			failures++
-			floor := delay
+			floor := idle
 			if !w.streamUp.Load() {
 				floor = w.pollInterval
 			}
-			delay = activationErrorDelay(w.client.random, failures, floor)
+			wait = activationErrorDelay(w.client.random, failures, floor)
 		}
 		start := w.client.clock.Now()
-		woke, err := w.sidecarSleep(ctx, delay)
+		woke, err := w.sidecarSleep(ctx, wait)
 		if err != nil {
 			return
 		}
 		if woke {
 			// Stream state changed mid-sleep: a disconnect makes the poll the only
-			// channel, a reconnect starts a fresh backoff. Either way, restart from
-			// the base interval — but never poll sooner than pollInterval after the
-			// previous poll, so a flapping stream cannot drive REST polls at the
-			// reconnect cadence.
-			delay = w.pollInterval
-			if rest := w.pollInterval - w.client.clock.Now().Sub(start); rest > 0 {
+			// channel, a reconnect starts a fresh idle backoff, so the idle cadence
+			// restarts from pollInterval. The next poll still waits at least
+			// pollInterval after the previous one (so a flapping stream cannot
+			// drive REST polls at the reconnect cadence) and, after a failed poll,
+			// the full error-retry delay: a wake never shortens the error backoff.
+			idle = w.pollInterval
+			minWait := w.pollInterval
+			if failures > 0 {
+				minWait = max(minWait, wait)
+			}
+			if rest := minWait - w.client.clock.Now().Sub(start); rest > 0 {
 				if sleepCtx(ctx, w.client.clock, rest) != nil {
 					return
 				}

@@ -119,6 +119,10 @@ func TestJobWorkerBacksOffFailedActivations(t *testing.T) {
 // call except those in okCalls (1-based, which return no jobs), and returns
 // the first n waits.
 func runSidecarScript(t *testing.T, streamUp bool, okCalls map[int32]bool, n int) []time.Duration {
+	return runSidecarScriptMult(t, streamUp, okCalls, n, 10)
+}
+
+func runSidecarScriptMult(t *testing.T, streamUp bool, okCalls map[int32]bool, n int, mult float64) []time.Duration {
 	t.Helper()
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
@@ -141,7 +145,7 @@ func runSidecarScript(t *testing.T, streamUp bool, okCalls map[int32]bool, n int
 	}
 	w := c.NewStreamJobWorker("t", func(context.Context, *Job) (map[string]any, error) { return nil, nil },
 		WithStreamPollInterval(10*time.Millisecond),
-		WithStreamPollBackoff(StreamPollBackoff{Multiplier: 10, Max: time.Second}))
+		WithStreamPollBackoff(StreamPollBackoff{Multiplier: mult, Max: time.Second}))
 	w.streamUp.Store(streamUp) // set directly: setStreamUp would wake the sleep
 	var wg sync.WaitGroup
 	w.runSidecarPoll(ctx, make(chan struct{}, 1), &wg)
@@ -180,4 +184,57 @@ func TestSidecarPollBacksOffFailuresStreamUp(t *testing.T) {
 	// empty→100 (idle growth); fails: max(50,100), max(100,100), 200, 400;
 	// success grows the idle delay from 400 to the 1s cap; next fail floors at 1s.
 	assertWaits(t, got, []time.Duration{100 * ms, 100 * ms, 100 * ms, 200 * ms, 400 * ms, 1000 * ms, 1000 * ms})
+}
+
+// A failed poll's error wait must not inflate the empty-poll cadence: after
+// failure -> empty success -> failure, the idle cadence grows from its own
+// value, and the next failure restarts the error backoff at the kernel base.
+func TestSidecarPollErrorBackoffDoesNotLeakIntoIdleCadence(t *testing.T) {
+	ms := time.Millisecond
+	got := runSidecarScriptMult(t, true, map[int32]bool{1: true, 5: true}, 6, 2)
+	// empty->20; fails 50,100,200 (floor 20); empty->40 (not 400); fail max(50,40).
+	assertWaits(t, got, []time.Duration{20 * ms, 50 * ms, 100 * ms, 200 * ms, 40 * ms, 50 * ms})
+}
+
+// A flapping stream must not shorten the error backoff of a failing sidecar:
+// a stream-state wake keeps the error-retry deadline.
+func TestSidecarPollFlappingStreamKeepsErrorBackoff(t *testing.T) {
+	var polls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		polls.Add(1)
+		rw.Header().Set("Content-Type", "application/problem+json")
+		rw.WriteHeader(http.StatusBadRequest)
+		_, _ = rw.Write([]byte(`{"title":"bad","status":400}`))
+	}))
+	defer srv.Close()
+	c, err := New(WithRestAddress(srv.URL), WithNoAuth(), WithLogLevel(LogOff), WithRandom(fixedRandom(0)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := c.NewStreamJobWorker("t", func(context.Context, *Job) (map[string]any, error) { return nil, nil },
+		WithStreamPollInterval(10*time.Millisecond), WithStreamPollBackoff(StreamPollBackoff{}))
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	done := make(chan struct{})
+	go func() { defer close(done); w.runSidecarPoll(ctx, make(chan struct{}, 1), &wg) }()
+	stop := time.After(time.Second)
+	up := false
+flap:
+	for {
+		select {
+		case <-stop:
+			break flap
+		case <-time.After(5 * time.Millisecond):
+			up = !up
+			w.setStreamUp(up)
+		}
+	}
+	cancel()
+	<-done
+	wg.Wait()
+	// Error backoff 50+100+200+400ms fits ~5 polls in 1s; a wake-shortened
+	// backoff polls every ~10ms (~100 polls).
+	if n := polls.Load(); n > 8 {
+		t.Fatalf("flapping stream drove %d failing polls in 1s, want <= 8", n)
+	}
 }
