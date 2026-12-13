@@ -114,3 +114,70 @@ func TestJobWorkerBacksOffFailedActivations(t *testing.T) {
 		}
 	}
 }
+
+// runSidecarScript runs the sidecar poll against a server that fails every
+// call except those in okCalls (1-based, which return no jobs), and returns
+// the first n waits.
+func runSidecarScript(t *testing.T, streamUp bool, okCalls map[int32]bool, n int) []time.Duration {
+	t.Helper()
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if okCalls[calls.Add(1)] {
+			rw.Header().Set("Content-Type", "application/json")
+			_, _ = rw.Write([]byte(`{"jobs":[]}`))
+			return
+		}
+		rw.Header().Set("Content-Type", "application/problem+json")
+		rw.WriteHeader(http.StatusBadRequest)
+		_, _ = rw.Write([]byte(`{"title":"bad","status":400}`))
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	clock := &stopAfterClock{t: time.Unix(1_000_000, 0), n: n, cancel: cancel}
+	c, err := New(WithRestAddress(srv.URL), WithNoAuth(), WithLogLevel(LogOff), WithClock(clock), WithRandom(fixedRandom(0)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := c.NewStreamJobWorker("t", func(context.Context, *Job) (map[string]any, error) { return nil, nil },
+		WithStreamPollInterval(10*time.Millisecond),
+		WithStreamPollBackoff(StreamPollBackoff{Multiplier: 10, Max: time.Second}))
+	w.streamUp.Store(streamUp) // set directly: setStreamUp would wake the sleep
+	var wg sync.WaitGroup
+	w.runSidecarPoll(ctx, make(chan struct{}, 1), &wg)
+	wg.Wait()
+	clock.mu.Lock()
+	defer clock.mu.Unlock()
+	return append([]time.Duration(nil), clock.sleeps...)
+}
+
+func assertWaits(t *testing.T, got, want []time.Duration) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("waits %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("waits %v, want %v", got, want)
+		}
+	}
+}
+
+// While the stream is down, failed sidecar polls back off with the kernel
+// retry delay floored at pollInterval, and a successful poll resets both the
+// delay and the failure counter.
+func TestSidecarPollBacksOffFailuresStreamDown(t *testing.T) {
+	ms := time.Millisecond
+	got := runSidecarScript(t, false, map[int32]bool{4: true}, 5)
+	assertWaits(t, got, []time.Duration{50 * ms, 100 * ms, 200 * ms, 10 * ms, 50 * ms})
+}
+
+// While the stream is up, a failed sidecar poll never waits less than the
+// grown idle delay, and grows past it with consecutive failures.
+func TestSidecarPollBacksOffFailuresStreamUp(t *testing.T) {
+	ms := time.Millisecond
+	got := runSidecarScript(t, true, map[int32]bool{1: true, 6: true}, 7)
+	// empty→100 (idle growth); fails: max(50,100), max(100,100), 200, 400;
+	// success grows the idle delay from 400 to the 1s cap; next fail floors at 1s.
+	assertWaits(t, got, []time.Duration{100 * ms, 100 * ms, 100 * ms, 200 * ms, 400 * ms, 1000 * ms, 1000 * ms})
+}

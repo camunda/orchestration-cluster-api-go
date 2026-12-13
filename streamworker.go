@@ -182,7 +182,8 @@ func WithStreamPollInterval(d time.Duration) StreamWorkerOption {
 // again. Backoff applies only while the gRPC stream is open; while it is
 // disconnected the poll runs at the poll interval. A poll that activates
 // at least one job resets the delay to the poll interval (WithStreamPollInterval).
-// A failed poll keeps the current delay.
+// A failed poll waits the kernel retry delay (doubling from 100 ms, capped at
+// 2 s, jittered), never less than the current delay.
 //
 // A Multiplier <= 1 disables the backoff: the poll then runs at the fixed poll
 // interval regardless of the result.
