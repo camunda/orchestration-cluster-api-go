@@ -585,6 +585,7 @@ func (w *StreamJobWorker) watchStream(ctx context.Context, cancel context.Cancel
 // acknowledged over REST.
 func (w *StreamJobWorker) runSidecarPoll(ctx context.Context, sem chan struct{}, wg *sync.WaitGroup) {
 	delay := w.pollInterval
+	failures := 0 // consecutive failed polls; drives the error backoff
 	for ctx.Err() == nil {
 		jobs, err := w.pollOnce(ctx)
 		if err != nil && ctx.Err() == nil {
@@ -629,9 +630,18 @@ func (w *StreamJobWorker) runSidecarPoll(ctx context.Context, sem chan struct{},
 			}()
 		}
 		if err == nil {
+			failures = 0
 			delay = w.sidecarDelay(delay, len(jobs), w.streamUp.Load())
-		} else if !w.streamUp.Load() {
-			delay = w.pollInterval
+		} else {
+			// Back off failed activations with the kernel retry delay, never
+			// sooner than the current cadence (pollInterval while the stream
+			// is down, the grown idle delay while it is up).
+			failures++
+			floor := delay
+			if !w.streamUp.Load() {
+				floor = w.pollInterval
+			}
+			delay = activationErrorDelay(w.client.random, failures, floor)
 		}
 		start := w.client.clock.Now()
 		woke, err := w.sidecarSleep(ctx, delay)
