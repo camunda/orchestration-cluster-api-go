@@ -21,8 +21,6 @@ var _ MappedNullable = &ProcessDefinitionFilter{}
 type ProcessDefinitionFilter struct {
 	// Name of this process definition.
 	Name *StringFilterProperty `json:"name,omitempty"`
-	// Whether to only return the latest version of each process definition. When using this filter, pagination functionality is limited, you can only paginate forward using `after` and `limit`. The response contains no `startCursor` in the `page`, and requests ignore the `from` and `before` in the `page`. When using this filter, sorting is limited to `processDefinitionId` and `tenantId` fields only.
-	IsLatestVersion *bool `json:"isLatestVersion,omitempty"`
 	// Resource name of this process definition.
 	ResourceName *string `json:"resourceName,omitempty"`
 	// Version of this process definition.
@@ -39,6 +37,10 @@ type ProcessDefinitionFilter struct {
 	HasStartForm *bool `json:"hasStartForm,omitempty"`
 	// Filter by the process definition's state. When not set, process definitions in any state are returned. Set to `ACTIVE` to exclude draining, deleted, and suspended definitions (recommended for most use cases). Set to `DRAINING` to return only definitions that are being deleted but still have active process instances draining. Set to `DELETED` to return only definitions that have been deleted but are still retained in secondary storage. Set to `SUSPENDED` to return only definitions that are suspended: no new process instances can be created from them.
 	State *string `json:"state,omitempty"`
+	// Whether to only return the latest version of each process definition. When using this filter, pagination functionality is limited, you can only paginate forward using `after` and `limit`. The response contains no `startCursor` in the `page`, and requests ignore the `from` and `before` in the `page`. When using this filter, sorting is limited to `processDefinitionId` and `tenantId` fields only.
+	IsLatestVersion *bool `json:"isLatestVersion,omitempty"`
+	// Defines a list of alternative filter groups combined using OR logic. Each object in the array is evaluated independently, and the filter matches if any one of them is satisfied. Each group must contain at least one field.  Top-level fields and the `$or` clause are combined using AND logic, meaning (top-level filters) AND (any of the `$or` filters) must match.  When used together with `isLatestVersion`, the filters are applied first and the latest version is then picked among the matching process definitions. <br> <em>Example:</em>  ```json {   \"isLatestVersion\": true,   \"$or\": [     { \"processDefinitionId\": { \"$like\": \"*invoice*\" } },     { \"name\": { \"$like\": \"*invoice*\" } }   ] } ``` This matches process definitions whose <code>processDefinitionId</code> or <code>name</code> contains <em>invoice</em>.
+	Or []ProcessDefinitionFilterFields `json:"$or,omitempty"`
 }
 
 // NewProcessDefinitionFilter instantiates a new ProcessDefinitionFilter object
@@ -88,38 +90,6 @@ func (o *ProcessDefinitionFilter) HasName() bool {
 // SetName gets a reference to the given StringFilterProperty and assigns it to the Name field.
 func (o *ProcessDefinitionFilter) SetName(v StringFilterProperty) {
 	o.Name = &v
-}
-
-// GetIsLatestVersion returns the IsLatestVersion field value if set, zero value otherwise.
-func (o *ProcessDefinitionFilter) GetIsLatestVersion() bool {
-	if o == nil || IsNil(o.IsLatestVersion) {
-		var ret bool
-		return ret
-	}
-	return *o.IsLatestVersion
-}
-
-// GetIsLatestVersionOk returns a tuple with the IsLatestVersion field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *ProcessDefinitionFilter) GetIsLatestVersionOk() (*bool, bool) {
-	if o == nil || IsNil(o.IsLatestVersion) {
-		return nil, false
-	}
-	return o.IsLatestVersion, true
-}
-
-// HasIsLatestVersion returns a boolean if a field has been set.
-func (o *ProcessDefinitionFilter) HasIsLatestVersion() bool {
-	if o != nil && !IsNil(o.IsLatestVersion) {
-		return true
-	}
-
-	return false
-}
-
-// SetIsLatestVersion gets a reference to the given bool and assigns it to the IsLatestVersion field.
-func (o *ProcessDefinitionFilter) SetIsLatestVersion(v bool) {
-	o.IsLatestVersion = &v
 }
 
 // GetResourceName returns the ResourceName field value if set, zero value otherwise.
@@ -378,6 +348,70 @@ func (o *ProcessDefinitionFilter) SetState(v string) {
 	o.State = &v
 }
 
+// GetIsLatestVersion returns the IsLatestVersion field value if set, zero value otherwise.
+func (o *ProcessDefinitionFilter) GetIsLatestVersion() bool {
+	if o == nil || IsNil(o.IsLatestVersion) {
+		var ret bool
+		return ret
+	}
+	return *o.IsLatestVersion
+}
+
+// GetIsLatestVersionOk returns a tuple with the IsLatestVersion field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ProcessDefinitionFilter) GetIsLatestVersionOk() (*bool, bool) {
+	if o == nil || IsNil(o.IsLatestVersion) {
+		return nil, false
+	}
+	return o.IsLatestVersion, true
+}
+
+// HasIsLatestVersion returns a boolean if a field has been set.
+func (o *ProcessDefinitionFilter) HasIsLatestVersion() bool {
+	if o != nil && !IsNil(o.IsLatestVersion) {
+		return true
+	}
+
+	return false
+}
+
+// SetIsLatestVersion gets a reference to the given bool and assigns it to the IsLatestVersion field.
+func (o *ProcessDefinitionFilter) SetIsLatestVersion(v bool) {
+	o.IsLatestVersion = &v
+}
+
+// GetOr returns the Or field value if set, zero value otherwise.
+func (o *ProcessDefinitionFilter) GetOr() []ProcessDefinitionFilterFields {
+	if o == nil || IsNil(o.Or) {
+		var ret []ProcessDefinitionFilterFields
+		return ret
+	}
+	return o.Or
+}
+
+// GetOrOk returns a tuple with the Or field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ProcessDefinitionFilter) GetOrOk() ([]ProcessDefinitionFilterFields, bool) {
+	if o == nil || IsNil(o.Or) {
+		return nil, false
+	}
+	return o.Or, true
+}
+
+// HasOr returns a boolean if a field has been set.
+func (o *ProcessDefinitionFilter) HasOr() bool {
+	if o != nil && !IsNil(o.Or) {
+		return true
+	}
+
+	return false
+}
+
+// SetOr gets a reference to the given []ProcessDefinitionFilterFields and assigns it to the Or field.
+func (o *ProcessDefinitionFilter) SetOr(v []ProcessDefinitionFilterFields) {
+	o.Or = v
+}
+
 func (o ProcessDefinitionFilter) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -390,9 +424,6 @@ func (o ProcessDefinitionFilter) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.Name) {
 		toSerialize["name"] = o.Name
-	}
-	if !IsNil(o.IsLatestVersion) {
-		toSerialize["isLatestVersion"] = o.IsLatestVersion
 	}
 	if !IsNil(o.ResourceName) {
 		toSerialize["resourceName"] = o.ResourceName
@@ -417,6 +448,12 @@ func (o ProcessDefinitionFilter) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.State) {
 		toSerialize["state"] = o.State
+	}
+	if !IsNil(o.IsLatestVersion) {
+		toSerialize["isLatestVersion"] = o.IsLatestVersion
+	}
+	if !IsNil(o.Or) {
+		toSerialize["$or"] = o.Or
 	}
 	return toSerialize, nil
 }

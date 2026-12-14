@@ -94,7 +94,11 @@ MODEL_SCOPED_OPTIONAL = {
     # user-task result models; servers predating it omit it. Absent means no
     # display name, the same as the spec's null. Scoped because `displayName`
     # is genuinely required on the user models.
-    "model_user_task_result.go": ["displayName"],
+    # TEMPORARY: `variables` (the `includeVariables` result) added on camunda
+    # `main` and required on UserTaskResult; servers predating it omit it.
+    # Absent means no variables, the same as the spec's empty array. Scoped
+    # because `variables` is genuinely required on UserTaskLookupResult.
+    "model_user_task_result.go": ["displayName", "variables"],
     "model_user_task_lookup_result.go": ["displayName"],
 }
 

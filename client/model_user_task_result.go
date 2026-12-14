@@ -75,6 +75,8 @@ type UserTaskResult struct {
 	FormKey NullableFormKey `json:"formKey"`
 	// List of tags. Tags need to start with a letter; then alphanumerics, `_`, `-`, `:`, or `.`; length ≤ 100.
 	Tags []Tag `json:"tags"`
+	// The variables of this user task named in `includeVariables`, one entry per name the user task has, with the value visible to the user task (the innermost scope wins). An empty array when `includeVariables` is not set or is empty, or when the user task has none of the named variables. Only Search user tasks reads `includeVariables`: Get user task always returns an empty array.  Each `value` is the stored preview of the variable, at most 8,191 characters (4,000 on Oracle), and `isTruncated` is `true` when the full value is longer. There is no `truncateValues` parameter. A truncated object or array is not valid JSON, so do not parse it; to get the full value, call Get variable (`GET /v2/variables/{variableKey}`) with the `variableKey` of the entry.
+	Variables []VariableSearchResult `json:"variables"`
 }
 
 type _UserTaskResult UserTaskResult
@@ -83,7 +85,7 @@ type _UserTaskResult UserTaskResult
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewUserTaskResult(name NullableString, displayName NullableString, state UserTaskStateEnum, assignee NullableString, elementId ElementId, candidateGroups []string, candidateUsers []string, processDefinitionId ProcessDefinitionId, creationDate time.Time, completionDate NullableTime, followUpDate NullableTime, dueDate NullableTime, tenantId TenantId, externalFormReference NullableString, processDefinitionVersion int32, customHeaders map[string]string, priority int32, isSuspended bool, userTaskKey UserTaskKey, elementInstanceKey ElementInstanceKey, processName NullableString, processDefinitionKey ProcessDefinitionKey, processInstanceKey ProcessInstanceKey, rootProcessInstanceKey NullableProcessInstanceKey, businessId NullableBusinessId, formKey NullableFormKey, tags []Tag) *UserTaskResult {
+func NewUserTaskResult(name NullableString, displayName NullableString, state UserTaskStateEnum, assignee NullableString, elementId ElementId, candidateGroups []string, candidateUsers []string, processDefinitionId ProcessDefinitionId, creationDate time.Time, completionDate NullableTime, followUpDate NullableTime, dueDate NullableTime, tenantId TenantId, externalFormReference NullableString, processDefinitionVersion int32, customHeaders map[string]string, priority int32, isSuspended bool, userTaskKey UserTaskKey, elementInstanceKey ElementInstanceKey, processName NullableString, processDefinitionKey ProcessDefinitionKey, processInstanceKey ProcessInstanceKey, rootProcessInstanceKey NullableProcessInstanceKey, businessId NullableBusinessId, formKey NullableFormKey, tags []Tag, variables []VariableSearchResult) *UserTaskResult {
 	this := UserTaskResult{}
 	this.Name = name
 	this.DisplayName = displayName
@@ -112,6 +114,7 @@ func NewUserTaskResult(name NullableString, displayName NullableString, state Us
 	this.BusinessId = businessId
 	this.FormKey = formKey
 	this.Tags = tags
+	this.Variables = variables
 	return &this
 }
 
@@ -795,6 +798,30 @@ func (o *UserTaskResult) SetTags(v []Tag) {
 	o.Tags = v
 }
 
+// GetVariables returns the Variables field value
+func (o *UserTaskResult) GetVariables() []VariableSearchResult {
+	if o == nil {
+		var ret []VariableSearchResult
+		return ret
+	}
+
+	return o.Variables
+}
+
+// GetVariablesOk returns a tuple with the Variables field value
+// and a boolean to check if the value has been set.
+func (o *UserTaskResult) GetVariablesOk() ([]VariableSearchResult, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.Variables, true
+}
+
+// SetVariables sets field value
+func (o *UserTaskResult) SetVariables(v []VariableSearchResult) {
+	o.Variables = v
+}
+
 func (o UserTaskResult) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -832,6 +859,7 @@ func (o UserTaskResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["businessId"] = o.BusinessId.Get()
 	toSerialize["formKey"] = o.FormKey.Get()
 	toSerialize["tags"] = o.Tags
+	toSerialize["variables"] = o.Variables
 	return toSerialize, nil
 }
 
