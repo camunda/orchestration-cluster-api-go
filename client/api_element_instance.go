@@ -413,9 +413,6 @@ func (a *ElementInstanceAPIService) searchElementInstanceIncidentsExecuteUnmarke
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
-	if r.incidentSearchQuery == nil {
-		return localVarReturnValue, nil, reportError("incidentSearchQuery is required and must be specified")
-	}
 
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{"application/json"}
