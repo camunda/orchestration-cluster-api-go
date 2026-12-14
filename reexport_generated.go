@@ -5685,7 +5685,7 @@ func NewNullableClusterRestoreAwaitModeChangeOperation(val *ClusterRestoreAwaitM
 	return camundaapi.NewNullableClusterRestoreAwaitModeChangeOperation(val)
 }
 
-// ClusterRestoreBrokerOperation A restore operation that applies to a broker as a whole, such as the one that updates its incarnation number.
+// ClusterRestoreBrokerOperation A restore operation that applies to a broker as a whole: updating its incarnation number, initializing its schema, or updating its routing state.
 //
 // Fields and methods are documented on [camundaapi.ClusterRestoreBrokerOperation].
 type ClusterRestoreBrokerOperation = camundaapi.ClusterRestoreBrokerOperation

@@ -1,6 +1,6 @@
 {
-  "schemaVersion": "2.0.0",
-  "specHash": "sha256:c2753ae1170cba99ba724796cdd1636d678e89d78c7cbbaf98fe1b9f95e448bb",
+  "schemaVersion": "2.1.0",
+  "specHash": "sha256:a2e8ac4d4a3136e0c63d41e388d36cfd42d968d1ff81a43e34ffbbefdd1f6316",
   "semanticKeys": [
     {
       "name": "AgentDefinitionKey",
@@ -3213,6 +3213,19 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "agent-definition",
+        "verb": "get",
+        "command": [
+          "agent-definition",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "agentDefinitionKey"
+        ]
       }
     },
     {
@@ -3252,6 +3265,17 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "agent-definitions",
+        "verb": "search",
+        "command": [
+          "agent-definitions",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -3290,6 +3314,17 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "agent-instance",
+        "verb": "create",
+        "command": [
+          "agent-instance",
+          "create"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -3327,6 +3362,19 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "agent-instance",
+        "verb": "get",
+        "command": [
+          "agent-instance",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "agentInstanceKey"
+        ]
       }
     },
     {
@@ -3367,6 +3415,19 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "agent-instance",
+        "verb": "update",
+        "command": [
+          "agent-instance",
+          "update"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "agentInstanceKey"
+        ]
       }
     },
     {
@@ -3406,6 +3467,17 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "agent-instances",
+        "verb": "search",
+        "command": [
+          "agent-instances",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -3446,6 +3518,19 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "agent-instance-history",
+        "verb": "search",
+        "command": [
+          "agent-instance-history",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "agentInstanceKey"
+        ]
       }
     },
     {
@@ -3485,6 +3570,17 @@
         ],
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "audit-logs",
+        "verb": "search",
+        "command": [
+          "audit-logs",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -3522,6 +3618,19 @@
         ],
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "audit-log",
+        "verb": "get",
+        "command": [
+          "audit-log",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "auditLogKey"
+        ]
       }
     },
     {
@@ -3552,6 +3661,17 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "authentication",
+        "verb": "get",
+        "command": [
+          "authentication",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -3585,6 +3705,17 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "own-authorizations",
+        "verb": "search",
+        "command": [
+          "own-authorizations",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -3626,6 +3757,17 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "authorization",
+        "verb": "create",
+        "command": [
+          "authorization",
+          "create"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -3665,6 +3807,17 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "authorizations",
+        "verb": "search",
+        "command": [
+          "authorizations",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -3702,6 +3855,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "authorization",
+        "verb": "get",
+        "command": [
+          "authorization",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "authorizationKey"
+        ]
       }
     },
     {
@@ -3744,6 +3910,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "authorization",
+        "verb": "update",
+        "command": [
+          "authorization",
+          "update"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "authorizationKey"
+        ]
       }
     },
     {
@@ -3780,6 +3959,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "authorization",
+        "verb": "delete",
+        "command": [
+          "authorization",
+          "delete"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "authorizationKey"
+        ]
       }
     },
     {
@@ -3819,6 +4011,17 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "runtime-backups",
+        "verb": "list",
+        "command": [
+          "runtime-backups",
+          "list"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -3857,6 +4060,17 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "runtime-backup",
+        "verb": "take",
+        "command": [
+          "runtime-backup",
+          "take"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -3892,6 +4106,17 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "runtime-backup-state",
+        "verb": "get",
+        "command": [
+          "runtime-backup-state",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -3926,6 +4151,17 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "runtime-backup-state",
+        "verb": "delete",
+        "command": [
+          "runtime-backup-state",
+          "delete"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -3961,6 +4197,17 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "runtime-backup-state",
+        "verb": "sync",
+        "command": [
+          "runtime-backup-state",
+          "sync"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -3998,6 +4245,19 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "runtime-backup",
+        "verb": "get",
+        "command": [
+          "runtime-backup",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "backupId"
+        ]
       }
     },
     {
@@ -4034,6 +4294,19 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "runtime-backup",
+        "verb": "delete",
+        "command": [
+          "runtime-backup",
+          "delete"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "backupId"
+        ]
       }
     },
     {
@@ -4077,6 +4350,17 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "history-backups",
+        "verb": "list",
+        "command": [
+          "history-backups",
+          "list"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -4115,6 +4399,17 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "history-backup",
+        "verb": "take",
+        "command": [
+          "history-backup",
+          "take"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -4152,6 +4447,19 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "history-backup",
+        "verb": "get",
+        "command": [
+          "history-backup",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "backupId"
+        ]
       }
     },
     {
@@ -4188,6 +4496,19 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "history-backup",
+        "verb": "delete",
+        "command": [
+          "history-backup",
+          "delete"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "backupId"
+        ]
       }
     },
     {
@@ -4227,6 +4548,17 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "batch-operation-items",
+        "verb": "search",
+        "command": [
+          "batch-operation-items",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -4266,6 +4598,17 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "batch-operations",
+        "verb": "search",
+        "command": [
+          "batch-operations",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -4303,6 +4646,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "batch-operation",
+        "verb": "get",
+        "command": [
+          "batch-operation",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "batchOperationKey"
+        ]
       }
     },
     {
@@ -4341,6 +4697,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "batch-operation",
+        "verb": "cancel",
+        "command": [
+          "batch-operation",
+          "cancel"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "batchOperationKey"
+        ]
       }
     },
     {
@@ -4379,6 +4748,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "batch-operation",
+        "verb": "resume",
+        "command": [
+          "batch-operation",
+          "resume"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "batchOperationKey"
+        ]
       }
     },
     {
@@ -4417,6 +4799,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "batch-operation",
+        "verb": "suspend",
+        "command": [
+          "batch-operation",
+          "suspend"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "batchOperationKey"
+        ]
       }
     },
     {
@@ -4454,6 +4849,17 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "clock",
+        "verb": "pin",
+        "command": [
+          "clock",
+          "pin"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -4488,6 +4894,17 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "clock",
+        "verb": "reset",
+        "command": [
+          "clock",
+          "reset"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -4536,6 +4953,17 @@
         },
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "global-cluster-variable",
+        "verb": "create",
+        "command": [
+          "global-cluster-variable",
+          "create"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -4582,6 +5010,19 @@
         },
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "global-cluster-variable",
+        "verb": "get",
+        "command": [
+          "global-cluster-variable",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "name"
+        ]
       }
     },
     {
@@ -4631,6 +5072,19 @@
         },
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "global-cluster-variable",
+        "verb": "update",
+        "command": [
+          "global-cluster-variable",
+          "update"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "name"
+        ]
       }
     },
     {
@@ -4676,6 +5130,19 @@
         },
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "global-cluster-variable",
+        "verb": "delete",
+        "command": [
+          "global-cluster-variable",
+          "delete"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "name"
+        ]
       }
     },
     {
@@ -4719,6 +5186,17 @@
         "x-eventually-consistent": true,
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "cluster-variables",
+        "verb": "search",
+        "command": [
+          "cluster-variables",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -4783,6 +5261,19 @@
         },
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "tenant-cluster-variable",
+        "verb": "create",
+        "command": [
+          "tenant-cluster-variable",
+          "create"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "tenantId"
+        ]
       }
     },
     {
@@ -4834,6 +5325,20 @@
         },
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "tenant-cluster-variable",
+        "verb": "get",
+        "command": [
+          "tenant-cluster-variable",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "tenantId",
+          "name"
+        ]
       }
     },
     {
@@ -4888,6 +5393,20 @@
         },
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "tenant-cluster-variable",
+        "verb": "update",
+        "command": [
+          "tenant-cluster-variable",
+          "update"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "tenantId",
+          "name"
+        ]
       }
     },
     {
@@ -4938,6 +5457,20 @@
         },
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "tenant-cluster-variable",
+        "verb": "delete",
+        "command": [
+          "tenant-cluster-variable",
+          "delete"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "tenantId",
+          "name"
+        ]
       }
     },
     {
@@ -4978,6 +5511,17 @@
         ],
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "conditionals",
+        "verb": "evaluate",
+        "command": [
+          "conditionals",
+          "evaluate"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -5017,6 +5561,17 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "correlated-message-subscriptions",
+        "verb": "search",
+        "command": [
+          "correlated-message-subscriptions",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -5061,6 +5616,17 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "decision",
+        "verb": "evaluate",
+        "command": [
+          "decision",
+          "evaluate"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -5100,6 +5666,17 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "decision-definitions",
+        "verb": "search",
+        "command": [
+          "decision-definitions",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -5137,6 +5714,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "decision-definition",
+        "verb": "get",
+        "command": [
+          "decision-definition",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "decisionDefinitionKey"
+        ]
       }
     },
     {
@@ -5173,6 +5763,19 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "decision-definition-xml",
+        "verb": "get",
+        "command": [
+          "decision-definition-xml",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "decisionDefinitionKey"
+        ]
       }
     },
     {
@@ -5212,6 +5815,17 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "decision-instances",
+        "verb": "search",
+        "command": [
+          "decision-instances",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -5249,6 +5863,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "decision-instance",
+        "verb": "get",
+        "command": [
+          "decision-instance",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "decisionEvaluationInstanceKey"
+        ]
       }
     },
     {
@@ -5288,6 +5915,19 @@
         ],
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "decision-instance",
+        "verb": "delete",
+        "command": [
+          "decision-instance",
+          "delete"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "decisionEvaluationKey"
+        ]
       }
     },
     {
@@ -5334,6 +5974,17 @@
         ],
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "decision-instances-batch-operation",
+        "verb": "delete",
+        "command": [
+          "decision-instances-batch-operation",
+          "delete"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -5373,6 +6024,17 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "decision-requirements",
+        "verb": "search",
+        "command": [
+          "decision-requirements",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -5410,6 +6072,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "decision-requirements",
+        "verb": "get",
+        "command": [
+          "decision-requirements",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "decisionRequirementsKey"
+        ]
       }
     },
     {
@@ -5446,6 +6121,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "decision-requirements-xml",
+        "verb": "get",
+        "command": [
+          "decision-requirements-xml",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "decisionRequirementsKey"
+        ]
       }
     },
     {
@@ -5483,6 +6171,17 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "deployment",
+        "verb": "create",
+        "command": [
+          "deployment",
+          "create"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -5529,6 +6228,17 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "document",
+        "verb": "create",
+        "command": [
+          "document",
+          "create"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -5571,6 +6281,17 @@
         ],
         "x-added-in-version": "8.7",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "documents",
+        "verb": "create",
+        "command": [
+          "documents",
+          "create"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -5616,6 +6337,19 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "document",
+        "verb": "get",
+        "command": [
+          "document",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "documentId"
+        ]
       }
     },
     {
@@ -5657,6 +6391,19 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "document",
+        "verb": "delete",
+        "command": [
+          "document",
+          "delete"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "documentId"
+        ]
       }
     },
     {
@@ -5706,6 +6453,19 @@
         ],
         "x-added-in-version": "8.7",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "document-link",
+        "verb": "create",
+        "command": [
+          "document-link",
+          "create"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "documentId"
+        ]
       }
     },
     {
@@ -5745,6 +6505,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "ad-hoc-sub-process-activities",
+        "verb": "activate",
+        "command": [
+          "ad-hoc-sub-process-activities",
+          "activate"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "adHocSubProcessInstanceKey"
+        ]
       }
     },
     {
@@ -5784,6 +6557,17 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "element-instance-wait-states",
+        "verb": "search",
+        "command": [
+          "element-instance-wait-states",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -5823,6 +6607,17 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "element-instances",
+        "verb": "search",
+        "command": [
+          "element-instances",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -5860,6 +6655,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "element-instance",
+        "verb": "get",
+        "command": [
+          "element-instance",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "elementInstanceKey"
+        ]
       }
     },
     {
@@ -5900,6 +6708,19 @@
         ],
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "element-instance-incidents",
+        "verb": "search",
+        "command": [
+          "element-instance-incidents",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "elementInstanceKey"
+        ]
       }
     },
     {
@@ -5940,6 +6761,19 @@
         "x-added-in-version": "8.6",
         "x-added-in-version-override": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "element-instance-variables",
+        "verb": "create",
+        "command": [
+          "element-instance-variables",
+          "create"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "elementInstanceKey"
+        ]
       }
     },
     {
@@ -5975,6 +6809,17 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "exporting-status",
+        "verb": "get",
+        "command": [
+          "exporting-status",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -6014,6 +6859,17 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "exporting",
+        "verb": "pause",
+        "command": [
+          "exporting",
+          "pause"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -6048,6 +6904,17 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "exporting",
+        "verb": "resume",
+        "command": [
+          "exporting",
+          "resume"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -6092,6 +6959,17 @@
         "x-eventually-consistent": false,
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "expression",
+        "verb": "evaluate",
+        "command": [
+          "expression",
+          "evaluate"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -6129,6 +7007,19 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "form-by-key",
+        "verb": "get",
+        "command": [
+          "form-by-key",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "formKey"
+        ]
       }
     },
     {
@@ -6177,6 +7068,17 @@
         },
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "global-task-listener",
+        "verb": "create",
+        "command": [
+          "global-task-listener",
+          "create"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -6223,6 +7125,19 @@
         },
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "global-task-listener",
+        "verb": "get",
+        "command": [
+          "global-task-listener",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "id"
+        ]
       }
     },
     {
@@ -6272,6 +7187,19 @@
         },
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "global-task-listener",
+        "verb": "update",
+        "command": [
+          "global-task-listener",
+          "update"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "id"
+        ]
       }
     },
     {
@@ -6317,6 +7245,19 @@
         },
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "global-task-listener",
+        "verb": "delete",
+        "command": [
+          "global-task-listener",
+          "delete"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "id"
+        ]
       }
     },
     {
@@ -6356,6 +7297,17 @@
         ],
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "global-task-listeners",
+        "verb": "search",
+        "command": [
+          "global-task-listeners",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -6404,6 +7356,17 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "group",
+        "verb": "create",
+        "command": [
+          "group",
+          "create"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -6443,6 +7406,17 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "groups",
+        "verb": "search",
+        "command": [
+          "groups",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -6489,6 +7463,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "group",
+        "verb": "get",
+        "command": [
+          "group",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "groupId"
+        ]
       }
     },
     {
@@ -6538,6 +7525,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "group",
+        "verb": "update",
+        "command": [
+          "group",
+          "update"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "groupId"
+        ]
       }
     },
     {
@@ -6583,6 +7583,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "group",
+        "verb": "delete",
+        "command": [
+          "group",
+          "delete"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "groupId"
+        ]
       }
     },
     {
@@ -6633,6 +7646,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "clients-for-group",
+        "verb": "search",
+        "command": [
+          "clients-for-group",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "groupId"
+        ]
       }
     },
     {
@@ -6686,6 +7712,20 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "client-to-group",
+        "verb": "assign",
+        "command": [
+          "client-to-group",
+          "assign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "groupId",
+          "clientId"
+        ]
       }
     },
     {
@@ -6736,6 +7776,20 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "client-from-group",
+        "verb": "unassign",
+        "command": [
+          "client-from-group",
+          "unassign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "groupId",
+          "clientId"
+        ]
       }
     },
     {
@@ -6786,6 +7840,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "mapping-rules-for-group",
+        "verb": "search",
+        "command": [
+          "mapping-rules-for-group",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "groupId"
+        ]
       }
     },
     {
@@ -6839,6 +7906,20 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "mapping-rule-to-group",
+        "verb": "assign",
+        "command": [
+          "mapping-rule-to-group",
+          "assign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "groupId",
+          "mappingRuleId"
+        ]
       }
     },
     {
@@ -6889,6 +7970,20 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "mapping-rule-from-group",
+        "verb": "unassign",
+        "command": [
+          "mapping-rule-from-group",
+          "unassign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "groupId",
+          "mappingRuleId"
+        ]
       }
     },
     {
@@ -6939,6 +8034,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "roles-for-group",
+        "verb": "search",
+        "command": [
+          "roles-for-group",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "groupId"
+        ]
       }
     },
     {
@@ -6989,6 +8097,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "users-for-group",
+        "verb": "search",
+        "command": [
+          "users-for-group",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "groupId"
+        ]
       }
     },
     {
@@ -7042,6 +8163,20 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "user-to-group",
+        "verb": "assign",
+        "command": [
+          "user-to-group",
+          "assign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "groupId",
+          "username"
+        ]
       }
     },
     {
@@ -7092,6 +8227,20 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "user-from-group",
+        "verb": "unassign",
+        "command": [
+          "user-from-group",
+          "unassign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "groupId",
+          "username"
+        ]
       }
     },
     {
@@ -7131,6 +8280,17 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "incidents",
+        "verb": "search",
+        "command": [
+          "incidents",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -7168,6 +8328,19 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "incident",
+        "verb": "get",
+        "command": [
+          "incident",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "incidentKey"
+        ]
       }
     },
     {
@@ -7207,6 +8380,19 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "incident",
+        "verb": "resolve",
+        "command": [
+          "incident",
+          "resolve"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "incidentKey"
+        ]
       }
     },
     {
@@ -7245,6 +8431,17 @@
         ],
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-instance-statistics-by-definition",
+        "verb": "get",
+        "command": [
+          "process-instance-statistics-by-definition",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -7283,6 +8480,17 @@
         ],
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-instance-statistics-by-error",
+        "verb": "get",
+        "command": [
+          "process-instance-statistics-by-error",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -7322,6 +8530,17 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "jobs",
+        "verb": "activate",
+        "command": [
+          "jobs",
+          "activate"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -7361,6 +8580,17 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "jobs",
+        "verb": "search",
+        "command": [
+          "jobs",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -7400,6 +8630,19 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "job",
+        "verb": "update",
+        "command": [
+          "job",
+          "update"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "jobKey"
+        ]
       }
     },
     {
@@ -7439,6 +8682,19 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "job",
+        "verb": "complete",
+        "command": [
+          "job",
+          "complete"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "jobKey"
+        ]
       }
     },
     {
@@ -7478,6 +8734,19 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "job-error",
+        "verb": "throw",
+        "command": [
+          "job-error",
+          "throw"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "jobKey"
+        ]
       }
     },
     {
@@ -7517,6 +8786,19 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "job",
+        "verb": "fail",
+        "command": [
+          "job",
+          "fail"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "jobKey"
+        ]
       }
     },
     {
@@ -7563,6 +8845,17 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "jobs-batch-operation",
+        "verb": "update",
+        "command": [
+          "jobs-batch-operation",
+          "update"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -7612,6 +8905,17 @@
         ],
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "global-job-statistics",
+        "verb": "get",
+        "command": [
+          "global-job-statistics",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -7651,6 +8955,17 @@
         ],
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "job-type-statistics",
+        "verb": "get",
+        "command": [
+          "job-type-statistics",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -7690,6 +9005,17 @@
         ],
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "job-worker-statistics",
+        "verb": "get",
+        "command": [
+          "job-worker-statistics",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -7729,6 +9055,17 @@
         ],
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "job-time-series-statistics",
+        "verb": "get",
+        "command": [
+          "job-time-series-statistics",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -7768,6 +9105,17 @@
         ],
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "job-error-statistics",
+        "verb": "get",
+        "command": [
+          "job-error-statistics",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -7798,6 +9146,17 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "license",
+        "verb": "get",
+        "command": [
+          "license",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -7846,6 +9205,17 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "mapping-rule",
+        "verb": "create",
+        "command": [
+          "mapping-rule",
+          "create"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -7885,6 +9255,17 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "mapping-rule",
+        "verb": "search",
+        "command": [
+          "mapping-rule",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -7931,6 +9312,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "mapping-rule",
+        "verb": "get",
+        "command": [
+          "mapping-rule",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "mappingRuleId"
+        ]
       }
     },
     {
@@ -7980,6 +9374,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "mapping-rule",
+        "verb": "update",
+        "command": [
+          "mapping-rule",
+          "update"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "mappingRuleId"
+        ]
       }
     },
     {
@@ -8025,6 +9432,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "mapping-rule",
+        "verb": "delete",
+        "command": [
+          "mapping-rule",
+          "delete"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "mappingRuleId"
+        ]
       }
     },
     {
@@ -8064,6 +9484,17 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "message-subscriptions",
+        "verb": "search",
+        "command": [
+          "message-subscriptions",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -8104,6 +9535,17 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "message",
+        "verb": "correlate",
+        "command": [
+          "message",
+          "correlate"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -8144,6 +9586,17 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "message",
+        "verb": "publish",
+        "command": [
+          "message",
+          "publish"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -8183,6 +9636,17 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-definitions",
+        "verb": "search",
+        "command": [
+          "process-definitions",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -8222,6 +9686,17 @@
         ],
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-definition-message-subscription-statistics",
+        "verb": "get",
+        "command": [
+          "process-definition-message-subscription-statistics",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -8261,6 +9736,17 @@
         ],
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-definition-instance-statistics",
+        "verb": "get",
+        "command": [
+          "process-definition-instance-statistics",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -8298,6 +9784,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-definition",
+        "verb": "get",
+        "command": [
+          "process-definition",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "processDefinitionKey"
+        ]
       }
     },
     {
@@ -8335,6 +9834,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "start-process-form",
+        "verb": "get",
+        "command": [
+          "start-process-form",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "processDefinitionKey"
+        ]
       }
     },
     {
@@ -8376,6 +9888,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-definition-statistics",
+        "verb": "get",
+        "command": [
+          "process-definition-statistics",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "processDefinitionKey"
+        ]
       }
     },
     {
@@ -8417,6 +9942,19 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-definition-variable-names",
+        "verb": "search",
+        "command": [
+          "process-definition-variable-names",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "processDefinitionKey"
+        ]
       }
     },
     {
@@ -8453,6 +9991,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-definition-xml",
+        "verb": "get",
+        "command": [
+          "process-definition-xml",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "processDefinitionKey"
+        ]
       }
     },
     {
@@ -8492,6 +10043,17 @@
         ],
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-definition-instance-version-statistics",
+        "verb": "get",
+        "command": [
+          "process-definition-instance-version-statistics",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -8538,6 +10100,17 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-instance",
+        "verb": "create",
+        "command": [
+          "process-instance",
+          "create"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -8584,6 +10157,17 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-instances-batch-operation",
+        "verb": "cancel",
+        "command": [
+          "process-instances-batch-operation",
+          "cancel"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -8630,6 +10214,17 @@
         ],
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-instances-batch-operation",
+        "verb": "delete",
+        "command": [
+          "process-instances-batch-operation",
+          "delete"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -8676,6 +10271,17 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "incidents-batch-operation",
+        "verb": "resolve",
+        "command": [
+          "incidents-batch-operation",
+          "resolve"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -8722,6 +10328,17 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-instances-batch-operation",
+        "verb": "migrate",
+        "command": [
+          "process-instances-batch-operation",
+          "migrate"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -8768,6 +10385,17 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-instances-batch-operation",
+        "verb": "modify",
+        "command": [
+          "process-instances-batch-operation",
+          "modify"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -8814,6 +10442,17 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-instances-batch-operation",
+        "verb": "resume",
+        "command": [
+          "process-instances-batch-operation",
+          "resume"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -8853,6 +10492,17 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-instances",
+        "verb": "search",
+        "command": [
+          "process-instances",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -8899,6 +10549,17 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-instances-batch-operation",
+        "verb": "suspend",
+        "command": [
+          "process-instances-batch-operation",
+          "suspend"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -8936,6 +10597,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-instance",
+        "verb": "get",
+        "command": [
+          "process-instance",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "processInstanceKey"
+        ]
       }
     },
     {
@@ -8975,6 +10649,19 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-instance-business-id",
+        "verb": "assign",
+        "command": [
+          "process-instance-business-id",
+          "assign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "processInstanceKey"
+        ]
       }
     },
     {
@@ -9011,6 +10698,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-instance-call-hierarchy",
+        "verb": "get",
+        "command": [
+          "process-instance-call-hierarchy",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "processInstanceKey"
+        ]
       }
     },
     {
@@ -9050,6 +10750,19 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-instance",
+        "verb": "cancel",
+        "command": [
+          "process-instance",
+          "cancel"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "processInstanceKey"
+        ]
       }
     },
     {
@@ -9089,6 +10802,19 @@
         ],
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-instance",
+        "verb": "delete",
+        "command": [
+          "process-instance",
+          "delete"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "processInstanceKey"
+        ]
       }
     },
     {
@@ -9126,6 +10852,19 @@
         ],
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-instance-incidents",
+        "verb": "resolve",
+        "command": [
+          "process-instance-incidents",
+          "resolve"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "processInstanceKey"
+        ]
       }
     },
     {
@@ -9166,6 +10905,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-instance-incidents",
+        "verb": "search",
+        "command": [
+          "process-instance-incidents",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "processInstanceKey"
+        ]
       }
     },
     {
@@ -9205,6 +10957,19 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-instance",
+        "verb": "migrate",
+        "command": [
+          "process-instance",
+          "migrate"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "processInstanceKey"
+        ]
       }
     },
     {
@@ -9244,6 +11009,19 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-instance",
+        "verb": "modify",
+        "command": [
+          "process-instance",
+          "modify"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "processInstanceKey"
+        ]
       }
     },
     {
@@ -9283,6 +11061,19 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-instance",
+        "verb": "resume",
+        "command": [
+          "process-instance",
+          "resume"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "processInstanceKey"
+        ]
       }
     },
     {
@@ -9320,6 +11111,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-instance-sequence-flows",
+        "verb": "get",
+        "command": [
+          "process-instance-sequence-flows",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "processInstanceKey"
+        ]
       }
     },
     {
@@ -9358,6 +11162,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-instance-statistics",
+        "verb": "get",
+        "command": [
+          "process-instance-statistics",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "processInstanceKey"
+        ]
       }
     },
     {
@@ -9396,6 +11213,19 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-instance-wait-state-statistics",
+        "verb": "get",
+        "command": [
+          "process-instance-wait-state-statistics",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "processInstanceKey"
+        ]
       }
     },
     {
@@ -9435,6 +11265,19 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "process-instance",
+        "verb": "suspend",
+        "command": [
+          "process-instance",
+          "suspend"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "processInstanceKey"
+        ]
       }
     },
     {
@@ -9474,6 +11317,17 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "resources",
+        "verb": "search",
+        "command": [
+          "resources",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -9511,6 +11365,19 @@
         ],
         "x-added-in-version": "8.7",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "resource",
+        "verb": "get",
+        "command": [
+          "resource",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "resourceKey"
+        ]
       }
     },
     {
@@ -9547,6 +11414,19 @@
         ],
         "x-added-in-version": "8.7",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "resource-content",
+        "verb": "get",
+        "command": [
+          "resource-content",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "resourceKey"
+        ]
       }
     },
     {
@@ -9583,6 +11463,19 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "resource-content-binary",
+        "verb": "get",
+        "command": [
+          "resource-content-binary",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "resourceKey"
+        ]
       }
     },
     {
@@ -9623,6 +11516,19 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "resource",
+        "verb": "delete",
+        "command": [
+          "resource",
+          "delete"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "resourceKey"
+        ]
       }
     },
     {
@@ -9671,6 +11577,17 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "role",
+        "verb": "create",
+        "command": [
+          "role",
+          "create"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -9710,6 +11627,17 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "roles",
+        "verb": "search",
+        "command": [
+          "roles",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -9756,6 +11684,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "role",
+        "verb": "get",
+        "command": [
+          "role",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "roleId"
+        ]
       }
     },
     {
@@ -9805,6 +11746,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "role",
+        "verb": "update",
+        "command": [
+          "role",
+          "update"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "roleId"
+        ]
       }
     },
     {
@@ -9850,6 +11804,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "role",
+        "verb": "delete",
+        "command": [
+          "role",
+          "delete"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "roleId"
+        ]
       }
     },
     {
@@ -9900,6 +11867,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "clients-for-role",
+        "verb": "search",
+        "command": [
+          "clients-for-role",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "roleId"
+        ]
       }
     },
     {
@@ -9953,6 +11933,20 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "role-to-client",
+        "verb": "assign",
+        "command": [
+          "role-to-client",
+          "assign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "roleId",
+          "clientId"
+        ]
       }
     },
     {
@@ -10003,6 +11997,20 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "role-from-client",
+        "verb": "unassign",
+        "command": [
+          "role-from-client",
+          "unassign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "roleId",
+          "clientId"
+        ]
       }
     },
     {
@@ -10053,6 +12061,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "groups-for-role",
+        "verb": "search",
+        "command": [
+          "groups-for-role",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "roleId"
+        ]
       }
     },
     {
@@ -10107,6 +12128,20 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "role-to-group",
+        "verb": "assign",
+        "command": [
+          "role-to-group",
+          "assign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "roleId",
+          "groupId"
+        ]
       }
     },
     {
@@ -10157,6 +12192,20 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "role-from-group",
+        "verb": "unassign",
+        "command": [
+          "role-from-group",
+          "unassign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "roleId",
+          "groupId"
+        ]
       }
     },
     {
@@ -10207,6 +12256,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "mapping-rules-for-role",
+        "verb": "search",
+        "command": [
+          "mapping-rules-for-role",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "roleId"
+        ]
       }
     },
     {
@@ -10260,6 +12322,20 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "role-to-mapping-rule",
+        "verb": "assign",
+        "command": [
+          "role-to-mapping-rule",
+          "assign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "roleId",
+          "mappingRuleId"
+        ]
       }
     },
     {
@@ -10310,6 +12386,20 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "role-from-mapping-rule",
+        "verb": "unassign",
+        "command": [
+          "role-from-mapping-rule",
+          "unassign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "roleId",
+          "mappingRuleId"
+        ]
       }
     },
     {
@@ -10360,6 +12450,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "users-for-role",
+        "verb": "search",
+        "command": [
+          "users-for-role",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "roleId"
+        ]
       }
     },
     {
@@ -10413,6 +12516,20 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "role-to-user",
+        "verb": "assign",
+        "command": [
+          "role-to-user",
+          "assign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "roleId",
+          "username"
+        ]
       }
     },
     {
@@ -10463,6 +12580,20 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "role-from-user",
+        "verb": "unassign",
+        "command": [
+          "role-from-user",
+          "unassign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "roleId",
+          "username"
+        ]
       }
     },
     {
@@ -10502,6 +12633,17 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "secrets",
+        "verb": "resolve",
+        "command": [
+          "secrets",
+          "resolve"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -10541,6 +12683,17 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "secrets",
+        "verb": "list",
+        "command": [
+          "secrets",
+          "list"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -10579,6 +12732,17 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "admin-user",
+        "verb": "create",
+        "command": [
+          "admin-user",
+          "create"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -10619,6 +12783,17 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "signal",
+        "verb": "broadcast",
+        "command": [
+          "signal",
+          "broadcast"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -10648,6 +12823,17 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "status",
+        "verb": "get",
+        "command": [
+          "status",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -10701,6 +12887,17 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "usage-metrics",
+        "verb": "get",
+        "command": [
+          "usage-metrics",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -10731,6 +12928,17 @@
         "x-eventually-consistent": false,
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "system-configuration",
+        "verb": "get",
+        "command": [
+          "system-configuration",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -10779,6 +12987,17 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "tenant",
+        "verb": "create",
+        "command": [
+          "tenant",
+          "create"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -10818,6 +13037,17 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "tenants",
+        "verb": "search",
+        "command": [
+          "tenants",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -10864,6 +13094,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "tenant",
+        "verb": "get",
+        "command": [
+          "tenant",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "tenantId"
+        ]
       }
     },
     {
@@ -10913,6 +13156,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "tenant",
+        "verb": "update",
+        "command": [
+          "tenant",
+          "update"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "tenantId"
+        ]
       }
     },
     {
@@ -10958,6 +13214,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "tenant",
+        "verb": "delete",
+        "command": [
+          "tenant",
+          "delete"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "tenantId"
+        ]
       }
     },
     {
@@ -11008,6 +13277,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "clients-for-tenant",
+        "verb": "search",
+        "command": [
+          "clients-for-tenant",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "tenantId"
+        ]
       }
     },
     {
@@ -11061,6 +13343,20 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "client-to-tenant",
+        "verb": "assign",
+        "command": [
+          "client-to-tenant",
+          "assign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "tenantId",
+          "clientId"
+        ]
       }
     },
     {
@@ -11111,6 +13407,20 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "client-from-tenant",
+        "verb": "unassign",
+        "command": [
+          "client-from-tenant",
+          "unassign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "tenantId",
+          "clientId"
+        ]
       }
     },
     {
@@ -11161,6 +13471,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "group-ids-for-tenant",
+        "verb": "search",
+        "command": [
+          "group-ids-for-tenant",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "tenantId"
+        ]
       }
     },
     {
@@ -11215,6 +13538,20 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "group-to-tenant",
+        "verb": "assign",
+        "command": [
+          "group-to-tenant",
+          "assign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "tenantId",
+          "groupId"
+        ]
       }
     },
     {
@@ -11265,6 +13602,20 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "group-from-tenant",
+        "verb": "unassign",
+        "command": [
+          "group-from-tenant",
+          "unassign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "tenantId",
+          "groupId"
+        ]
       }
     },
     {
@@ -11315,6 +13666,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "mapping-rules-for-tenant",
+        "verb": "search",
+        "command": [
+          "mapping-rules-for-tenant",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "tenantId"
+        ]
       }
     },
     {
@@ -11368,6 +13732,20 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "mapping-rule-to-tenant",
+        "verb": "assign",
+        "command": [
+          "mapping-rule-to-tenant",
+          "assign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "tenantId",
+          "mappingRuleId"
+        ]
       }
     },
     {
@@ -11418,6 +13796,20 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "mapping-rule-from-tenant",
+        "verb": "unassign",
+        "command": [
+          "mapping-rule-from-tenant",
+          "unassign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "tenantId",
+          "mappingRuleId"
+        ]
       }
     },
     {
@@ -11468,6 +13860,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "roles-for-tenant",
+        "verb": "search",
+        "command": [
+          "roles-for-tenant",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "tenantId"
+        ]
       }
     },
     {
@@ -11521,6 +13926,20 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "role-to-tenant",
+        "verb": "assign",
+        "command": [
+          "role-to-tenant",
+          "assign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "tenantId",
+          "roleId"
+        ]
       }
     },
     {
@@ -11571,6 +13990,20 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "role-from-tenant",
+        "verb": "unassign",
+        "command": [
+          "role-from-tenant",
+          "unassign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "tenantId",
+          "roleId"
+        ]
       }
     },
     {
@@ -11621,6 +14054,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "users-for-tenant",
+        "verb": "search",
+        "command": [
+          "users-for-tenant",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "tenantId"
+        ]
       }
     },
     {
@@ -11674,6 +14120,20 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "user-to-tenant",
+        "verb": "assign",
+        "command": [
+          "user-to-tenant",
+          "assign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "tenantId",
+          "username"
+        ]
       }
     },
     {
@@ -11724,6 +14184,20 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "user-from-tenant",
+        "verb": "unassign",
+        "command": [
+          "user-from-tenant",
+          "unassign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "tenantId",
+          "username"
+        ]
       }
     },
     {
@@ -11754,6 +14228,17 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.5",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "topology",
+        "verb": "get",
+        "command": [
+          "topology",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -11806,6 +14291,17 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "cluster-mode",
+        "verb": "change",
+        "command": [
+          "cluster-mode",
+          "change"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -11841,6 +14337,17 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "restore-status",
+        "verb": "get",
+        "command": [
+          "restore-status",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -11884,6 +14391,17 @@
         ],
         "x-added-in-version": "8.10",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "restore",
+        "verb": "restore",
+        "command": [
+          "restore",
+          "restore"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -11914,6 +14432,17 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.10",
         "x-scope": "cluster-wide"
+      },
+      "cli": {
+        "resource": "cluster-exporting-status",
+        "verb": "get",
+        "command": [
+          "cluster-exporting-status",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -11948,6 +14477,17 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.10",
         "x-scope": "cluster-wide"
+      },
+      "cli": {
+        "resource": "cluster-exporting",
+        "verb": "pause",
+        "command": [
+          "cluster-exporting",
+          "pause"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -11977,6 +14517,17 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.10",
         "x-scope": "cluster-wide"
+      },
+      "cli": {
+        "resource": "cluster-exporting",
+        "verb": "resume",
+        "command": [
+          "cluster-exporting",
+          "resume"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -12015,6 +14566,17 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.10",
         "x-scope": "cluster-wide"
+      },
+      "cli": {
+        "resource": "runtime-backups-as-cluster-admin",
+        "verb": "list",
+        "command": [
+          "runtime-backups-as-cluster-admin",
+          "list"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -12053,6 +14615,17 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.10",
         "x-scope": "cluster-wide"
+      },
+      "cli": {
+        "resource": "runtime-backup-as-cluster-admin",
+        "verb": "take",
+        "command": [
+          "runtime-backup-as-cluster-admin",
+          "take"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -12088,6 +14661,17 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.10",
         "x-scope": "cluster-wide"
+      },
+      "cli": {
+        "resource": "runtime-backup-state-as-cluster-admin",
+        "verb": "get",
+        "command": [
+          "runtime-backup-state-as-cluster-admin",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -12122,6 +14706,17 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.10",
         "x-scope": "cluster-wide"
+      },
+      "cli": {
+        "resource": "runtime-backup-state-as-cluster-admin",
+        "verb": "delete",
+        "command": [
+          "runtime-backup-state-as-cluster-admin",
+          "delete"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -12157,6 +14752,17 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.10",
         "x-scope": "cluster-wide"
+      },
+      "cli": {
+        "resource": "runtime-backup-state-as-cluster-admin",
+        "verb": "sync",
+        "command": [
+          "runtime-backup-state-as-cluster-admin",
+          "sync"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -12194,6 +14800,19 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.10",
         "x-scope": "cluster-wide"
+      },
+      "cli": {
+        "resource": "runtime-backup-as-cluster-admin",
+        "verb": "get",
+        "command": [
+          "runtime-backup-as-cluster-admin",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "backupId"
+        ]
       }
     },
     {
@@ -12230,6 +14849,19 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.10",
         "x-scope": "cluster-wide"
+      },
+      "cli": {
+        "resource": "runtime-backup-as-cluster-admin",
+        "verb": "delete",
+        "command": [
+          "runtime-backup-as-cluster-admin",
+          "delete"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "backupId"
+        ]
       }
     },
     {
@@ -12272,6 +14904,17 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.10",
         "x-scope": "cluster-wide"
+      },
+      "cli": {
+        "resource": "history-backups-as-cluster-admin",
+        "verb": "list",
+        "command": [
+          "history-backups-as-cluster-admin",
+          "list"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -12310,6 +14953,17 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.10",
         "x-scope": "cluster-wide"
+      },
+      "cli": {
+        "resource": "history-backup-as-cluster-admin",
+        "verb": "take",
+        "command": [
+          "history-backup-as-cluster-admin",
+          "take"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -12347,6 +15001,19 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.10",
         "x-scope": "cluster-wide"
+      },
+      "cli": {
+        "resource": "history-backup-as-cluster-admin",
+        "verb": "get",
+        "command": [
+          "history-backup-as-cluster-admin",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "backupId"
+        ]
       }
     },
     {
@@ -12383,6 +15050,19 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.10",
         "x-scope": "cluster-wide"
+      },
+      "cli": {
+        "resource": "history-backup-as-cluster-admin",
+        "verb": "delete",
+        "command": [
+          "history-backup-as-cluster-admin",
+          "delete"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "backupId"
+        ]
       }
     },
     {
@@ -12426,6 +15106,17 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.10",
         "x-scope": "cluster-wide"
+      },
+      "cli": {
+        "resource": "cluster-mode-as-cluster-admin",
+        "verb": "change",
+        "command": [
+          "cluster-mode-as-cluster-admin",
+          "change"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -12456,6 +15147,17 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.10",
         "x-scope": "cluster-wide"
+      },
+      "cli": {
+        "resource": "cluster-rebalance",
+        "verb": "get",
+        "command": [
+          "cluster-rebalance",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -12494,6 +15196,17 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.10",
         "x-scope": "cluster-wide"
+      },
+      "cli": {
+        "resource": "cluster-rebalance",
+        "verb": "trigger",
+        "command": [
+          "cluster-rebalance",
+          "trigger"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -12524,6 +15237,17 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.10",
         "x-scope": "cluster-wide"
+      },
+      "cli": {
+        "resource": "cluster-rebalance",
+        "verb": "cancel",
+        "command": [
+          "cluster-rebalance",
+          "cancel"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -12566,6 +15290,17 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.10",
         "x-scope": "cluster-wide"
+      },
+      "cli": {
+        "resource": "as-cluster-admin",
+        "verb": "restore",
+        "command": [
+          "as-cluster-admin",
+          "restore"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -12596,6 +15331,17 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.10",
         "x-scope": "cluster-wide"
+      },
+      "cli": {
+        "resource": "cluster-status",
+        "verb": "get",
+        "command": [
+          "cluster-status",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -12626,6 +15372,17 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.10",
         "x-scope": "cluster-wide"
+      },
+      "cli": {
+        "resource": "cluster-upgrade-status",
+        "verb": "get",
+        "command": [
+          "cluster-upgrade-status",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -12656,6 +15413,17 @@
         "x-required-permissions": [],
         "x-added-in-version": "8.10",
         "x-scope": "cluster-wide"
+      },
+      "cli": {
+        "resource": "cluster-topology",
+        "verb": "get",
+        "command": [
+          "cluster-topology",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -12704,6 +15472,17 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "user",
+        "verb": "create",
+        "command": [
+          "user",
+          "create"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -12744,6 +15523,17 @@
         "x-added-in-version": "8.8",
         "x-added-in-version-override": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "users",
+        "verb": "search",
+        "command": [
+          "users",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -12790,6 +15580,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "user",
+        "verb": "get",
+        "command": [
+          "user",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "username"
+        ]
       }
     },
     {
@@ -12839,6 +15642,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "user",
+        "verb": "update",
+        "command": [
+          "user",
+          "update"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "username"
+        ]
       }
     },
     {
@@ -12884,6 +15700,19 @@
         },
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "user",
+        "verb": "delete",
+        "command": [
+          "user",
+          "delete"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "username"
+        ]
       }
     },
     {
@@ -12931,6 +15760,17 @@
         ],
         "x-added-in-version": "8.6",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "user-tasks",
+        "verb": "search",
+        "command": [
+          "user-tasks",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -12976,6 +15816,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "user-task",
+        "verb": "get",
+        "command": [
+          "user-task",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "userTaskKey"
+        ]
       }
     },
     {
@@ -13023,6 +15876,19 @@
         ],
         "x-added-in-version": "8.5",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "user-task",
+        "verb": "update",
+        "command": [
+          "user-task",
+          "update"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "userTaskKey"
+        ]
       }
     },
     {
@@ -13067,6 +15933,19 @@
         ],
         "x-added-in-version": "8.5",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "user-task",
+        "verb": "unassign",
+        "command": [
+          "user-task",
+          "unassign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "userTaskKey"
+        ]
       }
     },
     {
@@ -13114,6 +15993,19 @@
         ],
         "x-added-in-version": "8.5",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "user-task",
+        "verb": "assign",
+        "command": [
+          "user-task",
+          "assign"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "userTaskKey"
+        ]
       }
     },
     {
@@ -13162,6 +16054,19 @@
         ],
         "x-added-in-version": "8.9",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "user-task-audit-logs",
+        "verb": "search",
+        "command": [
+          "user-task-audit-logs",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "userTaskKey"
+        ]
       }
     },
     {
@@ -13217,6 +16122,19 @@
         ],
         "x-added-in-version": "8.5",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "user-task",
+        "verb": "complete",
+        "command": [
+          "user-task",
+          "complete"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "userTaskKey"
+        ]
       }
     },
     {
@@ -13263,6 +16181,19 @@
         "x-added-in-version": "8.8",
         "x-added-in-version-override": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "user-task-effective-variables",
+        "verb": "search",
+        "command": [
+          "user-task-effective-variables",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "userTaskKey"
+        ]
       }
     },
     {
@@ -13308,6 +16239,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "user-task-form",
+        "verb": "get",
+        "command": [
+          "user-task-form",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "userTaskKey"
+        ]
       }
     },
     {
@@ -13353,6 +16297,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "user-task-variables",
+        "verb": "search",
+        "command": [
+          "user-task-variables",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "userTaskKey"
+        ]
       }
     },
     {
@@ -13397,6 +16354,17 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "variables",
+        "verb": "search",
+        "command": [
+          "variables",
+          "search"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": []
       }
     },
     {
@@ -13434,6 +16402,19 @@
         ],
         "x-added-in-version": "8.8",
         "x-scope": "physical-tenant"
+      },
+      "cli": {
+        "resource": "variable",
+        "verb": "get",
+        "command": [
+          "variable",
+          "get"
+        ],
+        "aliases": [],
+        "audience": "public",
+        "positional": [
+          "variableKey"
+        ]
       }
     }
   ],

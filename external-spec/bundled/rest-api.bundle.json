@@ -7032,7 +7032,7 @@
           }
         ],
         "requestBody": {
-          "required": true,
+          "required": false,
           "content": {
             "application/json": {
               "schema": {
@@ -29965,7 +29965,7 @@
           },
           "endDate": {
             "type": "string",
-            "description": "The end date of the batch operation.\nThis is `null` if the batch operation is still running.\n",
+            "description": "The end date of the batch operation.\nThis is `null` while the batch operation is running or suspended. Once the `state` is\n`COMPLETED`, `PARTIALLY_COMPLETED` or `FAILED`, it is set only after all items have\nbeen processed (completed or failed). Until then it stays `null`, so a finished\n`state` does not guarantee an `endDate`.\nA canceled batch operation gets its end date when it is canceled.\n",
             "format": "date-time",
             "nullable": true
           },
@@ -30253,7 +30253,7 @@
                 "$ref": "#/components/schemas/DecisionInstanceFilter"
               }
             ],
-            "description": "The decision instance filter."
+            "description": "The decision instance filter.\nA property whose `$in` or `$notIn` list contains `null`, or that has no usable value\nat all (for example, `{\"$in\": []}`), is rejected with a `400 Bad Request` error\nrather than being silently ignored.\nAn empty list next to another operator (for example, `{\"$eq\": \"1\", \"$in\": []}`) is\naccepted and the empty list is ignored.\n"
           },
           "operationReference": {
             "$ref": "#/components/schemas/OperationReference"
@@ -30274,7 +30274,7 @@
                 "$ref": "#/components/schemas/ProcessInstanceFilter"
               }
             ],
-            "description": "The process instance filter."
+            "description": "The process instance filter.\nA property whose `$in` or `$notIn` list contains `null`, or that has no usable value\nat all (for example, `{\"$in\": []}`), is rejected with a `400 Bad Request` error\nrather than being silently ignored.\nAn empty list next to another operator (for example, `{\"$eq\": \"1\", \"$in\": []}`) is\naccepted and the empty list is ignored.\nThis also applies to the properties of each `$or` branch and to the `value` of each\n`variables` entry.\n"
           },
           "operationReference": {
             "$ref": "#/components/schemas/OperationReference"
@@ -30301,7 +30301,7 @@
                 "$ref": "#/components/schemas/ProcessInstanceFilter"
               }
             ],
-            "description": "The process instance filter."
+            "description": "The process instance filter.\nA property whose `$in` or `$notIn` list contains `null`, or that has no usable value\nat all (for example, `{\"$in\": []}`), is rejected with a `400 Bad Request` error\nrather than being silently ignored.\nAn empty list next to another operator (for example, `{\"$eq\": \"1\", \"$in\": []}`) is\naccepted and the empty list is ignored.\nThis also applies to the properties of each `$or` branch and to the `value` of each\n`variables` entry.\n"
           },
           "operationReference": {
             "$ref": "#/components/schemas/OperationReference"
@@ -30328,7 +30328,7 @@
                 "$ref": "#/components/schemas/ProcessInstanceFilter"
               }
             ],
-            "description": "The process instance filter."
+            "description": "The process instance filter.\nA property whose `$in` or `$notIn` list contains `null`, or that has no usable value\nat all (for example, `{\"$in\": []}`), is rejected with a `400 Bad Request` error\nrather than being silently ignored.\nAn empty list next to another operator (for example, `{\"$eq\": \"1\", \"$in\": []}`) is\naccepted and the empty list is ignored.\nThis also applies to the properties of each `$or` branch and to the `value` of each\n`variables` entry.\n"
           },
           "operationReference": {
             "$ref": "#/components/schemas/OperationReference"
@@ -30348,7 +30348,7 @@
                 "$ref": "#/components/schemas/ProcessInstanceFilter"
               }
             ],
-            "description": "The process instance filter."
+            "description": "The process instance filter.\nA property whose `$in` or `$notIn` list contains `null`, or that has no usable value\nat all (for example, `{\"$in\": []}`), is rejected with a `400 Bad Request` error\nrather than being silently ignored.\nAn empty list next to another operator (for example, `{\"$eq\": \"1\", \"$in\": []}`) is\naccepted and the empty list is ignored.\nThis also applies to the properties of each `$or` branch and to the `value` of each\n`variables` entry.\n"
           },
           "migrationPlan": {
             "allOf": [
@@ -30409,7 +30409,7 @@
                 "$ref": "#/components/schemas/ProcessInstanceFilter"
               }
             ],
-            "description": "The process instance filter."
+            "description": "The process instance filter.\nA property whose `$in` or `$notIn` list contains `null`, or that has no usable value\nat all (for example, `{\"$in\": []}`), is rejected with a `400 Bad Request` error\nrather than being silently ignored.\nAn empty list next to another operator (for example, `{\"$eq\": \"1\", \"$in\": []}`) is\naccepted and the empty list is ignored.\nThis also applies to the properties of each `$or` branch and to the `value` of each\n`variables` entry.\n"
           },
           "moveInstructions": {
             "type": "array",
@@ -30470,7 +30470,7 @@
                 "$ref": "#/components/schemas/ProcessInstanceFilter"
               }
             ],
-            "description": "The process instance filter."
+            "description": "The process instance filter.\nA property whose `$in` or `$notIn` list contains `null`, or that has no usable value\nat all (for example, `{\"$in\": []}`), is rejected with a `400 Bad Request` error\nrather than being silently ignored.\nAn empty list next to another operator (for example, `{\"$eq\": \"1\", \"$in\": []}`) is\naccepted and the empty list is ignored.\nThis also applies to the properties of each `$or` branch and to the `value` of each\n`variables` entry.\n"
           },
           "operationReference": {
             "$ref": "#/components/schemas/OperationReference"
@@ -30491,7 +30491,7 @@
                 "$ref": "#/components/schemas/ProcessInstanceFilter"
               }
             ],
-            "description": "The process instance filter."
+            "description": "The process instance filter.\nA property whose `$in` or `$notIn` list contains `null`, or that has no usable value\nat all (for example, `{\"$in\": []}`), is rejected with a `400 Bad Request` error\nrather than being silently ignored.\nAn empty list next to another operator (for example, `{\"$eq\": \"1\", \"$in\": []}`) is\naccepted and the empty list is ignored.\nThis also applies to the properties of each `$or` branch and to the `value` of each\n`variables` entry.\n"
           },
           "operationReference": {
             "$ref": "#/components/schemas/OperationReference"
@@ -32368,7 +32368,9 @@
             "PartitionRestoreOperation": "#/components/schemas/ClusterRestorePartitionRestoreOperation",
             "ModeChangeOperation": "#/components/schemas/ClusterRestoreModeChangeOperation",
             "AwaitModeChangeOperation": "#/components/schemas/ClusterRestoreAwaitModeChangeOperation",
-            "UpdateIncarnationNumberOperation": "#/components/schemas/ClusterRestoreBrokerOperation"
+            "UpdateIncarnationNumberOperation": "#/components/schemas/ClusterRestoreBrokerOperation",
+            "SchemaInitializationOperation": "#/components/schemas/ClusterRestoreBrokerOperation",
+            "UpdateRoutingState": "#/components/schemas/ClusterRestoreBrokerOperation"
           }
         },
         "oneOf": [
@@ -32390,7 +32392,7 @@
         ]
       },
       "ClusterRestoreBrokerOperation": {
-        "description": "A restore operation that applies to a broker as a whole, such as the one that updates its incarnation number.",
+        "description": "A restore operation that applies to a broker as a whole: updating its incarnation number, initializing its schema, or updating its routing state.",
         "type": "object",
         "required": [
           "brokerId",
@@ -32585,7 +32587,7 @@
           "changeId": {
             "description": "The ID of the cluster change that performs the restore.",
             "type": "string",
-            "example": "-2"
+            "example": "7"
           },
           "startedAt": {
             "description": "The time the restore started, as an ISO 8601 timestamp.",
@@ -40691,7 +40693,7 @@
                 "$ref": "#/components/schemas/JobFilter"
               }
             ],
-            "description": "The job filter. At least one dimension must be set."
+            "description": "The job filter. At least one dimension must be set.\nA property whose `$in` or `$notIn` list contains `null`, or that has no usable value\nat all (for example, `{\"$in\": []}`), is rejected with a `400 Bad Request` error\nrather than being silently ignored.\nAn empty list next to another operator (for example, `{\"$eq\": \"1\", \"$in\": []}`) is\naccepted and the empty list is ignored.\n"
           },
           "changeset": {
             "allOf": [
@@ -44562,7 +44564,7 @@
           },
           "variables": {
             "additionalProperties": true,
-            "description": "All the variables visible in the root scope.",
+            "description": "The result variables of the process instance. Only filled when the request sets\n`awaitCompletion` to `true`; otherwise this is an empty object. Use `fetchVariables`\nto limit which variables are returned.\n",
             "type": "object"
           },
           "processDefinitionKey": {
