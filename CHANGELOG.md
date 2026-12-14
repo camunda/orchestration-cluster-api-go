@@ -1,3 +1,10 @@
+## [10.6.4](https://github.com/camunda/orchestration-cluster-api-go/compare/v10.6.3...v10.6.4) (2026-12-14)
+
+
+### Bug Fixes
+
+* decode every cluster restore operation discriminator value ([#375](https://github.com/camunda/orchestration-cluster-api-go/issues/375)) ([589584d](https://github.com/camunda/orchestration-cluster-api-go/commit/589584d367ea41bac10d5bfb4b8a737dd4666504))
+
 ## [10.6.3](https://github.com/camunda/orchestration-cluster-api-go/compare/v10.6.2...v10.6.3) (2026-12-11)
 
 
