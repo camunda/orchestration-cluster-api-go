@@ -6370,7 +6370,7 @@ func NewNullableClusterRestoreAwaitModeChangeOperation(val *ClusterRestoreAwaitM
 	return camundaapi.NewNullableClusterRestoreAwaitModeChangeOperation(val)
 }
 
-// ClusterRestoreBrokerOperation A restore operation that applies to a broker as a whole, such as the one that updates its incarnation number.
+// ClusterRestoreBrokerOperation A restore operation that applies to a broker as a whole: updating its incarnation number, initializing its schema, or updating its routing state.
 //
 // Fields and methods are documented on [camundaapi.ClusterRestoreBrokerOperation].
 type ClusterRestoreBrokerOperation = camundaapi.ClusterRestoreBrokerOperation
@@ -13988,6 +13988,33 @@ func NewNullableProcessDefinitionFilter(val *ProcessDefinitionFilter) *NullableP
 	return camundaapi.NewNullableProcessDefinitionFilter(val)
 }
 
+// ProcessDefinitionFilterFields Fields that can be used as top-level filters and inside a `$or` group of the process definition search filter.
+//
+// Fields and methods are documented on [camundaapi.ProcessDefinitionFilterFields].
+type ProcessDefinitionFilterFields = camundaapi.ProcessDefinitionFilterFields
+
+// NewProcessDefinitionFilterFields instantiates a new ProcessDefinitionFilterFields object
+// This constructor will assign default values to properties that have it defined,
+// and makes sure properties required by API are set, but the set of arguments
+// will change when the set of required properties is changed
+func NewProcessDefinitionFilterFields() *ProcessDefinitionFilterFields {
+	return camundaapi.NewProcessDefinitionFilterFields()
+}
+
+// NewProcessDefinitionFilterFieldsWithDefaults instantiates a new ProcessDefinitionFilterFields object
+// This constructor will only assign default values to properties that have it defined,
+// but it doesn't guarantee that properties required by API are set
+func NewProcessDefinitionFilterFieldsWithDefaults() *ProcessDefinitionFilterFields {
+	return camundaapi.NewProcessDefinitionFilterFieldsWithDefaults()
+}
+
+// Fields and methods are documented on [camundaapi.NullableProcessDefinitionFilterFields].
+type NullableProcessDefinitionFilterFields = camundaapi.NullableProcessDefinitionFilterFields
+
+func NewNullableProcessDefinitionFilterFields(val *ProcessDefinitionFilterFields) *NullableProcessDefinitionFilterFields {
+	return camundaapi.NewNullableProcessDefinitionFilterFields(val)
+}
+
 // ProcessDefinitionIdFilterProperty - ProcessDefinitionId property with full advanced search capabilities.
 //
 // Fields and methods are documented on [camundaapi.ProcessDefinitionIdFilterProperty].
@@ -19232,8 +19259,8 @@ type UserTaskResult = camundaapi.UserTaskResult
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewUserTaskResult(name NullableString, displayName NullableString, state UserTaskStateEnum, assignee NullableString, elementId ElementId, candidateGroups []string, candidateUsers []string, processDefinitionId ProcessDefinitionId, creationDate time.Time, completionDate NullableTime, followUpDate NullableTime, dueDate NullableTime, tenantId TenantId, externalFormReference NullableString, processDefinitionVersion int32, customHeaders map[string]string, priority int32, isSuspended bool, userTaskKey UserTaskKey, elementInstanceKey ElementInstanceKey, processName NullableString, processDefinitionKey ProcessDefinitionKey, processInstanceKey ProcessInstanceKey, rootProcessInstanceKey NullableProcessInstanceKey, businessId NullableBusinessId, formKey NullableFormKey, tags []Tag) *UserTaskResult {
-	return camundaapi.NewUserTaskResult(name, displayName, state, assignee, elementId, candidateGroups, candidateUsers, processDefinitionId, creationDate, completionDate, followUpDate, dueDate, tenantId, externalFormReference, processDefinitionVersion, customHeaders, priority, isSuspended, userTaskKey, elementInstanceKey, processName, processDefinitionKey, processInstanceKey, rootProcessInstanceKey, businessId, formKey, tags)
+func NewUserTaskResult(name NullableString, displayName NullableString, state UserTaskStateEnum, assignee NullableString, elementId ElementId, candidateGroups []string, candidateUsers []string, processDefinitionId ProcessDefinitionId, creationDate time.Time, completionDate NullableTime, followUpDate NullableTime, dueDate NullableTime, tenantId TenantId, externalFormReference NullableString, processDefinitionVersion int32, customHeaders map[string]string, priority int32, isSuspended bool, userTaskKey UserTaskKey, elementInstanceKey ElementInstanceKey, processName NullableString, processDefinitionKey ProcessDefinitionKey, processInstanceKey ProcessInstanceKey, rootProcessInstanceKey NullableProcessInstanceKey, businessId NullableBusinessId, formKey NullableFormKey, tags []Tag, variables []VariableSearchResult) *UserTaskResult {
+	return camundaapi.NewUserTaskResult(name, displayName, state, assignee, elementId, candidateGroups, candidateUsers, processDefinitionId, creationDate, completionDate, followUpDate, dueDate, tenantId, externalFormReference, processDefinitionVersion, customHeaders, priority, isSuspended, userTaskKey, elementInstanceKey, processName, processDefinitionKey, processInstanceKey, rootProcessInstanceKey, businessId, formKey, tags, variables)
 }
 
 // NewUserTaskResultWithDefaults instantiates a new UserTaskResult object

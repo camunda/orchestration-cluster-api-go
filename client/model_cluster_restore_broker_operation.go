@@ -19,7 +19,7 @@ import (
 // checks if the ClusterRestoreBrokerOperation type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &ClusterRestoreBrokerOperation{}
 
-// ClusterRestoreBrokerOperation A restore operation that applies to a broker as a whole, such as the one that updates its incarnation number.
+// ClusterRestoreBrokerOperation A restore operation that applies to a broker as a whole: updating its incarnation number, initializing its schema, or updating its routing state.
 type ClusterRestoreBrokerOperation struct {
 	// The type of the operation.
 	Operation string `json:"operation"`

@@ -121,8 +121,32 @@ func (dst *ClusterRestoreOperation) UnmarshalJSON(data []byte) error {
 		}
 	}
 
+	// check if the discriminator value is 'SchemaInitializationOperation'
+	if jsonDict["operation"] == "SchemaInitializationOperation" {
+		// try to unmarshal JSON data into ClusterRestoreBrokerOperation
+		err = json.Unmarshal(data, &dst.ClusterRestoreBrokerOperation)
+		if err == nil {
+			return nil // data stored in dst.ClusterRestoreBrokerOperation, return on the first match
+		} else {
+			dst.ClusterRestoreBrokerOperation = nil
+			return fmt.Errorf("failed to unmarshal ClusterRestoreOperation as ClusterRestoreBrokerOperation: %s", err.Error())
+		}
+	}
+
 	// check if the discriminator value is 'UpdateIncarnationNumberOperation'
 	if jsonDict["operation"] == "UpdateIncarnationNumberOperation" {
+		// try to unmarshal JSON data into ClusterRestoreBrokerOperation
+		err = json.Unmarshal(data, &dst.ClusterRestoreBrokerOperation)
+		if err == nil {
+			return nil // data stored in dst.ClusterRestoreBrokerOperation, return on the first match
+		} else {
+			dst.ClusterRestoreBrokerOperation = nil
+			return fmt.Errorf("failed to unmarshal ClusterRestoreOperation as ClusterRestoreBrokerOperation: %s", err.Error())
+		}
+	}
+
+	// check if the discriminator value is 'UpdateRoutingState'
+	if jsonDict["operation"] == "UpdateRoutingState" {
 		// try to unmarshal JSON data into ClusterRestoreBrokerOperation
 		err = json.Unmarshal(data, &dst.ClusterRestoreBrokerOperation)
 		if err == nil {

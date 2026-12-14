@@ -1796,7 +1796,7 @@
           }
         ],
         "summary": "Take a runtime backup",
-        "description": "Triggers a backup of runtime data on all partitions of the physical tenant.\n\nThe `backupId` must be omitted if continuous backups and/or a backup or checkpoint\nschedule is enabled for the physical tenant, as the id is generated automatically.\nOtherwise, `backupId` is required.\n",
+        "description": "Triggers a backup of runtime data on all partitions of the physical tenant.\n\nThe `backupId` must be omitted if continuous backups and/or a backup or checkpoint\nschedule is enabled for the physical tenant, as the id is generated automatically.\nOtherwise, `backupId` is required. Physical tenants with an Elasticsearch or OpenSearch\nsecondary storage always require a `backupId`, even with continuous backups enabled.\n",
         "requestBody": {
           "required": false,
           "content": {
@@ -13335,6 +13335,10 @@
           {
             "resourceType": "PROCESS_DEFINITION",
             "permissionType": "SUSPEND_PROCESS_DEFINITION"
+          },
+          {
+            "dynamic": true,
+            "note": "With includeProcessInstances, additionally requires SUSPEND_PROCESS_INSTANCE on PROCESS_DEFINITION, and CREATE or CREATE_BATCH_OPERATION_SUSPEND_PROCESS_INSTANCE on BATCH."
           }
         ],
         "security": [
@@ -13752,6 +13756,10 @@
           {
             "resourceType": "PROCESS_DEFINITION",
             "permissionType": "SUSPEND_PROCESS_DEFINITION"
+          },
+          {
+            "dynamic": true,
+            "note": "With includeProcessInstances, additionally requires SUSPEND_PROCESS_INSTANCE on PROCESS_DEFINITION, and CREATE or CREATE_BATCH_OPERATION_SUSPEND_PROCESS_INSTANCE on BATCH."
           }
         ],
         "security": [
@@ -22825,7 +22833,7 @@
           }
         ],
         "summary": "Take a runtime backup on one or every physical tenant",
-        "description": "Triggers a runtime backup on every physical tenant of the cluster, or on the one named by `physicalTenantId`. A cluster-wide backup is a set of independent per-tenant backups, not an atomic snapshot of the cluster: they are neither coordinated nor rolled back together, and each tenant stores its own, so the same `backupId` can be used for all of them.\n\nEvery targeted physical tenant must be in the same backup-id mode. `backupId` must be omitted when every targeted tenant generates its own ids (because continuous backups and/or a backup or checkpoint schedule is enabled for it), and is required when none of them does. A cluster whose targeted tenants mix the two modes is rejected with 400 and has to be driven one tenant at a time through `POST /v2/backups/runtime`. In generated-id mode each tenant generates its own id, so the response reports an id per physical tenant rather than one for the cluster.\n\nThe trigger is all-or-error, and never silent about a partial trigger: if any targeted tenant cannot be triggered the response carries an error status, but its body still lists every targeted tenant — which ones were triggered, under which `backupId` to monitor or delete them, and why the others failed. Nothing is rolled back, so the backups that were triggered keep running and have to be deleted explicitly. A request rejected before any tenant was triggered answers with a problem detail instead, and nothing is running.\n\nRequires the cluster-admin security chain. Although this operation lists `bearerAuth` / `basicAuth` like the rest of the Orchestration Cluster API, it does not accept an Orchestration Cluster user's credentials — only the separate cluster-admin credentials are valid here. Use `POST /v2/backups/runtime` to act as a single physical tenant.",
+        "description": "Triggers a runtime backup on every physical tenant of the cluster, or on the one named by `physicalTenantId`. A cluster-wide backup is a set of independent per-tenant backups, not an atomic snapshot of the cluster: they are neither coordinated nor rolled back together, and each tenant stores its own, so the same `backupId` can be used for all of them.\n\nEvery targeted physical tenant must be in the same backup-id mode. `backupId` must be omitted when every targeted tenant generates its own ids (because continuous backups and/or a backup or checkpoint schedule is enabled for it), and is required when none of them does. Tenants with an Elasticsearch or OpenSearch secondary storage never generate their own ids, even with continuous backups enabled. A cluster whose targeted tenants mix the two modes is rejected with 400 and has to be driven one tenant at a time through `POST /v2/backups/runtime`. In generated-id mode each tenant generates its own id, so the response reports an id per physical tenant rather than one for the cluster.\n\nThe trigger is all-or-error, and never silent about a partial trigger: if any targeted tenant cannot be triggered the response carries an error status, but its body still lists every targeted tenant — which ones were triggered, under which `backupId` to monitor or delete them, and why the others failed. Nothing is rolled back, so the backups that were triggered keep running and have to be deleted explicitly. A request rejected before any tenant was triggered answers with a problem detail instead, and nothing is running.\n\nRequires the cluster-admin security chain. Although this operation lists `bearerAuth` / `basicAuth` like the rest of the Orchestration Cluster API, it does not accept an Orchestration Cluster user's credentials — only the separate cluster-admin credentials are valid here. Use `POST /v2/backups/runtime` to act as a single physical tenant.",
         "parameters": [
           {
             "name": "physicalTenantId",
@@ -30593,7 +30601,7 @@
         "type": "object",
         "properties": {
           "backupId": {
-            "description": "The id of the backup to take. Must be omitted if continuous backups and/or a\nbackup or checkpoint schedule is enabled for the physical tenant.\n",
+            "description": "The id of the backup to take. Must be omitted if continuous backups and/or a\nbackup or checkpoint schedule is enabled for the physical tenant. Required for\nphysical tenants with an Elasticsearch or OpenSearch secondary storage, even with\ncontinuous backups enabled.\n",
             "nullable": true,
             "allOf": [
               {
@@ -31613,7 +31621,7 @@
                 "$ref": "#/components/schemas/DecisionInstanceFilter"
               }
             ],
-            "description": "The decision instance filter."
+            "description": "The decision instance filter.\nA property whose `$in` or `$notIn` list contains `null`, or that has no usable value\nat all (for example, `{\"$in\": []}`), is rejected with a `400 Bad Request` error\nrather than being silently ignored.\nAn empty list next to another operator (for example, `{\"$eq\": \"1\", \"$in\": []}`) is\naccepted and the empty list is ignored.\n"
           },
           "operationReference": {
             "$ref": "#/components/schemas/OperationReference"
@@ -31634,7 +31642,7 @@
                 "$ref": "#/components/schemas/ProcessInstanceFilter"
               }
             ],
-            "description": "The process instance filter."
+            "description": "The process instance filter.\nA property whose `$in` or `$notIn` list contains `null`, or that has no usable value\nat all (for example, `{\"$in\": []}`), is rejected with a `400 Bad Request` error\nrather than being silently ignored.\nAn empty list next to another operator (for example, `{\"$eq\": \"1\", \"$in\": []}`) is\naccepted and the empty list is ignored.\nThis also applies to the properties of each `$or` branch and to the `value` of each\n`variables` entry.\n"
           },
           "operationReference": {
             "$ref": "#/components/schemas/OperationReference"
@@ -31661,7 +31669,7 @@
                 "$ref": "#/components/schemas/ProcessInstanceFilter"
               }
             ],
-            "description": "The process instance filter."
+            "description": "The process instance filter.\nA property whose `$in` or `$notIn` list contains `null`, or that has no usable value\nat all (for example, `{\"$in\": []}`), is rejected with a `400 Bad Request` error\nrather than being silently ignored.\nAn empty list next to another operator (for example, `{\"$eq\": \"1\", \"$in\": []}`) is\naccepted and the empty list is ignored.\nThis also applies to the properties of each `$or` branch and to the `value` of each\n`variables` entry.\n"
           },
           "operationReference": {
             "$ref": "#/components/schemas/OperationReference"
@@ -31688,7 +31696,7 @@
                 "$ref": "#/components/schemas/ProcessInstanceFilter"
               }
             ],
-            "description": "The process instance filter."
+            "description": "The process instance filter.\nA property whose `$in` or `$notIn` list contains `null`, or that has no usable value\nat all (for example, `{\"$in\": []}`), is rejected with a `400 Bad Request` error\nrather than being silently ignored.\nAn empty list next to another operator (for example, `{\"$eq\": \"1\", \"$in\": []}`) is\naccepted and the empty list is ignored.\nThis also applies to the properties of each `$or` branch and to the `value` of each\n`variables` entry.\n"
           },
           "operationReference": {
             "$ref": "#/components/schemas/OperationReference"
@@ -31708,7 +31716,7 @@
                 "$ref": "#/components/schemas/ProcessInstanceFilter"
               }
             ],
-            "description": "The process instance filter."
+            "description": "The process instance filter.\nA property whose `$in` or `$notIn` list contains `null`, or that has no usable value\nat all (for example, `{\"$in\": []}`), is rejected with a `400 Bad Request` error\nrather than being silently ignored.\nAn empty list next to another operator (for example, `{\"$eq\": \"1\", \"$in\": []}`) is\naccepted and the empty list is ignored.\nThis also applies to the properties of each `$or` branch and to the `value` of each\n`variables` entry.\n"
           },
           "migrationPlan": {
             "allOf": [
@@ -31769,7 +31777,7 @@
                 "$ref": "#/components/schemas/ProcessInstanceFilter"
               }
             ],
-            "description": "The process instance filter."
+            "description": "The process instance filter.\nA property whose `$in` or `$notIn` list contains `null`, or that has no usable value\nat all (for example, `{\"$in\": []}`), is rejected with a `400 Bad Request` error\nrather than being silently ignored.\nAn empty list next to another operator (for example, `{\"$eq\": \"1\", \"$in\": []}`) is\naccepted and the empty list is ignored.\nThis also applies to the properties of each `$or` branch and to the `value` of each\n`variables` entry.\n"
           },
           "moveInstructions": {
             "type": "array",
@@ -31830,7 +31838,7 @@
                 "$ref": "#/components/schemas/ProcessInstanceFilter"
               }
             ],
-            "description": "The process instance filter."
+            "description": "The process instance filter.\nA property whose `$in` or `$notIn` list contains `null`, or that has no usable value\nat all (for example, `{\"$in\": []}`), is rejected with a `400 Bad Request` error\nrather than being silently ignored.\nAn empty list next to another operator (for example, `{\"$eq\": \"1\", \"$in\": []}`) is\naccepted and the empty list is ignored.\nThis also applies to the properties of each `$or` branch and to the `value` of each\n`variables` entry.\n"
           },
           "operationReference": {
             "$ref": "#/components/schemas/OperationReference"
@@ -31851,7 +31859,7 @@
                 "$ref": "#/components/schemas/ProcessInstanceFilter"
               }
             ],
-            "description": "The process instance filter."
+            "description": "The process instance filter.\nA property whose `$in` or `$notIn` list contains `null`, or that has no usable value\nat all (for example, `{\"$in\": []}`), is rejected with a `400 Bad Request` error\nrather than being silently ignored.\nAn empty list next to another operator (for example, `{\"$eq\": \"1\", \"$in\": []}`) is\naccepted and the empty list is ignored.\nThis also applies to the properties of each `$or` branch and to the `value` of each\n`variables` entry.\n"
           },
           "operationReference": {
             "$ref": "#/components/schemas/OperationReference"
@@ -34152,7 +34160,9 @@
             "PartitionRestoreOperation": "#/components/schemas/ClusterRestorePartitionRestoreOperation",
             "ModeChangeOperation": "#/components/schemas/ClusterRestoreModeChangeOperation",
             "AwaitModeChangeOperation": "#/components/schemas/ClusterRestoreAwaitModeChangeOperation",
-            "UpdateIncarnationNumberOperation": "#/components/schemas/ClusterRestoreBrokerOperation"
+            "UpdateIncarnationNumberOperation": "#/components/schemas/ClusterRestoreBrokerOperation",
+            "SchemaInitializationOperation": "#/components/schemas/ClusterRestoreBrokerOperation",
+            "UpdateRoutingState": "#/components/schemas/ClusterRestoreBrokerOperation"
           }
         },
         "oneOf": [
@@ -34174,7 +34184,7 @@
         ]
       },
       "ClusterRestoreBrokerOperation": {
-        "description": "A restore operation that applies to a broker as a whole, such as the one that updates its incarnation number.",
+        "description": "A restore operation that applies to a broker as a whole: updating its incarnation number, initializing its schema, or updating its routing state.",
         "type": "object",
         "required": [
           "brokerId",
@@ -42538,7 +42548,7 @@
                 "$ref": "#/components/schemas/JobFilter"
               }
             ],
-            "description": "The job filter. At least one dimension must be set."
+            "description": "The job filter. At least one dimension must be set.\nA property whose `$in` or `$notIn` list contains `null`, or that has no usable value\nat all (for example, `{\"$in\": []}`), is rejected with a `400 Bad Request` error\nrather than being silently ignored.\nAn empty list next to another operator (for example, `{\"$eq\": \"1\", \"$in\": []}`) is\naccepted and the empty list is ignored.\n"
           },
           "changeset": {
             "allOf": [
@@ -46070,7 +46080,7 @@
             "format": "int32"
           },
           "outcome": {
-            "description": "`SUSPENDED` if the version was active and is now suspended. The suspension applies to\nall partitions shortly after the response.\n`ALREADY_SUSPENDED` if the version was already suspended, so its state is unchanged.\nWith `includeProcessInstances`, its process instances are still suspended by the\nbatch operation.\n`DRAINING` if it is being deleted and is left unchanged. This only occurs when the\nrequest selects by ID without a version; selecting a single draining version is rejected\nwith 409.\n",
+            "description": "`SUSPENDED` if the version was active and is now suspended. The suspension applies to\nall partitions shortly after the response.\n`ALREADY_SUSPENDED` if the version was already suspended, so its state is unchanged.\nWith `includeProcessInstances`, its process instances are still suspended by the\nbatch operation.\n`DRAINING` if it is being deleted and is left unchanged. With `includeProcessInstances`,\nits process instances are still suspended by the batch operation. This only occurs when\nthe request selects by ID without a version; selecting a single draining version is\nrejected with 409.\n",
             "type": "string",
             "enum": [
               "SUSPENDED",
@@ -46199,7 +46209,7 @@
             "format": "int32"
           },
           "outcome": {
-            "description": "`RESUMED` if the version was suspended and is now active again. The resumption applies\nto all partitions shortly after the response.\n`ALREADY_RESUMED` if the version was already active, so its state is unchanged.\nWith `includeProcessInstances`, its suspended process instances are still resumed by\nthe batch operation.\n`DRAINING` if it is being deleted and is left unchanged. This only occurs when the\nrequest selects by ID without a version; selecting a single draining version is rejected\nwith 409.\n",
+            "description": "`RESUMED` if the version was suspended and is now active again. The resumption applies\nto all partitions shortly after the response.\n`ALREADY_RESUMED` if the version was already active, so its state is unchanged.\nWith `includeProcessInstances`, its suspended process instances are still resumed by\nthe batch operation.\n`DRAINING` if it is being deleted and is left unchanged. With `includeProcessInstances`,\nits suspended process instances are still resumed by the batch operation. This only\noccurs when the request selects by ID without a version; selecting a single draining\nversion is rejected with 409.\n",
             "type": "string",
             "enum": [
               "RESUMED",
@@ -46259,8 +46269,8 @@
           }
         }
       },
-      "ProcessDefinitionFilter": {
-        "description": "Process definition search filter.",
+      "ProcessDefinitionFilterFields": {
+        "description": "Fields that can be used as top-level filters and inside a `$or` group of the process definition search filter.\n",
         "type": "object",
         "properties": {
           "name": {
@@ -46270,10 +46280,6 @@
               }
             ],
             "description": "Name of this process definition."
-          },
-          "isLatestVersion": {
-            "description": "Whether to only return the latest version of each process definition.\nWhen using this filter, pagination functionality is limited, you can only paginate forward using `after` and `limit`.\nThe response contains no `startCursor` in the `page`, and requests ignore the `from` and `before` in the `page`.\nWhen using this filter, sorting is limited to `processDefinitionId` and `tenantId` fields only.\n",
-            "type": "boolean"
           },
           "resourceName": {
             "description": "Resource name of this process definition.",
@@ -46331,6 +46337,36 @@
           {
             "propertyName": "state",
             "addedInVersion": "8.10"
+          }
+        ]
+      },
+      "ProcessDefinitionFilter": {
+        "description": "Process definition search filter.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProcessDefinitionFilterFields"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "isLatestVersion": {
+                "description": "Whether to only return the latest version of each process definition.\nWhen using this filter, pagination functionality is limited, you can only paginate forward using `after` and `limit`.\nThe response contains no `startCursor` in the `page`, and requests ignore the `from` and `before` in the `page`.\nWhen using this filter, sorting is limited to `processDefinitionId` and `tenantId` fields only.\n",
+                "type": "boolean"
+              },
+              "$or": {
+                "description": "Defines a list of alternative filter groups combined using OR logic. Each object in the array is evaluated independently, and the filter matches if any one of them is satisfied.\nEach group must contain at least one field.\n\nTop-level fields and the `$or` clause are combined using AND logic, meaning (top-level filters) AND (any of the `$or` filters) must match.\n\nWhen used together with `isLatestVersion`, the filters are applied first and the latest version is then picked among the matching process definitions.\n<br>\n<em>Example:</em>\n\n```json\n{\n  \"isLatestVersion\": true,\n  \"$or\": [\n    { \"processDefinitionId\": { \"$like\": \"*invoice*\" } },\n    { \"name\": { \"$like\": \"*invoice*\" } }\n  ]\n}\n```\nThis matches process definitions whose <code>processDefinitionId</code> or <code>name</code> contains <em>invoice</em>.\n",
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ProcessDefinitionFilterFields"
+                }
+              }
+            },
+            "x-properties-added-in-version": [
+              {
+                "propertyName": "$or",
+                "addedInVersion": "8.11"
+              }
+            ]
           }
         ]
       },
@@ -50363,8 +50399,22 @@
               }
             ],
             "description": "The user task search filters."
+          },
+          "includeVariables": {
+            "description": "The names of the variables to return with each user task. It never filters\nuser tasks: every user task that matches the filter is returned, each with the named\nvariables it has, so a user task that has only some or none of them is still returned.\nAn empty array returns an empty `variables` array for every user task. A name repeated\nin the array still counts toward the limit, and its variable is returned once.\n\nWhen this is set, the request is rejected with a 400 `INVALID_ARGUMENT` if it names\nmore than 10 variables or if `page.limit` is greater than 100.\n",
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string"
+            }
           }
-        }
+        },
+        "x-properties-added-in-version": [
+          {
+            "propertyName": "includeVariables",
+            "addedInVersion": "8.11"
+          }
+        ]
       },
       "UserTaskFilter": {
         "description": "User task filter request.",
@@ -50695,7 +50745,8 @@
           "state",
           "tags",
           "tenantId",
-          "userTaskKey"
+          "userTaskKey",
+          "variables"
         ],
         "properties": {
           "name": {
@@ -50867,6 +50918,13 @@
           },
           "tags": {
             "$ref": "#/components/schemas/TagSet"
+          },
+          "variables": {
+            "description": "The variables of this user task named in `includeVariables`, one entry per name\nthe user task has, with the value visible to the user task (the innermost scope wins).\nAn empty array when `includeVariables` is not set or is empty, or when the user task\nhas none of the named variables. Only Search user tasks reads `includeVariables`:\nGet user task always returns an empty array.\n\nEach `value` is the stored preview of the variable, at most 8,191 characters (4,000 on\nOracle), and `isTruncated` is `true` when the full value is longer. There is no\n`truncateValues` parameter. A truncated object or array is not valid JSON, so do not\nparse it; to get the full value, call Get variable (`GET /v2/variables/{variableKey}`)\nwith the `variableKey` of the entry.\n",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VariableSearchResult"
+            }
           }
         },
         "x-properties-added-in-version": [
@@ -50976,6 +51034,10 @@
           },
           {
             "propertyName": "displayName",
+            "addedInVersion": "8.11"
+          },
+          {
+            "propertyName": "variables",
             "addedInVersion": "8.11"
           }
         ]
@@ -52026,7 +52088,17 @@
             "description": "Whether the value is truncated or not.",
             "type": "boolean"
           }
-        }
+        },
+        "x-properties-added-in-version": [
+          {
+            "propertyName": "value",
+            "addedInVersion": "8.8"
+          },
+          {
+            "propertyName": "isTruncated",
+            "addedInVersion": "8.8"
+          }
+        ]
       },
       "VariableResult": {
         "description": "Variable search response item.",
@@ -52105,6 +52177,26 @@
           }
         },
         "x-properties-added-in-version": [
+          {
+            "propertyName": "name",
+            "addedInVersion": "8.8"
+          },
+          {
+            "propertyName": "tenantId",
+            "addedInVersion": "8.8"
+          },
+          {
+            "propertyName": "variableKey",
+            "addedInVersion": "8.8"
+          },
+          {
+            "propertyName": "scopeKey",
+            "addedInVersion": "8.8"
+          },
+          {
+            "propertyName": "processInstanceKey",
+            "addedInVersion": "8.8"
+          },
           {
             "propertyName": "rootProcessInstanceKey",
             "addedInVersion": "8.9"

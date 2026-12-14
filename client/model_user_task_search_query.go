@@ -25,6 +25,8 @@ type UserTaskSearchQuery struct {
 	Sort []UserTaskSearchQuerySortRequest `json:"sort,omitempty"`
 	// The user task search filters.
 	Filter *UserTaskFilter `json:"filter,omitempty"`
+	// The names of the variables to return with each user task. It never filters user tasks: every user task that matches the filter is returned, each with the named variables it has, so a user task that has only some or none of them is still returned. An empty array returns an empty `variables` array for every user task. A name repeated in the array still counts toward the limit, and its variable is returned once.  When this is set, the request is rejected with a 400 `INVALID_ARGUMENT` if it names more than 10 variables or if `page.limit` is greater than 100.
+	IncludeVariables []string `json:"includeVariables,omitempty"`
 }
 
 // NewUserTaskSearchQuery instantiates a new UserTaskSearchQuery object
@@ -140,6 +142,38 @@ func (o *UserTaskSearchQuery) SetFilter(v UserTaskFilter) {
 	o.Filter = &v
 }
 
+// GetIncludeVariables returns the IncludeVariables field value if set, zero value otherwise.
+func (o *UserTaskSearchQuery) GetIncludeVariables() []string {
+	if o == nil || IsNil(o.IncludeVariables) {
+		var ret []string
+		return ret
+	}
+	return o.IncludeVariables
+}
+
+// GetIncludeVariablesOk returns a tuple with the IncludeVariables field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *UserTaskSearchQuery) GetIncludeVariablesOk() ([]string, bool) {
+	if o == nil || IsNil(o.IncludeVariables) {
+		return nil, false
+	}
+	return o.IncludeVariables, true
+}
+
+// HasIncludeVariables returns a boolean if a field has been set.
+func (o *UserTaskSearchQuery) HasIncludeVariables() bool {
+	if o != nil && !IsNil(o.IncludeVariables) {
+		return true
+	}
+
+	return false
+}
+
+// SetIncludeVariables gets a reference to the given []string and assigns it to the IncludeVariables field.
+func (o *UserTaskSearchQuery) SetIncludeVariables(v []string) {
+	o.IncludeVariables = v
+}
+
 func (o UserTaskSearchQuery) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -158,6 +192,9 @@ func (o UserTaskSearchQuery) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.Filter) {
 		toSerialize["filter"] = o.Filter
+	}
+	if !IsNil(o.IncludeVariables) {
+		toSerialize["includeVariables"] = o.IncludeVariables
 	}
 	return toSerialize, nil
 }
