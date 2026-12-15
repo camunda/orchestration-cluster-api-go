@@ -34,7 +34,7 @@ jobs:
       pull-requests: write     # attempt labels and the outcome comment
       issues: write            # PR comments go through the Issues API
       actions: read            # read the failing run's log
-    uses: camunda/sdk-infra/.github/workflows/sdk-agent-pr-followup.yml@4e1b12d4a6bfafd60da42b21c58b165193c99128 # v1
+    uses: camunda/sdk-infra/.github/workflows/sdk-agent-pr-followup.yml@1fb40f169af2293cc1e8ccf591ba76ff9fea6c11 # v1
     # Explicit rather than `inherit`: the shared workflow needs only Vault auth,
     # and this job hands the repo to an LLM agent.
     secrets:
@@ -43,12 +43,6 @@ jobs:
       VAULT_JWT_ROLE: ${{ secrets.VAULT_JWT_ROLE }}
       VAULT_JWT_AUDIENCE: ${{ secrets.VAULT_JWT_AUDIENCE }}
     with:
-      language: go
-      # No spec refresh here, unlike the coverage caller: the branch already carries
-      # whatever bundle that run committed, and re-bundling mid-follow-up would move
-      # the target the CI failure was reported against.
-      verify-commands: |
-        make check
       extra-instructions: |
         facade_generated.go, client/ and pb/ are generated output — do not hand-edit
         them. If a fix needs regeneration, run `make generate`; the runner image ships
