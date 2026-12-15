@@ -1,0 +1,14 @@
+# Settings for camunda/sdk-infra's agent workflows (example coverage, PR follow-up,
+# release failure analysis). Schema: camunda/sdk-infra schema/sdk-agent.schema.json.
+# The workflows read this file from the base branch or the released commit, so a
+# change here takes effect once it is merged.
+language: go
+# Commands that define "verified": an agent's commits are published only if all pass.
+verify-commands: |
+  make check
+# Run before verify-commands by example coverage only: it closes coverage gaps
+# against the live spec. The follow-up and release-fix agents must not refresh it.
+spec-refresh-commands: |
+  ./scripts/bundle-spec.sh
+spec-refresh-artifacts: |
+  external-spec/bundled/**
