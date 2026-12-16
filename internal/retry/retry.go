@@ -304,6 +304,12 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if resp != nil && resp.Request == nil {
 			resp.Request = req
 		}
+		// A redirect answer to an initiating POST is drained by
+		// net/http.Client before it follows: a body cut short leaves this
+		// hop's outcome unknown, so a later 429/503 is not "not applied".
+		if err == nil && initiating {
+			watchInitiatingRedirectBody(ctx, resp)
+		}
 		if err != nil {
 			lastErr, lastResp = err, nil
 			sent := !IsPreSendError(err) && !errors.Is(err, context.Canceled)

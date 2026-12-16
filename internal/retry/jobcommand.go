@@ -1693,6 +1693,20 @@ func watchRedirectBody(req *http.Request, resp *http.Response) {
 	resp.Request = base.WithContext(context.WithValue(base.Context(), redirectBodyKey{}, flag))
 }
 
+// watchInitiatingRedirectBody wraps the body of a redirect answer to an
+// initiating call so a body cut short (or closed before net/http.Client has
+// drained it) records an unknown outcome on ctx's recorder.
+func watchInitiatingRedirectBody(ctx context.Context, resp *http.Response) {
+	if resp == nil || resp.StatusCode < 300 || resp.StatusCode >= 400 || resp.Body == nil || resp.Body == http.NoBody {
+		return
+	}
+	flag, ok := ctx.Value(unknownRecorderKey{}).(*atomic.Bool)
+	if !ok {
+		return
+	}
+	resp.Body = &redirectBody{ReadCloser: resp.Body, flag: flag, length: resp.ContentLength}
+}
+
 // redirectSlurpLimit mirrors net/http.Client's maxBodySlurpSize: the client
 // drains at most this many bytes of a redirect body, and closes a body whose
 // declared Content-Length exceeds it without reading it.

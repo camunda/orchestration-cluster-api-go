@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -310,4 +311,50 @@ func TestRequestRestorerForwardsCloseIdleConnections(t *testing.T) {
 		t.Fatalf("CloseIdleConnections not forwarded")
 	}
 	requestRestorer{}.CloseIdleConnections() // default transport: must not panic
+}
+
+// A 307/308 to an initiating POST whose body is cut short leaves the outcome
+// of the first hop unknown: a 429/503 from the redirected POST must not be
+// reported as backpressure (not applied).
+func TestInitiatingCallTruncatedRedirectThenBackpressureIsNotBackpressure(t *testing.T) {
+	t.Setenv("CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE", "")
+	for name, call := range initiatingCalls {
+		for _, redirect := range []int{307, 308} {
+			for _, st := range []int{429, 503} {
+				var hops atomic.Int32
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					_, _ = io.Copy(io.Discard, r.Body)
+					if !strings.HasPrefix(r.URL.Path, "/moved") {
+						hj, ok := w.(http.Hijacker)
+						if !ok {
+							t.Fatal("no hijacker")
+						}
+						conn, buf, err := hj.Hijack()
+						if err != nil {
+							t.Fatal(err)
+						}
+						_, _ = buf.WriteString("HTTP/1.1 " + strconv.Itoa(redirect) + " Redirect\r\nLocation: /moved" + r.URL.Path + "\r\nContent-Length: 100\r\n\r\nshort")
+						_ = buf.Flush()
+						_ = conn.Close()
+						return
+					}
+					hops.Add(1)
+					w.Header().Set("Content-Type", "application/problem+json")
+					w.WriteHeader(st)
+					_, _ = io.WriteString(w, `{"title":"RESOURCE_EXHAUSTED"}`)
+				}))
+				c := newCreateClient(t, srv.URL)
+				err := call(context.Background(), c)
+				srv.Close()
+				if hops.Load() == 0 {
+					// net/http did not follow; any error is fine as long as it
+					// is not a backpressure claim.
+					t.Logf("%s %d→%d: redirect not followed: %v", name, redirect, st, err)
+				}
+				if err == nil || errors.Is(err, ErrBackpressure) {
+					t.Errorf("%s truncated %d→%d: err = %v, must not claim backpressure", name, redirect, st, err)
+				}
+			}
+		}
+	}
 }
