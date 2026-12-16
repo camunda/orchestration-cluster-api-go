@@ -29,7 +29,8 @@ var ErrBackpressure = errors.New("camunda: backpressure")
 type BackpressureError struct {
 	// Status is the HTTP status received (429 or 503).
 	Status int
-	// Err is the underlying *APIError.
+	// Err is the underlying *APIError, or a *ResponseBodyError when the
+	// response body could not be read.
 	Err error
 }
 

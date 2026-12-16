@@ -180,3 +180,40 @@ func TestNonInitiatingCallBackpressureStillRetried(t *testing.T) {
 		t.Errorf("topology: %d attempts, want 3 (err %v)", got, err)
 	}
 }
+
+// A 429/503 whose body cannot be read (truncated or reset) is still a
+// backpressure rejection of an initiating call: it must match
+// ErrBackpressure and keep the body-read error underneath.
+func TestInitiatingCallBackpressureTruncatedBody(t *testing.T) {
+	t.Setenv("CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE", "")
+	for name, call := range initiatingCalls {
+		for _, st := range []int{429, 503} {
+			var n atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				n.Add(1)
+				w.Header().Set("Content-Type", "application/problem+json")
+				w.Header().Set("Content-Length", "1000")
+				w.WriteHeader(st)
+				_, _ = io.WriteString(w, `{"title"`)
+			}))
+			c := newCreateClient(t, srv.URL)
+			err := call(context.Background(), c)
+			srv.Close()
+			if got := n.Load(); got != 1 {
+				t.Errorf("%s %d: %d attempts, want 1", name, st, got)
+			}
+			var be *BackpressureError
+			if !errors.As(err, &be) || !errors.Is(err, ErrBackpressure) || be.Status != st {
+				t.Errorf("%s %d: err = %#v, want *BackpressureError", name, st, err)
+			}
+			var rbe *ResponseBodyError
+			if !errors.As(err, &rbe) {
+				t.Errorf("%s %d: does not unwrap to *ResponseBodyError", name, st)
+			}
+			if s, ok := StatusCode(err); !ok || s != st {
+				t.Errorf("%s %d: StatusCode = %d, %v", name, st, s, ok)
+			}
+		}
+	}
+}

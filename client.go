@@ -247,6 +247,9 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 			// cannot tell what the server answered.
 			rbe := &ResponseBodyError{Status: status, Err: err}
 			retry.AttachResponseReadError(resp, rbe)
+			if retry.IsBackpressureStatus(status) && initiatingResponse(resp) {
+				return &BackpressureError{Status: status, Err: rbe}
+			}
 			return rbe
 		}
 		mapped := &APIError{Status: status, Body: body}
