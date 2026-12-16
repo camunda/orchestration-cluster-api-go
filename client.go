@@ -504,8 +504,16 @@ func isProcessInstanceCreation(req *http.Request) bool {
 	if req.Method != http.MethodPost {
 		return false
 	}
-	segs := strings.Split(strings.TrimSuffix(req.URL.Path, "/"), "/")
-	return len(segs) > 0 && segs[len(segs)-1] == "process-instances"
+	return isTopLevelResource(req.URL.Path, "process-instances")
+}
+
+// isTopLevelResource reports whether path ends in the top-level collection
+// name, and not in a same-named sub-resource such as
+// /process-definitions/statistics/process-instances (a read-only query).
+func isTopLevelResource(p, name string) bool {
+	segs := strings.Split(strings.TrimSuffix(p, "/"), "/")
+	n := len(segs)
+	return n >= 1 && segs[n-1] == name && (n < 2 || segs[n-2] != "statistics")
 }
 
 // isInitiatingCall matches the initiating calls: POST /process-instances,
@@ -520,7 +528,7 @@ func isInitiatingPath(p string) bool {
 	segs := strings.Split(strings.TrimSuffix(p, "/"), "/")
 	n := len(segs)
 	switch {
-	case n >= 1 && (segs[n-1] == "process-instances" || segs[n-1] == "deployments"):
+	case isTopLevelResource(p, "process-instances") || isTopLevelResource(p, "deployments"):
 		return true
 	case n >= 2 && segs[n-2] == "messages" && segs[n-1] == "publication":
 		return true
