@@ -63,13 +63,13 @@ func TestDocumentedRetryConfigTakesEffect(t *testing.T) {
 }
 
 func TestUnknownRetryKeyIsRejected(t *testing.T) {
-	for _, k := range []string{"CAMUNDA_SDK_RETRY_MAX_ATTEMPTS", "CAMUNDA_SDK_RETRY_BASE_DELAY_MS", "CAMUNDA_RETRY_INITIATION_BACKPRESSURE"} {
+	for _, k := range []string{"CAMUNDA_SDK_RETRY_MAX_ATTEMPTS", "CAMUNDA_SDK_RETRY_BASE_DELAY_MS", "CAMUNDA_JOB_COMMAND_RETRY_TYPO"} {
 		err := checkUnknownRetryKeys([]string{k + "=5", "OTHER_RETRY=1", "CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS=3", "CAMUNDA_SDK_RETRY_EMPTY="})
 		if !errors.Is(err, ErrConfig) {
 			t.Errorf("%s: want ErrConfig, got %v", k, err)
 		}
 	}
-	if err := checkUnknownRetryKeys([]string{"CAMUNDA_SDK_RETRY_TYPO=", "NOT_CAMUNDA_RETRY=1"}); err != nil {
+	if err := checkUnknownRetryKeys([]string{"CAMUNDA_SDK_RETRY_TYPO=", "NOT_CAMUNDA_RETRY=1", "CAMUNDA_CLIENT_RETRY_MAX=3", "CAMUNDA_RETRY_INITIATION_BACKPRESSURE=true"}); err != nil {
 		t.Errorf("empty or foreign keys must pass: %v", err)
 	}
 }

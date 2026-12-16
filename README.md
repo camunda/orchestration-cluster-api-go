@@ -243,6 +243,8 @@ precedence over both.
 | `CAMUNDA_SDK_EVENTUAL_POLL_DEFAULT_MS` | — | Default eventual-consistency poll timeout, in milliseconds. |
 | `CAMUNDA_SDK_LOG_LEVEL` | `info` | `off`, `error`, `warn`, `info`, `debug`, or `trace`. |
 
+A set, non-empty `CAMUNDA_SDK_*` or `CAMUNDA_JOB_COMMAND_*` variable whose name contains `RETRY` but is not listed above (for example CAMUNDA_SDK_RETRY_MAX_ATTEMPTS, a typo of the HTTP setting) makes `camunda.New` / `camunda.LoadConfig` fail with `camunda.ErrConfig`, so a misspelt retry setting cannot silently leave the defaults in place. Other `CAMUNDA_*` variables (for example the Java client's `CAMUNDA_CLIENT_*`) are ignored.
+
 ### Job workers
 
 | Variable | Default | Description |
