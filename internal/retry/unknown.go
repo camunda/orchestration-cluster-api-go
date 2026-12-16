@@ -3,6 +3,7 @@ package retry
 import (
 	"context"
 	"net/http"
+	"sync/atomic"
 )
 
 // unknownOutcomeKey carries the per-call retryUnknownOutcome override.
@@ -34,4 +35,19 @@ func (t *Transport) retryUnknown(req *http.Request) bool {
 		return on
 	}
 	return t.RetryUnknownOutcome
+}
+
+type unknownRecorderKey struct{}
+
+// WithUnknownOutcomeRecorder returns a context whose calls record whether any
+// attempt of a guarded request had an unknown outcome, and the flag.
+func WithUnknownOutcomeRecorder(ctx context.Context) (context.Context, *atomic.Bool) {
+	var b atomic.Bool
+	return context.WithValue(ctx, unknownRecorderKey{}, &b), &b
+}
+
+func markUnknownOutcome(ctx context.Context) {
+	if b, ok := ctx.Value(unknownRecorderKey{}).(*atomic.Bool); ok {
+		b.Store(true)
+	}
 }

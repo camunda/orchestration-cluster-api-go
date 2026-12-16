@@ -202,3 +202,101 @@ func TestCreateTimeoutAfterSendIsUnknown(t *testing.T) {
 		}
 	})
 }
+
+func TestRetryUnknownOutcomeEnvRejectsAliases(t *testing.T) {
+	for _, v := range []string{"1", "yes", "on", "0", "no", "off"} {
+		t.Setenv("CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME", v)
+		if _, err := New(WithBearerToken(testBearerToken), WithLogLevel(LogOff)); !errors.Is(err, ErrConfig) {
+			t.Errorf("%q: err = %v, want ErrConfig", v, err)
+		}
+	}
+}
+
+func TestCreateOptInRetriesEveryUnknownOutcome(t *testing.T) {
+	t.Setenv("CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME", "")
+	for _, st := range []int{500, 501, 502, 504} {
+		srv, n := createServer(t, st, 200)
+		c := newCreateClient(t, srv.URL, WithRetryUnknownOutcome(true))
+		if err := create(context.Background(), c); err != nil {
+			t.Errorf("status %d: %v", st, err)
+		}
+		if got := n.Load(); got != 2 {
+			t.Errorf("status %d: %d attempts, want 2", st, got)
+		}
+	}
+	t.Run("transport timeout", func(t *testing.T) {
+		srv, n := slowCreateServer(t)
+		c := newCreateClient(t, srv.URL, WithRetryUnknownOutcome(true),
+			WithTransport(&http.Transport{ResponseHeaderTimeout: 50 * time.Millisecond}))
+		err := create(context.Background(), c)
+		if !errors.Is(err, ErrOutcomeUnknown) {
+			t.Errorf("err = %v, want ErrOutcomeUnknown", err)
+		}
+		if got := n.Load(); got != 4 {
+			t.Errorf("%d attempts, want 4", got)
+		}
+	})
+}
+
+func TestCreateExhaustionAfterUnknownStaysUnknown(t *testing.T) {
+	t.Setenv("CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME", "")
+	srv, n := createServer(t, 504, 503)
+	c := newCreateClient(t, srv.URL, WithRetryUnknownOutcome(true))
+	err := create(context.Background(), c)
+	if !errors.Is(err, ErrOutcomeUnknown) {
+		t.Errorf("err = %v, want ErrOutcomeUnknown", err)
+	}
+	if got := n.Load(); got != 4 {
+		t.Errorf("%d attempts, want 4", got)
+	}
+}
+
+func TestCreateSuccessBodyLostIsUnknown(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Length", "500")
+		w.WriteHeader(200)
+		_, _ = io.WriteString(w, `{"processInstanceKey":`)
+		w.(http.Flusher).Flush()
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err == nil {
+			_ = conn.Close()
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c := newCreateClient(t, srv.URL)
+	if err := create(context.Background(), c); !errors.Is(err, ErrOutcomeUnknown) {
+		t.Errorf("err = %v, want ErrOutcomeUnknown", err)
+	}
+}
+
+func TestCreateRedirectKeepsGuard(t *testing.T) {
+	t.Setenv("CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME", "")
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		if strings.HasSuffix(r.URL.Path, "/process-instances") {
+			http.Redirect(w, r, "/elsewhere", http.StatusTemporaryRedirect)
+			return
+		}
+		n.Add(1)
+		w.WriteHeader(http.StatusGatewayTimeout)
+	}))
+	t.Cleanup(srv.Close)
+	c := newCreateClient(t, srv.URL)
+	err := create(context.Background(), c)
+	if !errors.Is(err, ErrOutcomeUnknown) {
+		t.Errorf("err = %v, want ErrOutcomeUnknown", err)
+	}
+	if got := n.Load(); got != 1 {
+		t.Errorf("%d sends to redirect target, want 1", got)
+	}
+}
+
+func TestCreateBackpressureQueueFullNotUnknown(t *testing.T) {
+	err := outcomeUnknownError(context.Background(), nil, ErrBackpressureQueueFull, ErrBackpressureQueueFull, false)
+	if errors.Is(err, ErrOutcomeUnknown) {
+		t.Errorf("err = %v, want plain ErrBackpressureQueueFull", err)
+	}
+}

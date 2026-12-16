@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
 	"net/http"
 	"reflect"
 	"time"
@@ -300,7 +301,8 @@ func (c *CamundaClient) CreateProcessInstance(ctx context.Context, body ProcessI
 		}
 	}
 
-	req := c.raw.ProcessInstanceAPI.CreateProcessInstance(ctx)
+	rctx, anyUnknown := retry.WithUnknownOutcomeRecorder(ctx)
+	req := c.raw.ProcessInstanceAPI.CreateProcessInstance(rctx)
 	req = req.ProcessInstanceCreationInstruction(body)
 	for _, opt := range opts {
 		req = opt(req)
@@ -312,7 +314,7 @@ func (c *CamundaClient) CreateProcessInstance(ctx context.Context, body ProcessI
 		req = req.ProcessInstanceCreationInstruction(c.withDefaultTenantProcessInstanceCreation(*b))
 	}
 	value, resp, err := req.Execute()
-	return value, outcomeUnknownError(ctx, resp, err, c.wrapError(resp, err))
+	return value, outcomeUnknownError(ctx, resp, err, c.wrapError(resp, err), anyUnknown.Load())
 }
 
 // falconCreateFields are the creation-instruction fields the command stream carries.

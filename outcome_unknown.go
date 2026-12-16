@@ -55,14 +55,30 @@ func ContextWithRetryUnknownOutcome(ctx context.Context, on bool) context.Contex
 // Pre-send failures and cancellation by the caller are reported as is; a
 // deadline or client timeout after the request was sent leaves the outcome
 // unknown.
-func outcomeUnknownError(ctx context.Context, resp *http.Response, err, mapped error) error {
+//
+// anyUnknown reports that an earlier attempt already had an unknown outcome:
+// a later not-applied answer (e.g. 503 on the last retry) cannot resolve it.
+func outcomeUnknownError(ctx context.Context, resp *http.Response, err, mapped error, anyUnknown bool) error {
 	if mapped == nil {
 		return nil
 	}
 	if resp != nil {
-		if retry.IsUnknownOutcomeStatus(resp.StatusCode) {
-			return &OutcomeUnknownError{Status: resp.StatusCode, Err: mapped}
+		status := resp.StatusCode
+		switch {
+		case retry.IsUnknownOutcomeStatus(status), anyUnknown:
+			return &OutcomeUnknownError{Status: status, Err: mapped}
+		case status >= 200 && status < 300:
+			// The create succeeded but its result was lost in transit
+			// (e.g. the connection reset while reading the body).
+			return &OutcomeUnknownError{Status: status, Err: mapped}
 		}
+		return mapped
+	}
+	if anyUnknown {
+		return &OutcomeUnknownError{Err: mapped}
+	}
+	if errors.Is(err, ErrBackpressureQueueFull) {
+		// Rejected locally before anything was sent.
 		return mapped
 	}
 	if retry.IsPreSendError(err) || errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {

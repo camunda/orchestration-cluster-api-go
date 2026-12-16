@@ -726,9 +726,9 @@ func parseStrictBool(raw, name string) (bool, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "":
 		return false, nil
-	case "true", "1", "yes", "on":
+	case "true":
 		return true, nil
-	case "false", "0", "no", "off":
+	case "false":
 		return false, nil
 	}
 	return false, configErrorf("%s must be true or false, got %q", name, raw)

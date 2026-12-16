@@ -237,7 +237,11 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return t.jobCommandRoundTrip(req, max)
 	}
 
-	guarded := t.UnknownOutcomeGuarded != nil && t.UnknownOutcomeGuarded(req) && !t.retryUnknown(req)
+	// A redirect hop of a guarded create keeps the guard: net/http resends
+	// the POST and body to the new location, whatever its path.
+	unknownEligible := t.UnknownOutcomeGuarded != nil && (t.UnknownOutcomeGuarded(req) || redirectOfJobCommand(req, t.UnknownOutcomeGuarded))
+	optedIn := unknownEligible && t.retryUnknown(req)
+	guarded := unknownEligible && !optedIn
 
 	var lastResp *http.Response
 	var lastErr error
@@ -264,12 +268,20 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		resp, err := t.base().RoundTrip(req)
 		if err != nil {
 			lastErr, lastResp = err, nil
-			// Cancellation ends the call; any other transport error is the
-			// kernel's status 0.
-			if !isRetryableErr(err) {
+			unknown := unknownEligible && !IsPreSendError(err) && !errors.Is(err, context.Canceled)
+			if unknown {
+				markUnknownOutcome(ctx)
+			}
+			if guarded && unknown {
 				return nil, err
 			}
-			if guarded && !IsPreSendError(err) {
+			// An opted-in create also retries a transport-local timeout
+			// (one that is not the caller's context expiring).
+			if optedIn && unknown && ctx.Err() == nil {
+				// fall through to the kernel's status-0 decision
+			} else if !isRetryableErr(err) {
+				// Cancellation ends the call; any other transport error is
+				// the kernel's status 0.
 				return nil, err
 			}
 			d := contract.Step(t.stepInput(contract.Ordinary, attempt, max, 0, true))
@@ -285,10 +297,17 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if isTerminalGatewayTimeout(resp) {
 			return resp, nil
 		}
-		if guarded && IsUnknownOutcomeStatus(resp.StatusCode) {
-			return resp, nil
+		status := resp.StatusCode
+		if unknownEligible && IsUnknownOutcomeStatus(status) {
+			markUnknownOutcome(ctx)
+			if guarded {
+				return resp, nil
+			}
+			// Opted in: retry every unknown outcome (incl. 500/501) with
+			// the normal budget and backoff, as for a retryable 5xx.
+			status = http.StatusServiceUnavailable
 		}
-		d := contract.Step(t.stepInput(contract.Ordinary, attempt, max, resp.StatusCode, true))
+		d := contract.Step(t.stepInput(contract.Ordinary, attempt, max, status, true))
 		if d.Action != contract.ActionRetry {
 			return resp, nil
 		}
@@ -308,7 +327,7 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // redirectOfJobCommand reports whether req is a redirect hop that continues a
-// chain started by a request isJobCommand matches.
+// chain started by a request isJobCommand matches (any request predicate).
 func redirectOfJobCommand(req *http.Request, isJobCommand func(*http.Request) bool) bool {
 	for r := req.Response; r != nil && r.Request != nil; r = r.Request.Response {
 		if isJobCommand(r.Request) {
