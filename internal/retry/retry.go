@@ -14,6 +14,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
@@ -255,6 +256,17 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	guarded := unknownEligible && !optedIn
 	failFastBackpressure := t.Initiating != nil && (t.Initiating(req) || redirectOfJobCommand(req, t.Initiating)) &&
 		!t.retryInitiationBackpressure(req)
+	// An initiating call that is not a guarded create may be retried after an
+	// attempt whose outcome is unknown (a sent transport error, a 500/502/504).
+	// Record that on the request context so a later 429/503 is not reported
+	// as a definitive "not applied" backpressure rejection.
+	initiating := t.Initiating != nil && (t.Initiating(req) || redirectOfJobCommand(req, t.Initiating))
+	if initiating && !unknownEligible {
+		if _, ok := ctx.Value(unknownRecorderKey{}).(*atomic.Bool); !ok {
+			ctx, _ = WithUnknownOutcomeRecorder(ctx)
+			req = req.WithContext(ctx)
+		}
+	}
 
 	var lastResp *http.Response
 	var lastErr error
@@ -292,8 +304,9 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		if err != nil {
 			lastErr, lastResp = err, nil
-			unknown := unknownEligible && !IsPreSendError(err) && !errors.Is(err, context.Canceled)
-			if unknown {
+			sent := !IsPreSendError(err) && !errors.Is(err, context.Canceled)
+			unknown := unknownEligible && sent
+			if unknown || (initiating && sent) {
 				markUnknownOutcome(ctx)
 			}
 			if guarded && unknown {
@@ -328,6 +341,9 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		status := resp.StatusCode
 		if failFastBackpressure && IsBackpressureStatus(status) {
 			return resp, nil
+		}
+		if initiating && !unknownEligible && IsUnknownOutcomeStatus(status) {
+			markUnknownOutcome(ctx)
 		}
 		if unknownEligible && IsUnknownOutcomeStatus(status) {
 			markUnknownOutcome(ctx)

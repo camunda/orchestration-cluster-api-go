@@ -165,7 +165,9 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		}
 		// The identity layer keeps a transport error's lease identity, as in
 		// the SDK chain.
-		hc.Transport = &retry.IdentityTransport{Base: &retry.TraceTransport{Base: hc.Transport, IsJobCommand: isJobCommand, Scope: cc.traceScope, NoRetry: true}}
+		// A supplied RoundTripper may omit Response.Request; restore it so the
+		// error mapping (backpressure, request identity) sees the request.
+		hc.Transport = &retry.IdentityTransport{Base: &retry.TraceTransport{Base: requestRestorer{base: hc.Transport}, IsJobCommand: isJobCommand, Scope: cc.traceScope, NoRetry: true}}
 		oc.HTTPClient = &hc
 	} else {
 		oc.HTTPClient = &http.Client{Transport: &retry.TraceTransport{Base: rt, IsJobCommand: isJobCommand, Scope: cc.traceScope}}
@@ -247,7 +249,7 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 			// cannot tell what the server answered.
 			rbe := &ResponseBodyError{Status: status, Err: err}
 			retry.AttachResponseReadError(resp, rbe)
-			if retry.IsBackpressureStatus(status) && initiatingResponse(resp) {
+			if backpressureRejection(resp, status) {
 				return &BackpressureError{Status: status, Err: rbe}
 			}
 			return rbe
@@ -264,7 +266,7 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 			mapped.requestTrace, mapped.requestTraceKnown = retry.FromContext(orig.Context()), true
 		}
 		retry.AttachResponseError(resp, mapped)
-		if retry.IsBackpressureStatus(status) && initiatingResponse(resp) {
+		if backpressureRejection(resp, status) {
 			return &BackpressureError{Status: status, Err: mapped}
 		}
 		return mapped
@@ -526,6 +528,42 @@ func isInitiatingPath(p string) bool {
 		return true
 	}
 	return false
+}
+
+// requestRestorer sets Response.Request when a supplied RoundTripper omits it.
+type requestRestorer struct{ base http.RoundTripper }
+
+func (r requestRestorer) RoundTrip(req *http.Request) (*http.Response, error) {
+	base := r.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	resp, err := base.RoundTrip(req)
+	if resp != nil && resp.Request == nil {
+		resp.Request = req
+	}
+	return resp, err
+}
+
+// backpressureRejection reports whether a 429/503 answer to an initiating call
+// is a definitive "not applied" rejection: no earlier attempt of the call left
+// its outcome unknown (a sent transport error or a 500/502/504 that was
+// retried). Otherwise the call may have been applied and the plain error is
+// returned.
+func backpressureRejection(resp *http.Response, status int) bool {
+	if !retry.IsBackpressureStatus(status) || !initiatingResponse(resp) {
+		return false
+	}
+	for r := resp.Request; r != nil; {
+		if retry.UnknownOutcomeRecorded(r.Context()) {
+			return false
+		}
+		if r.Response == nil {
+			break
+		}
+		r = r.Response.Request
+	}
+	return true
 }
 
 // initiatingResponse reports whether resp answers an initiating call (the

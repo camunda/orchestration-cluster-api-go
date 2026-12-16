@@ -51,3 +51,10 @@ func markUnknownOutcome(ctx context.Context) {
 		b.Store(true)
 	}
 }
+
+// UnknownOutcomeRecorded reports whether ctx carries an unknown-outcome
+// recorder that recorded an attempt whose outcome is unknown.
+func UnknownOutcomeRecorded(ctx context.Context) bool {
+	b, ok := ctx.Value(unknownRecorderKey{}).(*atomic.Bool)
+	return ok && b.Load()
+}

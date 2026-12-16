@@ -217,3 +217,50 @@ func TestInitiatingCallBackpressureTruncatedBody(t *testing.T) {
 		}
 	}
 }
+
+// An earlier attempt whose outcome is unknown (502) may have been applied, so
+// a later 503/429 must not be reported as a "not applied" backpressure error.
+func TestInitiatingCallUnknownThenBackpressureIsNotBackpressure(t *testing.T) {
+	t.Setenv("CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE", "")
+	for name, call := range initiatingCalls {
+		for _, st := range []int{429, 503} {
+			srv, _ := initiatingServer(t, 502, st)
+			// Opt in to unknown-outcome retries so createProcessInstance
+			// reaches the second attempt like the other calls.
+			c := newCreateClient(t, srv.URL, WithRetryUnknownOutcome(true))
+			err := call(context.Background(), c)
+			if err == nil {
+				t.Fatalf("%s 502→%d: no error", name, st)
+			}
+			if errors.Is(err, ErrBackpressure) {
+				t.Errorf("%s 502→%d: err = %v, must not claim backpressure (not applied)", name, st, err)
+			}
+			if s, ok := StatusCode(err); !ok || s != st {
+				t.Errorf("%s 502→%d: StatusCode = %d, %v", name, st, s, ok)
+			}
+		}
+	}
+}
+
+// requestlessTransport drops Response.Request, as a custom RoundTripper may.
+type requestlessTransport struct{}
+
+func (requestlessTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := http.DefaultTransport.RoundTrip(req)
+	if resp != nil {
+		resp.Request = nil
+	}
+	return resp, err
+}
+
+func TestInitiatingCallBackpressureSuppliedClientWithoutRequest(t *testing.T) {
+	for name, call := range initiatingCalls {
+		for _, st := range []int{429, 503} {
+			srv, _ := initiatingServer(t, st)
+			c := newCreateClient(t, srv.URL, WithHTTPClient(&http.Client{Transport: requestlessTransport{}}))
+			if err := call(context.Background(), c); !errors.Is(err, ErrBackpressure) {
+				t.Errorf("%s %d: err = %v, want *BackpressureError", name, st, err)
+			}
+		}
+	}
+}
