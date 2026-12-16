@@ -128,7 +128,7 @@ func TestGuardedPreSendTimeoutRetried(t *testing.T) {
 	if err != nil {
 		t.Fatalf("err = %v", err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if dials.Load() != 2 {
 		t.Errorf("%d dials, want 2", dials.Load())
 	}

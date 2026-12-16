@@ -641,6 +641,7 @@ WORKER_TYPES = [
 RUNTIME_TYPES = [
     "APIError",
     "ResponseBodyError",
+    "OutcomeUnknownError",
     "BpmnError",
     "JobFailure",
     "PollOption",
