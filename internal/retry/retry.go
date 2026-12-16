@@ -271,6 +271,12 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 
 		resp, err := t.base().RoundTrip(req)
+		// A supplied RoundTripper may omit Response.Request. Restore it so
+		// net/http's redirect follower carries this request's context (and
+		// with it the create's unknown-outcome ancestry) to the next hop.
+		if resp != nil && resp.Request == nil {
+			resp.Request = req
+		}
 		if err != nil {
 			lastErr, lastResp = err, nil
 			unknown := unknownEligible && !IsPreSendError(err) && !errors.Is(err, context.Canceled)

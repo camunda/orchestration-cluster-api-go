@@ -295,6 +295,40 @@ func TestCreateRedirectKeepsGuard(t *testing.T) {
 	}
 }
 
+// dropRespRequest is a RoundTripper that omits Response.Request.
+type dropRespRequest struct{ base http.RoundTripper }
+
+func (d dropRespRequest) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := d.base.RoundTrip(r)
+	if resp != nil {
+		resp.Request = nil
+	}
+	return resp, err
+}
+
+func TestCreateRedirectKeepsGuardWithCustomTransport(t *testing.T) {
+	t.Setenv("CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME", "")
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		if strings.HasSuffix(r.URL.Path, "/process-instances") {
+			http.Redirect(w, r, "/elsewhere", http.StatusPermanentRedirect)
+			return
+		}
+		n.Add(1)
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	t.Cleanup(srv.Close)
+	c := newCreateClient(t, srv.URL, WithTransport(dropRespRequest{http.DefaultTransport}))
+	err := create(context.Background(), c)
+	if !errors.Is(err, ErrOutcomeUnknown) {
+		t.Errorf("err = %v, want ErrOutcomeUnknown", err)
+	}
+	if got := n.Load(); got != 1 {
+		t.Errorf("%d sends to redirect target, want 1", got)
+	}
+}
+
 func TestCreateBackpressureQueueFullNotUnknown(t *testing.T) {
 	err := outcomeUnknownError(context.Background(), nil, ErrBackpressureQueueFull, ErrBackpressureQueueFull, false)
 	if errors.Is(err, ErrOutcomeUnknown) {
