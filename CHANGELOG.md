@@ -1,3 +1,10 @@
+# [11.0.0-alpha.47](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.46...v11.0.0-alpha.47) (2026-12-16)
+
+
+### Bug Fixes
+
+* don't auto-retry createProcessInstance after an unknown outcome ([#394](https://github.com/camunda/orchestration-cluster-api-go/issues/394)) ([8fa4b5c](https://github.com/camunda/orchestration-cluster-api-go/commit/8fa4b5c1b413d63a82d6bb34f7ecd06be2b4e7a1)), closes [#393](https://github.com/camunda/orchestration-cluster-api-go/issues/393)
+
 # [11.0.0-alpha.46](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.45...v11.0.0-alpha.46) (2026-12-14)
 
 
