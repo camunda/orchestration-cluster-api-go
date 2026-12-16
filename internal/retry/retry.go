@@ -277,7 +277,11 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 			}
 			// An opted-in create also retries a transport-local timeout
 			// (one that is not the caller's context expiring).
-			if optedIn && unknown && ctx.Err() == nil {
+			// A failure proven to be before send (including a dial, TLS or
+			// pool-wait timeout) is not-applied and retryable unless the
+			// caller's context itself is done.
+			preSendRetry := IsPreSendError(err) && ctx.Err() == nil && !errors.Is(err, context.Canceled)
+			if (optedIn && unknown && ctx.Err() == nil) || preSendRetry {
 				// fall through to the kernel's status-0 decision
 			} else if !isRetryableErr(err) {
 				// Cancellation ends the call; any other transport error is
@@ -309,6 +313,29 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		d := contract.Step(t.stepInput(contract.Ordinary, attempt, max, status, true))
 		if d.Action != contract.ActionRetry {
+			// With unknown-outcome retries opted in, a 2xx whose body fails
+			// to read is never a silent success or a raw error: an
+			// idempotent request is retried, a guarded create reports an
+			// unknown outcome (the replayed body keeps the read error).
+			if status >= 200 && status < 300 && resp.Body != nil && (optedIn || (!unknownEligible && isIdempotent(req) && t.retryUnknown(req))) {
+				data, rerr := io.ReadAll(resp.Body)
+				_ = resp.Body.Close()
+				if rerr == nil {
+					resp.Body = io.NopCloser(bytes.NewReader(data))
+					return resp, nil
+				}
+				if unknownEligible {
+					markUnknownOutcome(ctx)
+					resp.Body = io.NopCloser(io.MultiReader(bytes.NewReader(data), errReader{rerr}))
+					return resp, nil
+				}
+				if rd := contract.Step(t.stepInput(contract.Ordinary, attempt, max, http.StatusServiceUnavailable, true)); rd.Action == contract.ActionRetry && ctx.Err() == nil {
+					delay = time.Duration(rd.Delay)
+					lastResp, lastErr = nil, rerr
+					continue
+				}
+				resp.Body = io.NopCloser(io.MultiReader(bytes.NewReader(data), errReader{rerr}))
+			}
 			return resp, nil
 		}
 		delay = time.Duration(d.Delay)
@@ -324,6 +351,15 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, lastErr
 	}
 	return lastResp, nil
+}
+
+// isIdempotent reports whether req's method is idempotent (RFC 9110).
+func isIdempotent(req *http.Request) bool {
+	switch req.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodPut, http.MethodDelete:
+		return true
+	}
+	return false
 }
 
 // redirectOfJobCommand reports whether req is a redirect hop that continues a

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -298,5 +299,43 @@ func TestCreateBackpressureQueueFullNotUnknown(t *testing.T) {
 	err := outcomeUnknownError(context.Background(), nil, ErrBackpressureQueueFull, ErrBackpressureQueueFull, false)
 	if errors.Is(err, ErrOutcomeUnknown) {
 		t.Errorf("err = %v, want plain ErrBackpressureQueueFull", err)
+	}
+}
+
+func TestCreateOptInSuccessBodyLostIsUnknown(t *testing.T) {
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n.Add(1)
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Length", "500")
+		w.WriteHeader(200)
+		_, _ = io.WriteString(w, `{"processInstanceKey":`)
+		w.(http.Flusher).Flush()
+		if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
+			_ = conn.Close()
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c := newCreateClient(t, srv.URL, WithRetryUnknownOutcome(true))
+	if err := create(context.Background(), c); !errors.Is(err, ErrOutcomeUnknown) {
+		t.Errorf("err = %v, want ErrOutcomeUnknown", err)
+	}
+	if got := n.Load(); got != 1 {
+		t.Errorf("%d attempts, want 1", got)
+	}
+}
+
+func TestCreateDeadlineBeforeSendNotUnknown(t *testing.T) {
+	t.Setenv("CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME", "")
+	tr := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}}
+	c := newCreateClient(t, "http://example.invalid", WithTransport(tr))
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	err := create(ctx, c)
+	if err == nil || errors.Is(err, ErrOutcomeUnknown) {
+		t.Errorf("err = %v, want a not-sent error", err)
 	}
 }
