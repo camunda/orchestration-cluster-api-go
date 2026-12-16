@@ -671,6 +671,7 @@ VAR_BUCKETS = {
     "ConfigSchema": "configuration",
     "DefaultTenantIdentifier": "configuration",
     "ErrConfig": "runtime",
+    "ErrOutcomeUnknown": "runtime",
     "SeedEnvVar": "runtime",
     "DefaultStreamPollBackoff": "job-workers",
     "DefaultStreamMaxLifetime": "job-workers",
