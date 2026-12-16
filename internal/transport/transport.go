@@ -86,7 +86,10 @@ func (t *BackpressureTransport) RoundTrip(req *http.Request) (*http.Response, er
 	if gated {
 		permit, err := t.Mgr.Acquire(req.Context())
 		if err != nil {
-			return nil, err
+			// Nothing was written yet (queue full, or the deadline or
+			// cancellation hit while waiting for a permit): a not-sent
+			// failure, the same stage rule as dial and pool wait.
+			return nil, retry.MarkPreSend(err)
 		}
 		defer t.Mgr.Release(permit)
 	}

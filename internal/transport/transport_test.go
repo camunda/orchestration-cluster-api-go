@@ -2,6 +2,7 @@ package transport
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -164,5 +165,35 @@ func TestDrainAndRestoreKeepsOversizedBody(t *testing.T) {
 	data, err := io.ReadAll(resp.Body)
 	if err != nil || len(data) != len(big) {
 		t.Fatalf("read %d bytes, %v; want %d", len(data), err, len(big))
+	}
+}
+
+// blockClock's Sleep waits for ctx, so a backpressure backoff outlasts the
+// caller's deadline.
+type blockClock struct{ testClock }
+
+func (blockClock) Sleep(ctx context.Context, _ time.Duration) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// A deadline while waiting for a backpressure permit fires before anything is
+// written: the error is pre-send (not-sent, safe to retry), never unknown.
+func TestBackpressureAcquireDeadlineIsPreSend(t *testing.T) {
+	base := &stubRT{status: 200}
+	mgr := backpressure.New(backpressure.Balanced, blockClock{})
+	for i := 0; i < 50; i++ {
+		mgr.RecordBackpressure()
+	}
+	rt := &BackpressureTransport{Base: base, Mgr: mgr}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	r, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://example/v2/process-instances", nil)
+	_, err := rt.RoundTrip(r)
+	if !errors.Is(err, context.DeadlineExceeded) || !retry.IsPreSendError(err) {
+		t.Fatalf("err = %v, want a pre-send deadline", err)
+	}
+	if base.calls != 0 {
+		t.Errorf("base called %d times, want 0", base.calls)
 	}
 }
