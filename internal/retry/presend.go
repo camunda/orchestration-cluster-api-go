@@ -34,10 +34,12 @@ func MarkPreSend(err error) error {
 	return &preSendError{err: err}
 }
 
-// PreSendTracer is the innermost RoundTripper layer: it observes the TLS
-// handshake of the connection dialed for this request and, when the round
-// trip fails after a failed handshake and before a connection was obtained,
-// marks the error as pre-send. It sits below the auth layer, so the token
+// PreSendTracer is the innermost RoundTripper layer: it traces connection
+// acquisition and the request write (httptrace GetConn/GotConn/WroteRequest)
+// and, when the round trip fails before a connection was obtained and before
+// the request was written (dial, TLS handshake or connection-pool wait,
+// including a deadline that expires in that stage), marks the error as
+// pre-send. A failure after that stage leaves the outcome unknown. It sits below the auth layer, so the token
 // fetch's own connections are not traced.
 type PreSendTracer struct {
 	Base http.RoundTripper
@@ -53,8 +55,18 @@ func (t *PreSendTracer) base() http.RoundTripper {
 // RoundTrip implements http.RoundTripper.
 func (t *PreSendTracer) RoundTrip(req *http.Request) (*http.Response, error) {
 	var mu sync.Mutex
-	var handshakeFailed, gotConn bool
+	var handshakeFailed, getConn, gotConn, wrote bool
 	trace := &httptrace.ClientTrace{
+		GetConn: func(string) {
+			mu.Lock()
+			getConn = true
+			mu.Unlock()
+		},
+		WroteRequest: func(httptrace.WroteRequestInfo) {
+			mu.Lock()
+			wrote = true
+			mu.Unlock()
+		},
 		TLSHandshakeDone: func(_ tls.ConnectionState, err error) {
 			if err != nil {
 				mu.Lock()
@@ -72,7 +84,11 @@ func (t *PreSendTracer) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := t.base().RoundTrip(r)
 	if err != nil {
 		mu.Lock()
-		preSend := handshakeFailed && !gotConn
+		// No connection was obtained (dial, TLS handshake or pool wait
+		// failed or timed out) and nothing was written: the request never
+		// left. GetConn proves the hooks are live, so a custom base
+		// RoundTripper that does not trace is never mistaken for pre-send.
+		preSend := !wrote && !gotConn && (getConn || handshakeFailed)
 		mu.Unlock()
 		if preSend {
 			return nil, MarkPreSend(err)

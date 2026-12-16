@@ -285,6 +285,12 @@ type Config struct {
 	EventualPollDefault time.Duration
 
 	Retry RetryConfig
+	// RetryUnknownOutcome resends a non-idempotent create (process instance)
+	// after an unknown outcome (500, 502, 504, or a timeout or reset after
+	// send), within Retry.MaxAttempts. Off by default
+	// (CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME). A per-call override
+	// (ContextWithRetryUnknownOutcome) wins.
+	RetryUnknownOutcome bool
 	// JobCommandRetry configures retries of complete/fail/throw-error.
 	JobCommandRetry JobCommandRetryConfig
 	TLS             TLSConfig
@@ -431,6 +437,10 @@ func resolveFromEnv(getenv func(string) string, overrides map[string]string) (*C
 	}
 
 	cfg.Retry, err = resolveRetry(get)
+	if err != nil {
+		return nil, err
+	}
+	cfg.RetryUnknownOutcome, err = parseStrictBool(get("CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME"), "CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME")
 	if err != nil {
 		return nil, err
 	}
@@ -708,4 +718,18 @@ func parseMillis(v, key string) (int64, error) {
 		return 0, configErrorf("%s must be an integer number of milliseconds, got %q", key, v)
 	}
 	return n, nil
+}
+
+// parseStrictBool parses a true/false setting; empty means false. Any other
+// value is a configuration error, never silently false.
+func parseStrictBool(raw, name string) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "":
+		return false, nil
+	case "true":
+		return true, nil
+	case "false":
+		return false, nil
+	}
+	return false, configErrorf("%s must be true or false, got %q", name, raw)
 }

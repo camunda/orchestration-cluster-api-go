@@ -58,6 +58,17 @@ type Transport struct {
 	// policy.
 	NonIdempotent func(*http.Request) bool
 
+	// UnknownOutcomeGuarded marks non-idempotent requests (process-instance
+	// creation) that are not resent after an unknown outcome (500, 502, 504 or
+	// another 5xx except 503, or a transport error after the request was sent),
+	// unless RetryUnknownOutcome (or the per-call override on the request
+	// context, see WithRetryUnknownOutcome) allows it. Not-applied failures
+	// (429, 503, a failure before send) are retried as usual.
+	UnknownOutcomeGuarded func(*http.Request) bool
+	// RetryUnknownOutcome is the client-wide opt-in to resend guarded requests
+	// after an unknown outcome, within the normal attempt budget.
+	RetryUnknownOutcome bool
+
 	// OnSettled, if set, is called when a job-command retry got status (404, or
 	// 409 on a fenced command) and was treated as done after attempts requests.
 	OnSettled func(req *http.Request, status, attempts int)
@@ -226,6 +237,12 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return t.jobCommandRoundTrip(req, max)
 	}
 
+	// A redirect hop of a guarded create keeps the guard: net/http resends
+	// the POST and body to the new location, whatever its path.
+	unknownEligible := t.UnknownOutcomeGuarded != nil && (t.UnknownOutcomeGuarded(req) || redirectOfJobCommand(req, t.UnknownOutcomeGuarded))
+	optedIn := unknownEligible && t.retryUnknown(req)
+	guarded := unknownEligible && !optedIn
+
 	var lastResp *http.Response
 	var lastErr error
 	var delay time.Duration
@@ -244,16 +261,42 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 				req.Body = body
 			}
 			if err := t.doSleep(ctx, t.jitter(delay)); err != nil {
-				return nil, err
+				// The context ended between attempts: this attempt was
+				// never sent. Whether an earlier attempt may have reached
+				// the server is carried by the unknown-outcome recorder,
+				// so the outcome is the most uncertain stage across all
+				// attempts.
+				return nil, MarkPreSend(err)
 			}
 		}
 
 		resp, err := t.base().RoundTrip(req)
+		// A supplied RoundTripper may omit Response.Request. Restore it so
+		// net/http's redirect follower carries this request's context (and
+		// with it the create's unknown-outcome ancestry) to the next hop.
+		if resp != nil && resp.Request == nil {
+			resp.Request = req
+		}
 		if err != nil {
 			lastErr, lastResp = err, nil
-			// Cancellation ends the call; any other transport error is the
-			// kernel's status 0.
-			if !isRetryableErr(err) {
+			unknown := unknownEligible && !IsPreSendError(err) && !errors.Is(err, context.Canceled)
+			if unknown {
+				markUnknownOutcome(ctx)
+			}
+			if guarded && unknown {
+				return nil, err
+			}
+			// An opted-in create also retries a transport-local timeout
+			// (one that is not the caller's context expiring).
+			// A failure proven to be before send (including a dial, TLS or
+			// pool-wait timeout) is not-applied and retryable unless the
+			// caller's context itself is done.
+			preSendRetry := IsPreSendError(err) && ctx.Err() == nil && !errors.Is(err, context.Canceled)
+			if (optedIn && unknown && ctx.Err() == nil) || preSendRetry {
+				// fall through to the kernel's status-0 decision
+			} else if !isRetryableErr(err) {
+				// Cancellation ends the call; any other transport error is
+				// the kernel's status 0.
 				return nil, err
 			}
 			d := contract.Step(t.stepInput(contract.Ordinary, attempt, max, 0, true))
@@ -269,8 +312,41 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if isTerminalGatewayTimeout(resp) {
 			return resp, nil
 		}
-		d := contract.Step(t.stepInput(contract.Ordinary, attempt, max, resp.StatusCode, true))
+		status := resp.StatusCode
+		if unknownEligible && IsUnknownOutcomeStatus(status) {
+			markUnknownOutcome(ctx)
+			if guarded {
+				return resp, nil
+			}
+			// Opted in: retry every unknown outcome (incl. 500/501) with
+			// the normal budget and backoff, as for a retryable 5xx.
+			status = http.StatusServiceUnavailable
+		}
+		d := contract.Step(t.stepInput(contract.Ordinary, attempt, max, status, true))
 		if d.Action != contract.ActionRetry {
+			// With unknown-outcome retries opted in, a 2xx whose body fails
+			// to read is never a silent success or a raw error: an
+			// idempotent request is retried, a guarded create reports an
+			// unknown outcome (the replayed body keeps the read error).
+			if status >= 200 && status < 300 && resp.Body != nil && (optedIn || (!unknownEligible && isIdempotent(req) && t.retryUnknown(req))) {
+				data, rerr := io.ReadAll(resp.Body)
+				_ = resp.Body.Close()
+				if rerr == nil {
+					resp.Body = io.NopCloser(bytes.NewReader(data))
+					return resp, nil
+				}
+				if unknownEligible {
+					markUnknownOutcome(ctx)
+					resp.Body = io.NopCloser(io.MultiReader(bytes.NewReader(data), errReader{rerr}))
+					return resp, nil
+				}
+				if rd := contract.Step(t.stepInput(contract.Ordinary, attempt, max, http.StatusServiceUnavailable, true)); rd.Action == contract.ActionRetry && ctx.Err() == nil {
+					delay = time.Duration(rd.Delay)
+					lastResp, lastErr = nil, rerr
+					continue
+				}
+				resp.Body = io.NopCloser(io.MultiReader(bytes.NewReader(data), errReader{rerr}))
+			}
 			return resp, nil
 		}
 		delay = time.Duration(d.Delay)
@@ -288,8 +364,17 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return lastResp, nil
 }
 
+// isIdempotent reports whether req's method is idempotent (RFC 9110).
+func isIdempotent(req *http.Request) bool {
+	switch req.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodPut, http.MethodDelete:
+		return true
+	}
+	return false
+}
+
 // redirectOfJobCommand reports whether req is a redirect hop that continues a
-// chain started by a request isJobCommand matches.
+// chain started by a request isJobCommand matches (any request predicate).
 func redirectOfJobCommand(req *http.Request, isJobCommand func(*http.Request) bool) bool {
 	for r := req.Response; r != nil && r.Request != nil; r = r.Request.Response {
 		if isJobCommand(r.Request) {

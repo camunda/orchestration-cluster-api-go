@@ -236,6 +236,7 @@ precedence over both.
 | `CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS` | — | Max transient-error retry attempts. |
 | `CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS` | — | Base backoff delay for retries, in milliseconds. |
 | `CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS` | — | Max backoff delay for retries, in milliseconds. |
+| `CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME` | `false` | Resend `CreateProcessInstance` after an unknown outcome (500/502/504, or a timeout or reset after send). Off: the call fails with `*camunda.OutcomeUnknownError` after one attempt. Override per call with `camunda.ContextWithRetryUnknownOutcome`. |
 | `CAMUNDA_JOB_COMMAND_RETRY_UNFENCED` | `off` | Retry of `failJob`/`throwError` sent without a job lease token after an unknown outcome: `off` or `within-lease`. See [Job commands](#job-commands-complete-fail-throw-error). |
 | `CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS` | `2000` | With `within-lease`, stop retrying this many milliseconds before the job deadline. |
 | `CAMUNDA_SDK_EVENTUAL_POLL_DEFAULT_MS` | — | Default eventual-consistency poll timeout, in milliseconds. |

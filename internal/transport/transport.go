@@ -36,6 +36,10 @@ type Options struct {
 	// NonIdempotent marks requests (job commands) that are retried only when
 	// the server says they were not applied; see retry.Transport.NonIdempotent.
 	NonIdempotent func(*http.Request) bool
+	// UnknownOutcomeGuarded and RetryUnknownOutcome are passed to the retry
+	// layer; see retry.Transport.UnknownOutcomeGuarded.
+	UnknownOutcomeGuarded func(*http.Request) bool
+	RetryUnknownOutcome   bool
 	// OnSettled is passed to retry.Transport.OnSettled.
 	OnSettled func(req *http.Request, status, attempts int)
 }
@@ -53,7 +57,8 @@ func New(o Options, clock retry.Clock, random retry.Random) http.RoundTripper {
 		o.Auth.Base = inner
 		inner = o.Auth
 	}
-	inner = &retry.Transport{Base: inner, Cfg: o.Retry, Clock: clock, Random: random, NonIdempotent: o.NonIdempotent, OnSettled: o.OnSettled}
+	inner = &retry.Transport{Base: inner, Cfg: o.Retry, Clock: clock, Random: random, NonIdempotent: o.NonIdempotent, OnSettled: o.OnSettled,
+		UnknownOutcomeGuarded: o.UnknownOutcomeGuarded, RetryUnknownOutcome: o.RetryUnknownOutcome}
 	if o.Backpressure != nil {
 		inner = &BackpressureTransport{Base: inner, Mgr: o.Backpressure, Exempt: o.Exempt}
 	}
@@ -81,7 +86,10 @@ func (t *BackpressureTransport) RoundTrip(req *http.Request) (*http.Response, er
 	if gated {
 		permit, err := t.Mgr.Acquire(req.Context())
 		if err != nil {
-			return nil, err
+			// Nothing was written yet (queue full, or the deadline or
+			// cancellation hit while waiting for a permit): a not-sent
+			// failure, the same stage rule as dial and pool wait.
+			return nil, retry.MarkPreSend(err)
 		}
 		defer t.Mgr.Release(permit)
 	}

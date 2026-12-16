@@ -641,6 +641,7 @@ WORKER_TYPES = [
 RUNTIME_TYPES = [
     "APIError",
     "ResponseBodyError",
+    "OutcomeUnknownError",
     "BpmnError",
     "JobFailure",
     "PollOption",
@@ -670,6 +671,7 @@ VAR_BUCKETS = {
     "ConfigSchema": "configuration",
     "DefaultTenantIdentifier": "configuration",
     "ErrConfig": "runtime",
+    "ErrOutcomeUnknown": "runtime",
     "SeedEnvVar": "runtime",
     "DefaultStreamPollBackoff": "job-workers",
     "DefaultStreamMaxLifetime": "job-workers",
