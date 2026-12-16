@@ -264,3 +264,50 @@ func TestInitiatingCallBackpressureSuppliedClientWithoutRequest(t *testing.T) {
 		}
 	}
 }
+
+// A 303 turns the initiating POST into a GET; a 429/503 from the GET may
+// follow an applied POST, so it is not reported as backpressure.
+func TestInitiatingCallRedirectedToGetIsNotBackpressure(t *testing.T) {
+	t.Setenv("CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE", "")
+	for name, call := range initiatingCalls {
+		for _, st := range []int{429, 503} {
+			var gets atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				if r.Method == http.MethodPost {
+					http.Redirect(w, r, "/elsewhere", http.StatusSeeOther)
+					return
+				}
+				gets.Add(1)
+				w.Header().Set("Content-Type", "application/problem+json")
+				w.WriteHeader(st)
+				_, _ = io.WriteString(w, `{"title":"RESOURCE_EXHAUSTED"}`)
+			}))
+			c := newCreateClient(t, srv.URL)
+			err := call(context.Background(), c)
+			srv.Close()
+			if gets.Load() == 0 {
+				t.Fatalf("%s %d: redirect not followed", name, st)
+			}
+			if err == nil || errors.Is(err, ErrBackpressure) {
+				t.Errorf("%s 303→GET %d: err = %v, must not claim backpressure", name, st, err)
+			}
+		}
+	}
+}
+
+type closeCounter struct {
+	requestlessTransport
+	n *atomic.Int32
+}
+
+func (c closeCounter) CloseIdleConnections() { c.n.Add(1) }
+
+func TestRequestRestorerForwardsCloseIdleConnections(t *testing.T) {
+	var n atomic.Int32
+	requestRestorer{base: closeCounter{n: &n}}.CloseIdleConnections()
+	if n.Load() != 1 {
+		t.Fatalf("CloseIdleConnections not forwarded")
+	}
+	requestRestorer{}.CloseIdleConnections() // default transport: must not panic
+}

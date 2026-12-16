@@ -254,13 +254,15 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	unknownEligible := t.UnknownOutcomeGuarded != nil && (t.UnknownOutcomeGuarded(req) || redirectOfJobCommand(req, t.UnknownOutcomeGuarded))
 	optedIn := unknownEligible && t.retryUnknown(req)
 	guarded := unknownEligible && !optedIn
-	failFastBackpressure := t.Initiating != nil && (t.Initiating(req) || redirectOfJobCommand(req, t.Initiating)) &&
+	// Only a POST hop is the initiating call: a redirect that turned it into a
+	// GET (301/302/303) may follow an applied POST.
+	failFastBackpressure := req.Method == http.MethodPost && t.Initiating != nil && (t.Initiating(req) || redirectOfJobCommand(req, t.Initiating)) &&
 		!t.retryInitiationBackpressure(req)
 	// An initiating call that is not a guarded create may be retried after an
 	// attempt whose outcome is unknown (a sent transport error, a 500/502/504).
 	// Record that on the request context so a later 429/503 is not reported
 	// as a definitive "not applied" backpressure rejection.
-	initiating := t.Initiating != nil && (t.Initiating(req) || redirectOfJobCommand(req, t.Initiating))
+	initiating := req.Method == http.MethodPost && t.Initiating != nil && (t.Initiating(req) || redirectOfJobCommand(req, t.Initiating))
 	if initiating && !unknownEligible {
 		if _, ok := ctx.Value(unknownRecorderKey{}).(*atomic.Bool); !ok {
 			ctx, _ = WithUnknownOutcomeRecorder(ctx)

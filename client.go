@@ -545,6 +545,17 @@ func (r requestRestorer) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, err
 }
 
+// CloseIdleConnections forwards to the wrapped transport.
+func (r requestRestorer) CloseIdleConnections() {
+	base := r.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	if c, ok := base.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
+}
+
 // backpressureRejection reports whether a 429/503 answer to an initiating call
 // is a definitive "not applied" rejection: no earlier attempt of the call left
 // its outcome unknown (a sent transport error or a 500/502/504 that was
@@ -573,7 +584,10 @@ func initiatingResponse(resp *http.Response) bool {
 	if req == nil {
 		req = resp.Request
 	}
-	return req != nil && req.URL != nil && isInitiatingCall(req)
+	// A 303 (or 301/302) turns the POST into a GET; a 429/503 from that GET
+	// says nothing about whether the POST was applied.
+	return req != nil && req.URL != nil && isInitiatingCall(req) &&
+		resp.Request != nil && resp.Request.Method == http.MethodPost
 }
 
 // isJobCommandPath matches the final path segments /jobs/{key}/{command}, so a
