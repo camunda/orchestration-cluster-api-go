@@ -261,7 +261,12 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 				req.Body = body
 			}
 			if err := t.doSleep(ctx, t.jitter(delay)); err != nil {
-				return nil, err
+				// The context ended between attempts: this attempt was
+				// never sent. Whether an earlier attempt may have reached
+				// the server is carried by the unknown-outcome recorder,
+				// so the outcome is the most uncertain stage across all
+				// attempts.
+				return nil, MarkPreSend(err)
 			}
 		}
 

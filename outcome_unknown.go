@@ -56,8 +56,11 @@ func ContextWithRetryUnknownOutcome(ctx context.Context, on bool) context.Contex
 // deadline or client timeout after the request was sent leaves the outcome
 // unknown.
 //
-// anyUnknown reports that an earlier attempt already had an unknown outcome:
-// a later not-applied answer (e.g. 503 on the last retry) cannot resolve it.
+// The outcome is the most uncertain stage across all attempts. anyUnknown
+// reports that an earlier attempt may have reached the server (it was sent,
+// or its response was lost): a later not-applied answer (e.g. 503 on the last
+// retry) or a later failure before send (e.g. a dial error) cannot resolve
+// it. Only when every attempt failed before sending is the error not-sent.
 func outcomeUnknownError(ctx context.Context, resp *http.Response, err, mapped error, anyUnknown bool) error {
 	if mapped == nil {
 		return nil

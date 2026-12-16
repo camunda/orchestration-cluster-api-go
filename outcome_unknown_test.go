@@ -339,3 +339,35 @@ func TestCreateDeadlineBeforeSendNotUnknown(t *testing.T) {
 		t.Errorf("err = %v, want a not-sent error", err)
 	}
 }
+
+// Attempt 1 times out waiting for the response (sent), attempt 2 fails to
+// dial (not sent): the first attempt may have reached the server, so the
+// call reports an unknown outcome, not a not-sent error.
+func TestCreateUnknownThenDialFailureIsUnknown(t *testing.T) {
+	t.Setenv("CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME", "")
+	done := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-done:
+		}
+	}))
+	defer srv.Close()
+	defer close(done)
+	var dials atomic.Int32
+	tr := &http.Transport{ResponseHeaderTimeout: 50 * time.Millisecond, DialContext: func(ctx context.Context, n, a string) (net.Conn, error) {
+		if dials.Add(1) == 1 {
+			return (&net.Dialer{}).DialContext(ctx, n, a)
+		}
+		return nil, errors.New("dial: connection refused")
+	}}
+	c := newCreateClient(t, srv.URL, WithTransport(tr), WithRetryUnknownOutcome(true),
+		WithRetry(RetryConfig{MaxAttempts: 2, BaseDelay: time.Millisecond, MaxDelay: time.Millisecond}))
+	err := create(context.Background(), c)
+	if !errors.Is(err, ErrOutcomeUnknown) {
+		t.Errorf("err = %v, want outcome unknown", err)
+	}
+	if dials.Load() != 2 {
+		t.Errorf("%d dials, want 2", dials.Load())
+	}
+}
