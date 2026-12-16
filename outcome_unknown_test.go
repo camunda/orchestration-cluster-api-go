@@ -156,3 +156,49 @@ func TestRetryUnknownOutcomeEnvInvalid(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func slowCreateServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var n atomic.Int32
+	done := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		n.Add(1)
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+		}
+	}))
+	t.Cleanup(func() { close(done); srv.Close() })
+	return srv, &n
+}
+
+func TestCreateTimeoutAfterSendIsUnknown(t *testing.T) {
+	t.Setenv("CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME", "")
+	t.Run("ctx deadline", func(t *testing.T) {
+		srv, n := slowCreateServer(t)
+		c := newCreateClient(t, srv.URL)
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancel()
+		err := create(ctx, c)
+		var ou *OutcomeUnknownError
+		if !errors.As(err, &ou) {
+			t.Fatalf("err = %v, want *OutcomeUnknownError", err)
+		}
+		if got := n.Load(); got != 1 {
+			t.Errorf("%d attempts, want 1", got)
+		}
+	})
+	t.Run("client timeout", func(t *testing.T) {
+		srv, n := slowCreateServer(t)
+		c := newCreateClient(t, srv.URL, WithHTTPClient(&http.Client{Timeout: 200 * time.Millisecond}))
+		err := create(context.Background(), c)
+		var ou *OutcomeUnknownError
+		if !errors.As(err, &ou) {
+			t.Fatalf("err = %v, want *OutcomeUnknownError", err)
+		}
+		if got := n.Load(); got != 1 {
+			t.Errorf("%d attempts, want 1", got)
+		}
+	})
+}

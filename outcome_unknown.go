@@ -52,7 +52,9 @@ func ContextWithRetryUnknownOutcome(ctx context.Context, on bool) context.Contex
 
 // outcomeUnknownError wraps mapped (the error for resp/err) in an
 // *OutcomeUnknownError when the evidence leaves the outcome unknown.
-// Cancellation by the caller's context is reported as is.
+// Pre-send failures and cancellation by the caller are reported as is; a
+// deadline or client timeout after the request was sent leaves the outcome
+// unknown.
 func outcomeUnknownError(ctx context.Context, resp *http.Response, err, mapped error) error {
 	if mapped == nil {
 		return nil
@@ -63,7 +65,7 @@ func outcomeUnknownError(ctx context.Context, resp *http.Response, err, mapped e
 		}
 		return mapped
 	}
-	if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || retry.IsPreSendError(err) {
+	if retry.IsPreSendError(err) || errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
 		return mapped
 	}
 	return &OutcomeUnknownError{Err: mapped}
