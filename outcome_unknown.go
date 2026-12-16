@@ -1,0 +1,70 @@
+package camunda
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
+)
+
+// ErrOutcomeUnknown matches (errors.Is) every *OutcomeUnknownError.
+var ErrOutcomeUnknown = errors.New("camunda: outcome unknown")
+
+// OutcomeUnknownError is returned by a non-idempotent call (CreateProcessInstance)
+// whose outcome is unknown: the server answered 500, 502, 504 (the gateway's
+// DEADLINE_EXCEEDED) or another 5xx except 503, or the request timed out or
+// the connection was reset after it was sent. The operation may have been
+// applied (the process instance may exist), so the SDK does not resend it
+// unless retryUnknownOutcome is on. Reconcile, e.g. by searching for the
+// instance, before trying again.
+//
+// It is distinct from *APIError, but still unwraps to the *APIError for Status
+// (when a response arrived) and to the transport error, so errors.As and
+// StatusCode keep working. Its Kind is "outcome-unknown".
+type OutcomeUnknownError struct {
+	// Status is the HTTP status received, 0 when no response arrived.
+	Status int
+	// Err is the underlying error (an *APIError, *ResponseBodyError or transport error).
+	Err error
+}
+
+// Kind returns "outcome-unknown".
+func (e *OutcomeUnknownError) Kind() string { return "outcome-unknown" }
+
+func (e *OutcomeUnknownError) Error() string {
+	if e.Status != 0 {
+		return fmt.Sprintf("camunda: outcome unknown (HTTP %d); the operation may have been applied: %v", e.Status, e.Err)
+	}
+	return fmt.Sprintf("camunda: outcome unknown (request sent, no response); the operation may have been applied: %v", e.Err)
+}
+
+// Unwrap returns the underlying error and ErrOutcomeUnknown.
+func (e *OutcomeUnknownError) Unwrap() []error { return []error{e.Err, ErrOutcomeUnknown} }
+
+// ContextWithRetryUnknownOutcome returns a context that overrides the client's
+// retryUnknownOutcome setting (and CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME) for calls
+// made with it.
+func ContextWithRetryUnknownOutcome(ctx context.Context, on bool) context.Context {
+	return retry.WithRetryUnknownOutcome(ctx, on)
+}
+
+// outcomeUnknownError wraps mapped (the error for resp/err) in an
+// *OutcomeUnknownError when the evidence leaves the outcome unknown.
+// Cancellation by the caller's context is reported as is.
+func outcomeUnknownError(ctx context.Context, resp *http.Response, err, mapped error) error {
+	if mapped == nil {
+		return nil
+	}
+	if resp != nil {
+		if retry.IsUnknownOutcomeStatus(resp.StatusCode) {
+			return &OutcomeUnknownError{Status: resp.StatusCode, Err: mapped}
+		}
+		return mapped
+	}
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || retry.IsPreSendError(err) {
+		return mapped
+	}
+	return &OutcomeUnknownError{Err: mapped}
+}

@@ -275,6 +275,15 @@ func (c *CamundaClient) falconProducer(caps *falcon.Caps) (*falcon.Producer, err
 //
 // The variadic request-builder options apply only on the REST path.
 //
+// A create is not idempotent. On REST, when its outcome is unknown (HTTP 500,
+// 502, 504 or another 5xx except 503, or a timeout or connection reset after
+// the request was sent) it is not resent and an *OutcomeUnknownError is
+// returned, so the caller can reconcile (e.g. search for the instance) before
+// trying again. 429, 503 and failures before the send are still retried. Opt
+// in to resending with Config.RetryUnknownOutcome
+// (CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME, WithRetryUnknownOutcome) or per call
+// with ContextWithRetryUnknownOutcome.
+//
 // Example:
 //
 //	instruction := camunda.ProcessInstanceCreationInstructionByIdAsProcessInstanceCreationInstruction(
@@ -303,7 +312,7 @@ func (c *CamundaClient) CreateProcessInstance(ctx context.Context, body ProcessI
 		req = req.ProcessInstanceCreationInstruction(c.withDefaultTenantProcessInstanceCreation(*b))
 	}
 	value, resp, err := req.Execute()
-	return value, c.wrapError(resp, err)
+	return value, outcomeUnknownError(ctx, resp, err, c.wrapError(resp, err))
 }
 
 // falconCreateFields are the creation-instruction fields the command stream carries.

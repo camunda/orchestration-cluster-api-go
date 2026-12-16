@@ -58,6 +58,17 @@ type Transport struct {
 	// policy.
 	NonIdempotent func(*http.Request) bool
 
+	// UnknownOutcomeGuarded marks non-idempotent requests (process-instance
+	// creation) that are not resent after an unknown outcome (500, 502, 504 or
+	// another 5xx except 503, or a transport error after the request was sent),
+	// unless RetryUnknownOutcome (or the per-call override on the request
+	// context, see WithRetryUnknownOutcome) allows it. Not-applied failures
+	// (429, 503, a failure before send) are retried as usual.
+	UnknownOutcomeGuarded func(*http.Request) bool
+	// RetryUnknownOutcome is the client-wide opt-in to resend guarded requests
+	// after an unknown outcome, within the normal attempt budget.
+	RetryUnknownOutcome bool
+
 	// OnSettled, if set, is called when a job-command retry got status (404, or
 	// 409 on a fenced command) and was treated as done after attempts requests.
 	OnSettled func(req *http.Request, status, attempts int)
@@ -226,6 +237,8 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return t.jobCommandRoundTrip(req, max)
 	}
 
+	guarded := t.UnknownOutcomeGuarded != nil && t.UnknownOutcomeGuarded(req) && !t.retryUnknown(req)
+
 	var lastResp *http.Response
 	var lastErr error
 	var delay time.Duration
@@ -256,6 +269,9 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 			if !isRetryableErr(err) {
 				return nil, err
 			}
+			if guarded && !IsPreSendError(err) {
+				return nil, err
+			}
 			d := contract.Step(t.stepInput(contract.Ordinary, attempt, max, 0, true))
 			if d.Action != contract.ActionRetry {
 				return nil, err
@@ -267,6 +283,9 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		// A 504 that reports the end of a probe is terminal: the kernel sees
 		// only the status, the adapter reads the problem title.
 		if isTerminalGatewayTimeout(resp) {
+			return resp, nil
+		}
+		if guarded && IsUnknownOutcomeStatus(resp.StatusCode) {
 			return resp, nil
 		}
 		d := contract.Step(t.stepInput(contract.Ordinary, attempt, max, resp.StatusCode, true))

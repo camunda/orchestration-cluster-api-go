@@ -133,13 +133,15 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 	}
 
 	rt := transport.New(transport.Options{
-		Base:          base,
-		Auth:          authT,
-		Retry:         retry.Config{MaxAttempts: cfg.Retry.MaxAttempts, BaseDelay: cfg.Retry.BaseDelay, MaxDelay: cfg.Retry.MaxDelay},
-		Backpressure:  bp,
-		Exempt:        exemptDrainOps,
-		NonIdempotent: isJobCommand,
-		OnSettled:     func(req *http.Request, status, attempts int) { logJobCommandSettled(cc.logger, req, status, attempts) },
+		Base:                  base,
+		Auth:                  authT,
+		Retry:                 retry.Config{MaxAttempts: cfg.Retry.MaxAttempts, BaseDelay: cfg.Retry.BaseDelay, MaxDelay: cfg.Retry.MaxDelay},
+		Backpressure:          bp,
+		Exempt:                exemptDrainOps,
+		NonIdempotent:         isJobCommand,
+		UnknownOutcomeGuarded: isProcessInstanceCreation,
+		RetryUnknownOutcome:   cfg.RetryUnknownOutcome,
+		OnSettled:             func(req *http.Request, status, attempts int) { logJobCommandSettled(cc.logger, req, status, attempts) },
 	}, clk, rnd)
 
 	oc := camundaapi.NewConfiguration()
@@ -483,6 +485,17 @@ func isJobCommand(req *http.Request) bool {
 		return false
 	}
 	return isJobCommandPath(req.URL.Path)
+}
+
+// isProcessInstanceCreation matches POST /process-instances, the
+// non-idempotent create that is not resent after an unknown outcome unless
+// retryUnknownOutcome allows it.
+func isProcessInstanceCreation(req *http.Request) bool {
+	if req.Method != http.MethodPost {
+		return false
+	}
+	segs := strings.Split(strings.TrimSuffix(req.URL.Path, "/"), "/")
+	return len(segs) > 0 && segs[len(segs)-1] == "process-instances"
 }
 
 // isJobCommandPath matches the final path segments /jobs/{key}/{command}, so a

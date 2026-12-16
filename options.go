@@ -106,6 +106,15 @@ func WithRetry(rc RetryConfig) Option {
 	return func(c *Config) { c.Retry = rc }
 }
 
+// WithRetryUnknownOutcome sets the client-wide retryUnknownOutcome setting,
+// overriding CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME. When on, a process-instance
+// create is resent after an unknown outcome (500, 502, 504, or a timeout or
+// reset after send) within the retry budget; it may then create a duplicate
+// instance. Off by default. ContextWithRetryUnknownOutcome overrides it per call.
+func WithRetryUnknownOutcome(on bool) Option {
+	return func(c *Config) { c.RetryUnknownOutcome = on }
+}
+
 // WithJobCommandRetry sets the client-wide job-command retry configuration,
 // overriding CAMUNDA_JOB_COMMAND_RETRY_UNFENCED and
 // CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS. An empty mode means
