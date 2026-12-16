@@ -195,7 +195,7 @@ jobs:
       contents: read
       security-events: read
       id-token: write # Vault login in the gate's read-only collect job
-    uses: camunda/sdk-infra/.github/workflows/sdk-security-gate.yml@c28b71107d6148400515f84f103c58637ed1ddb8 # v1
+    uses: camunda/sdk-infra/.github/workflows/sdk-security-gate.yml@ed9759bd5f3907fec6665287891c586cbd79adf0 # v1
     with:
       override-reason: ${{ vars.SECURITY_GATE_OVERRIDE_REASON }}
       override-expires: ${{ vars.SECURITY_GATE_OVERRIDE_EXPIRES }}
@@ -274,7 +274,7 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: camunda/sdk-infra/.github/workflows/sdk-slack-notify.yml@c28b71107d6148400515f84f103c58637ed1ddb8 # v1
+    uses: camunda/sdk-infra/.github/workflows/sdk-slack-notify.yml@ed9759bd5f3907fec6665287891c586cbd79adf0 # v1
     with:
       repo-name: orchestration-cluster-api-go
       workflow-name: Release
@@ -296,7 +296,7 @@ jobs:
       pull-requests: read    # an earlier fix PR that is still open
       copilot-requests: write
       id-token: write        # Vault JWT for the App key that opens the fix PR
-    uses: camunda/sdk-infra/.github/workflows/sdk-release-failure-analysis.yml@c28b71107d6148400515f84f103c58637ed1ddb8 # v1
+    uses: camunda/sdk-infra/.github/workflows/sdk-release-failure-analysis.yml@ed9759bd5f3907fec6665287891c586cbd79adf0 # v1
     with:
       repo-name: orchestration-cluster-api-go
       slack-channel-id: ${{ vars.SLACK_SDK_ALERTS_CHANNEL_ID }}
