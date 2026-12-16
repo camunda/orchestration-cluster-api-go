@@ -46,6 +46,19 @@ func WithUnknownOutcomeRecorder(ctx context.Context) (context.Context, *atomic.B
 	return context.WithValue(ctx, unknownRecorderKey{}, &b), &b
 }
 
+// MarkUnknownOutcome records an unknown outcome on ctx's existing recorder,
+// so callers that read that recorder see it; when ctx has no recorder it
+// returns a context carrying a new, already-marked one.
+func MarkUnknownOutcome(ctx context.Context) context.Context {
+	if b, ok := ctx.Value(unknownRecorderKey{}).(*atomic.Bool); ok {
+		b.Store(true)
+		return ctx
+	}
+	c, b := WithUnknownOutcomeRecorder(ctx)
+	b.Store(true)
+	return c
+}
+
 func markUnknownOutcome(ctx context.Context) {
 	if b, ok := ctx.Value(unknownRecorderKey{}).(*atomic.Bool); ok {
 		b.Store(true)

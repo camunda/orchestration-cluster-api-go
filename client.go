@@ -553,9 +553,11 @@ func (r requestRestorer) RoundTrip(req *http.Request) (*http.Response, error) {
 	// 429/503 is never reported as a "not applied" backpressure rejection.
 	if req.Response != nil && req.Method == http.MethodPost {
 		if orig := retry.OriginalRequest(req); orig != nil && orig.URL != nil && isInitiatingCall(orig) {
-			ctx, rec := retry.WithUnknownOutcomeRecorder(req.Context())
-			rec.Store(true)
-			sent = req.WithContext(ctx)
+			// Mark the caller's recorder (not a shadowing one), so the
+			// facade's outcome classification sees the uncertainty too.
+			if ctx := retry.MarkUnknownOutcome(req.Context()); ctx != req.Context() {
+				sent = req.WithContext(ctx)
+			}
 		}
 	}
 	resp, err := base.RoundTrip(sent)

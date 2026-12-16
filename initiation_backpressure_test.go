@@ -387,6 +387,9 @@ func TestInitiatingCallSuppliedClientRedirectThenBackpressureIsUnknown(t *testin
 				if err == nil || errors.Is(err, ErrBackpressure) {
 					t.Errorf("%s supplied client %d→%d: err = %v, must not claim backpressure", name, redirect, st, err)
 				}
+				if name == "createProcessInstance" && !errors.Is(err, ErrOutcomeUnknown) {
+					t.Errorf("%s supplied client %d→%d: err = %v, want ErrOutcomeUnknown", name, redirect, st, err)
+				}
 				if s, ok := StatusCode(err); !ok || s != st {
 					t.Errorf("%s supplied client %d→%d: StatusCode = %d, %v", name, redirect, st, s, ok)
 				}
