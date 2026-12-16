@@ -133,15 +133,17 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 	}
 
 	rt := transport.New(transport.Options{
-		Base:                  base,
-		Auth:                  authT,
-		Retry:                 retry.Config{MaxAttempts: cfg.Retry.MaxAttempts, BaseDelay: cfg.Retry.BaseDelay, MaxDelay: cfg.Retry.MaxDelay},
-		Backpressure:          bp,
-		Exempt:                exemptDrainOps,
-		NonIdempotent:         isJobCommand,
-		UnknownOutcomeGuarded: isProcessInstanceCreation,
-		RetryUnknownOutcome:   cfg.RetryUnknownOutcome,
-		OnSettled:             func(req *http.Request, status, attempts int) { logJobCommandSettled(cc.logger, req, status, attempts) },
+		Base:                        base,
+		Auth:                        authT,
+		Retry:                       retry.Config{MaxAttempts: cfg.Retry.MaxAttempts, BaseDelay: cfg.Retry.BaseDelay, MaxDelay: cfg.Retry.MaxDelay},
+		Backpressure:                bp,
+		Exempt:                      exemptDrainOps,
+		NonIdempotent:               isJobCommand,
+		UnknownOutcomeGuarded:       isProcessInstanceCreation,
+		RetryUnknownOutcome:         cfg.RetryUnknownOutcome,
+		Initiating:                  isInitiatingCall,
+		RetryInitiationBackpressure: cfg.RetryInitiationBackpressure,
+		OnSettled:                   func(req *http.Request, status, attempts int) { logJobCommandSettled(cc.logger, req, status, attempts) },
 	}, clk, rnd)
 
 	oc := camundaapi.NewConfiguration()
@@ -259,6 +261,9 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 			mapped.requestTrace, mapped.requestTraceKnown = retry.FromContext(orig.Context()), true
 		}
 		retry.AttachResponseError(resp, mapped)
+		if retry.IsBackpressureStatus(status) && initiatingResponse(resp) {
+			return &BackpressureError{Status: status, Err: mapped}
+		}
 		return mapped
 	}
 	// A 2xx/3xx with an error (e.g. a truncated body): the command may have
@@ -496,6 +501,38 @@ func isProcessInstanceCreation(req *http.Request) bool {
 	}
 	segs := strings.Split(strings.TrimSuffix(req.URL.Path, "/"), "/")
 	return len(segs) > 0 && segs[len(segs)-1] == "process-instances"
+}
+
+// isInitiatingCall matches the initiating calls: POST /process-instances,
+// /deployments, /messages/publication and /signals/broadcast. On 429 / 503
+// they fail fast with a *BackpressureError unless retryInitiationBackpressure
+// allows a retry.
+func isInitiatingCall(req *http.Request) bool {
+	return req.Method == http.MethodPost && isInitiatingPath(req.URL.Path)
+}
+
+func isInitiatingPath(p string) bool {
+	segs := strings.Split(strings.TrimSuffix(p, "/"), "/")
+	n := len(segs)
+	switch {
+	case n >= 1 && (segs[n-1] == "process-instances" || segs[n-1] == "deployments"):
+		return true
+	case n >= 2 && segs[n-2] == "messages" && segs[n-1] == "publication":
+		return true
+	case n >= 2 && segs[n-2] == "signals" && segs[n-1] == "broadcast":
+		return true
+	}
+	return false
+}
+
+// initiatingResponse reports whether resp answers an initiating call (the
+// original request of a redirect chain).
+func initiatingResponse(resp *http.Response) bool {
+	req := retry.OriginalRequest(resp.Request)
+	if req == nil {
+		req = resp.Request
+	}
+	return req != nil && req.URL != nil && isInitiatingCall(req)
 }
 
 // isJobCommandPath matches the final path segments /jobs/{key}/{command}, so a

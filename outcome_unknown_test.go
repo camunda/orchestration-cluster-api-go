@@ -85,10 +85,10 @@ func TestCreateUnknownOutcomeNotRetried(t *testing.T) {
 	}
 }
 
-func TestCreateNotAppliedStillRetried(t *testing.T) {
+func TestCreateNotAppliedRetriedWithOptIn(t *testing.T) {
 	for _, st := range []int{429, 503} {
 		srv, n := createServer(t, st, st, 200)
-		c := newCreateClient(t, srv.URL)
+		c := newCreateClient(t, srv.URL, WithRetryInitiationBackpressure(true))
 		if err := create(context.Background(), c); err != nil {
 			t.Fatalf("status %d: %v", st, err)
 		}
@@ -241,14 +241,19 @@ func TestCreateOptInRetriesEveryUnknownOutcome(t *testing.T) {
 
 func TestCreateExhaustionAfterUnknownStaysUnknown(t *testing.T) {
 	t.Setenv("CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME", "")
-	srv, n := createServer(t, 504, 503)
-	c := newCreateClient(t, srv.URL, WithRetryUnknownOutcome(true))
-	err := create(context.Background(), c)
-	if !errors.Is(err, ErrOutcomeUnknown) {
-		t.Errorf("err = %v, want ErrOutcomeUnknown", err)
-	}
-	if got := n.Load(); got != 4 {
-		t.Errorf("%d attempts, want 4", got)
+	for _, tc := range []struct {
+		backpressureOptIn bool
+		want              int32
+	}{{false, 2}, {true, 4}} {
+		srv, n := createServer(t, 504, 503)
+		c := newCreateClient(t, srv.URL, WithRetryUnknownOutcome(true), WithRetryInitiationBackpressure(tc.backpressureOptIn))
+		err := create(context.Background(), c)
+		if !errors.Is(err, ErrOutcomeUnknown) || errors.Is(err, ErrBackpressure) {
+			t.Errorf("optIn=%v: err = %v, want ErrOutcomeUnknown only", tc.backpressureOptIn, err)
+		}
+		if got := n.Load(); got != tc.want {
+			t.Errorf("optIn=%v: %d attempts, want %d", tc.backpressureOptIn, got, tc.want)
+		}
 	}
 }
 

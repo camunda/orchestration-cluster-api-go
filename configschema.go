@@ -71,6 +71,7 @@ var ConfigSchema = []ConfigField{
 	{Keys: []string{"CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS"}, Description: "Max transient-error retry attempts."},
 	{Keys: []string{"CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS"}, Description: "Base backoff delay for retries, in milliseconds."},
 	{Keys: []string{"CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS"}, Description: "Max backoff delay for retries, in milliseconds."},
+	{Keys: []string{"CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE"}, Default: "false", Description: "Retry initiating calls (createProcessInstance, deployResource, publishMessage, broadcastSignal) answered 429/503 with the retry backoff and budget: true or false. Off: sent once, fails with a typed backpressure error."},
 	{Keys: []string{"CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME"}, Default: "false", Description: "Resend createProcessInstance after an unknown outcome (500/502/504, or timeout/reset after send): true or false."},
 
 	{Keys: []string{"CAMUNDA_JOB_COMMAND_RETRY_UNFENCED"}, Default: "off", Description: "Retry of failJob/throwError sent without a job lease token after an unknown outcome: off or within-lease."},

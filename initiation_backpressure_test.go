@@ -1,0 +1,182 @@
+package camunda
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+// initiatingServer answers the four initiating calls with the statuses in
+// order (the last repeats), counting the requests per path. A 200 carries a
+// minimal valid body for the operation.
+func initiatingServer(t *testing.T, statuses ...int) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		i := int(n.Add(1)) - 1
+		if i >= len(statuses) {
+			i = len(statuses) - 1
+		}
+		if st := statuses[i]; st != 200 {
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(st)
+			_, _ = io.WriteString(w, `{"title":"RESOURCE_EXHAUSTED"}`)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/process-instances"):
+			_, _ = io.WriteString(w, `{"processDefinitionId":"p","processDefinitionVersion":1,"tenantId":"<default>","variables":{},"processDefinitionKey":"2251799813685249","processInstanceKey":"2251799813685250","tags":[]}`)
+		case strings.HasSuffix(r.URL.Path, "/deployments"):
+			_, _ = io.WriteString(w, `{"deploymentKey":"2251799813685249","tenantId":"<default>","deployments":[]}`)
+		case strings.HasSuffix(r.URL.Path, "/messages/publication"):
+			_, _ = io.WriteString(w, `{"messageKey":"2251799813685249","tenantId":"<default>"}`)
+		case strings.HasSuffix(r.URL.Path, "/signals/broadcast"):
+			_, _ = io.WriteString(w, `{"signalKey":"2251799813685249","tenantId":"<default>"}`)
+		default:
+			_, _ = io.WriteString(w, `{}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &n
+}
+
+var initiatingCalls = map[string]func(context.Context, *CamundaClient) error{
+	"createProcessInstance": create,
+	"deployResource": func(ctx context.Context, c *CamundaClient) error {
+		f, err := os.CreateTemp("", "bp-*.bpmn")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(f.Name())
+		defer f.Close()
+		_, _ = f.WriteString("<definitions/>")
+		_, _ = f.Seek(0, 0)
+		_, err = c.CreateDeployment(ctx, func(r ApiCreateDeploymentRequest) ApiCreateDeploymentRequest {
+			return r.Resources([]*os.File{f})
+		})
+		return err
+	},
+	"publishMessage": func(ctx context.Context, c *CamundaClient) error {
+		_, err := c.PublishMessage(ctx, *NewMessagePublicationRequest("m"))
+		return err
+	},
+	"broadcastSignal": func(ctx context.Context, c *CamundaClient) error {
+		_, err := c.BroadcastSignal(ctx, *NewSignalBroadcastRequest("s"))
+		return err
+	},
+}
+
+func TestInitiatingCallBackpressureFailsFastByDefault(t *testing.T) {
+	t.Setenv("CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE", "")
+	for name, call := range initiatingCalls {
+		for _, st := range []int{429, 503} {
+			srv, n := initiatingServer(t, st, 200)
+			c := newCreateClient(t, srv.URL)
+			err := call(context.Background(), c)
+			if got := n.Load(); got != 1 {
+				t.Errorf("%s %d: %d attempts, want 1", name, st, got)
+			}
+			var be *BackpressureError
+			if !errors.As(err, &be) || !errors.Is(err, ErrBackpressure) || be.Kind() != "backpressure" || be.Status != st {
+				t.Errorf("%s %d: err = %#v, want *BackpressureError", name, st, err)
+			}
+			if errors.Is(err, ErrOutcomeUnknown) {
+				t.Errorf("%s %d: backpressure must not be an unknown outcome", name, st)
+			}
+			if s, ok := StatusCode(err); !ok || s != st {
+				t.Errorf("%s %d: StatusCode = %d, %v", name, st, s, ok)
+			}
+			var api *APIError
+			if !errors.As(err, &api) {
+				t.Errorf("%s %d: does not unwrap to *APIError", name, st)
+			}
+		}
+	}
+}
+
+func TestInitiatingCallBackpressureOptInRetries(t *testing.T) {
+	t.Setenv("CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE", "")
+	for name, call := range initiatingCalls {
+		srv, n := initiatingServer(t, 503, 429, 200)
+		c := newCreateClient(t, srv.URL, WithRetryInitiationBackpressure(true))
+		if err := call(context.Background(), c); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := n.Load(); got != 3 {
+			t.Errorf("%s: %d attempts, want 3", name, got)
+		}
+	}
+}
+
+func TestInitiatingCallBackpressureOptInExhausted(t *testing.T) {
+	t.Setenv("CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE", "")
+	for name, call := range initiatingCalls {
+		srv, n := initiatingServer(t, 503)
+		c := newCreateClient(t, srv.URL, WithRetryInitiationBackpressure(true))
+		err := call(context.Background(), c)
+		if got := n.Load(); got != 4 {
+			t.Errorf("%s: %d attempts, want 4 (maxRetries)", name, got)
+		}
+		if !errors.Is(err, ErrBackpressure) || errors.Is(err, ErrOutcomeUnknown) {
+			t.Errorf("%s: err = %v, want *BackpressureError", name, err)
+		}
+	}
+}
+
+func TestInitiationBackpressureEnvAndOverride(t *testing.T) {
+	on, off := true, false
+	for _, tc := range []struct {
+		env      string
+		opt      *bool
+		override *bool
+		want     int32
+	}{
+		{"", nil, nil, 1},
+		{"true", nil, nil, 2},
+		{"true", &off, nil, 1},
+		{"false", &on, nil, 2},
+		{"true", nil, &off, 1},
+		{"", nil, &on, 2},
+	} {
+		t.Setenv("CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE", tc.env)
+		srv, n := initiatingServer(t, 429, 200)
+		var opts []Option
+		if tc.opt != nil {
+			opts = append(opts, WithRetryInitiationBackpressure(*tc.opt))
+		}
+		c := newCreateClient(t, srv.URL, opts...)
+		ctx := context.Background()
+		if tc.override != nil {
+			ctx = ContextWithRetryInitiationBackpressure(ctx, *tc.override)
+		}
+		_ = create(ctx, c)
+		if got := n.Load(); got != tc.want {
+			t.Errorf("env=%q opt=%v override=%v: %d attempts, want %d", tc.env, tc.opt, tc.override, got, tc.want)
+		}
+	}
+}
+
+func TestInitiationBackpressureEnvInvalid(t *testing.T) {
+	t.Setenv("CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE", "maybe")
+	if _, err := New(WithRestAddress("http://127.0.0.1:1"), WithBearerToken(testBearerToken)); !errors.Is(err, ErrConfig) {
+		t.Errorf("err = %v, want ErrConfig", err)
+	}
+}
+
+func TestNonInitiatingCallBackpressureStillRetried(t *testing.T) {
+	t.Setenv("CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE", "")
+	srv, n := initiatingServer(t, 503, 429, 200)
+	c := newCreateClient(t, srv.URL)
+	_, err := c.GetTopology(context.Background())
+	if got := n.Load(); got != 3 {
+		t.Errorf("topology: %d attempts, want 3 (err %v)", got, err)
+	}
+}

@@ -40,6 +40,10 @@ type Options struct {
 	// layer; see retry.Transport.UnknownOutcomeGuarded.
 	UnknownOutcomeGuarded func(*http.Request) bool
 	RetryUnknownOutcome   bool
+	// Initiating and RetryInitiationBackpressure are passed to the retry
+	// layer; see retry.Transport.Initiating.
+	Initiating                  func(*http.Request) bool
+	RetryInitiationBackpressure bool
 	// OnSettled is passed to retry.Transport.OnSettled.
 	OnSettled func(req *http.Request, status, attempts int)
 }
@@ -58,7 +62,8 @@ func New(o Options, clock retry.Clock, random retry.Random) http.RoundTripper {
 		inner = o.Auth
 	}
 	inner = &retry.Transport{Base: inner, Cfg: o.Retry, Clock: clock, Random: random, NonIdempotent: o.NonIdempotent, OnSettled: o.OnSettled,
-		UnknownOutcomeGuarded: o.UnknownOutcomeGuarded, RetryUnknownOutcome: o.RetryUnknownOutcome}
+		UnknownOutcomeGuarded: o.UnknownOutcomeGuarded, RetryUnknownOutcome: o.RetryUnknownOutcome,
+		Initiating: o.Initiating, RetryInitiationBackpressure: o.RetryInitiationBackpressure}
 	if o.Backpressure != nil {
 		inner = &BackpressureTransport{Base: inner, Mgr: o.Backpressure, Exempt: o.Exempt}
 	}

@@ -236,6 +236,7 @@ precedence over both.
 | `CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS` | — | Max transient-error retry attempts. |
 | `CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS` | — | Base backoff delay for retries, in milliseconds. |
 | `CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS` | — | Max backoff delay for retries, in milliseconds. |
+| `CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE` | `false` | Retry initiating calls (`CreateProcessInstance`, `CreateDeployment`, `PublishMessage`, `BroadcastSignal`) answered 429 or 503, with the `CAMUNDA_SDK_RETRY_*` backoff and budget. Off: the call is sent once and fails with `*camunda.BackpressureError` (`errors.Is(err, camunda.ErrBackpressure)`). Override per client with `camunda.WithRetryInitiationBackpressure`, per call with `camunda.ContextWithRetryInitiationBackpressure`. |
 | `CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME` | `false` | Resend `CreateProcessInstance` after an unknown outcome (500/502/504, or a timeout or reset after send). Off: the call fails with `*camunda.OutcomeUnknownError` after one attempt. Override per call with `camunda.ContextWithRetryUnknownOutcome`. |
 | `CAMUNDA_JOB_COMMAND_RETRY_UNFENCED` | `off` | Retry of `failJob`/`throwError` sent without a job lease token after an unknown outcome: `off` or `within-lease`. See [Job commands](#job-commands-complete-fail-throw-error). |
 | `CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS` | `2000` | With `within-lease`, stop retrying this many milliseconds before the job deadline. |
@@ -747,6 +748,23 @@ client, err := camunda.New(
 Only transient failures are retried. A `400`, `403`, or `404` is returned to you
 immediately — retrying a request the server has definitively rejected wastes time
 and hides the real error.
+
+### Initiating calls on 429 / 503 (fail fast)
+
+Initiating calls — `CreateProcessInstance`, `CreateDeployment` (deployResource),
+`PublishMessage` and `BroadcastSignal` — **fail fast** on backpressure by default:
+a `429` or `503` answer is not retried. The call is sent once and returns a
+`*camunda.BackpressureError` (`errors.Is(err, camunda.ErrBackpressure)`), distinct
+from a terminal `*camunda.APIError` and from `*camunda.OutcomeUnknownError`. The
+server did not apply the request, so the application decides whether to slow
+down, shed or retry: the SDK keeps no hidden queue on the producer path.
+
+To have the SDK retry them with the normal retry backoff and budget, opt in with
+`CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE=true`, `camunda.WithRetryInitiationBackpressure(true)`
+per client, or `camunda.ContextWithRetryInitiationBackpressure(ctx, true)` per call
+(the per-call override wins). When the budget is spent the call still returns a
+`*camunda.BackpressureError`. Other calls, job commands and the unknown-outcome
+rule for creates are unchanged.
 
 ### Job commands (complete, fail, throw error)
 

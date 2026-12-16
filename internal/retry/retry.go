@@ -69,6 +69,17 @@ type Transport struct {
 	// after an unknown outcome, within the normal attempt budget.
 	RetryUnknownOutcome bool
 
+	// Initiating marks initiating calls (createProcessInstance, deployResource,
+	// publishMessage, broadcastSignal). On 429 / 503 they fail fast: they are
+	// sent once and the backpressure answer is returned (decision
+	// initiate.fail-fast), unless RetryInitiationBackpressure (or the per-call
+	// override, see WithRetryInitiationBackpressure) opts in to retrying them
+	// with the normal backoff and budget (initiate.retry-backpressure).
+	Initiating func(*http.Request) bool
+	// RetryInitiationBackpressure is the client-wide opt-in to retry initiating
+	// calls on 429 / 503.
+	RetryInitiationBackpressure bool
+
 	// OnSettled, if set, is called when a job-command retry got status (404, or
 	// 409 on a fenced command) and was treated as done after attempts requests.
 	OnSettled func(req *http.Request, status, attempts int)
@@ -242,6 +253,8 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	unknownEligible := t.UnknownOutcomeGuarded != nil && (t.UnknownOutcomeGuarded(req) || redirectOfJobCommand(req, t.UnknownOutcomeGuarded))
 	optedIn := unknownEligible && t.retryUnknown(req)
 	guarded := unknownEligible && !optedIn
+	failFastBackpressure := t.Initiating != nil && (t.Initiating(req) || redirectOfJobCommand(req, t.Initiating)) &&
+		!t.retryInitiationBackpressure(req)
 
 	var lastResp *http.Response
 	var lastErr error
@@ -313,6 +326,9 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 			return resp, nil
 		}
 		status := resp.StatusCode
+		if failFastBackpressure && IsBackpressureStatus(status) {
+			return resp, nil
+		}
 		if unknownEligible && IsUnknownOutcomeStatus(status) {
 			markUnknownOutcome(ctx)
 			if guarded {

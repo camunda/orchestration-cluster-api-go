@@ -280,10 +280,16 @@ func (c *CamundaClient) falconProducer(caps *falcon.Caps) (*falcon.Producer, err
 // 502, 504 or another 5xx except 503, or a timeout or connection reset after
 // the request was sent) it is not resent and an *OutcomeUnknownError is
 // returned, so the caller can reconcile (e.g. search for the instance) before
-// trying again. 429, 503 and failures before the send are still retried. Opt
+// trying again. Failures before the send are still retried. Opt
 // in to resending with Config.RetryUnknownOutcome
 // (CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME, WithRetryUnknownOutcome) or per call
 // with ContextWithRetryUnknownOutcome.
+//
+// A create answered 429 or 503 (backpressure) is not retried by default: it is
+// sent once and a *BackpressureError is returned. Opt in to retrying it with
+// the Retry backoff and budget with Config.RetryInitiationBackpressure
+// (CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE, WithRetryInitiationBackpressure)
+// or per call with ContextWithRetryInitiationBackpressure.
 //
 // Example:
 //
