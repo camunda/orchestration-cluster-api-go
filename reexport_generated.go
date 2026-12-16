@@ -188,6 +188,9 @@ type ApiSuspendBatchOperationRequest = camundaapi.ApiSuspendBatchOperationReques
 // Fields and methods are documented on [camundaapi.CaseAPIService].
 type CaseAPIService = camundaapi.CaseAPIService
 
+// Fields and methods are documented on [camundaapi.ApiGetCaseRequest].
+type ApiGetCaseRequest = camundaapi.ApiGetCaseRequest
+
 // Fields and methods are documented on [camundaapi.ApiSearchCasesRequest].
 type ApiSearchCasesRequest = camundaapi.ApiSearchCasesRequest
 
@@ -11522,6 +11525,7 @@ const (
 	JOBKINDENUM_EXECUTION_LISTENER JobKindEnum = "EXECUTION_LISTENER"
 	JOBKINDENUM_TASK_LISTENER      JobKindEnum = "TASK_LISTENER"
 	JOBKINDENUM_AD_HOC_SUB_PROCESS JobKindEnum = "AD_HOC_SUB_PROCESS"
+	JOBKINDENUM_CALL_ACTIVITY_STUB JobKindEnum = "CALL_ACTIVITY_STUB"
 )
 
 // All allowed values of JobKindEnum enum

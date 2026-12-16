@@ -24,6 +24,7 @@ const (
 	JOBKINDENUM_EXECUTION_LISTENER JobKindEnum = "EXECUTION_LISTENER"
 	JOBKINDENUM_TASK_LISTENER      JobKindEnum = "TASK_LISTENER"
 	JOBKINDENUM_AD_HOC_SUB_PROCESS JobKindEnum = "AD_HOC_SUB_PROCESS"
+	JOBKINDENUM_CALL_ACTIVITY_STUB JobKindEnum = "CALL_ACTIVITY_STUB"
 )
 
 // All allowed values of JobKindEnum enum
@@ -32,6 +33,7 @@ var AllowedJobKindEnumEnumValues = []JobKindEnum{
 	"EXECUTION_LISTENER",
 	"TASK_LISTENER",
 	"AD_HOC_SUB_PROCESS",
+	"CALL_ACTIVITY_STUB",
 }
 
 func (v *JobKindEnum) UnmarshalJSON(src []byte) error {
