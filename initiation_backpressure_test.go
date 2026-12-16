@@ -358,3 +358,39 @@ func TestInitiatingCallTruncatedRedirectThenBackpressureIsNotBackpressure(t *tes
 		}
 	}
 }
+
+// With a user-supplied http.Client the SDK cannot track redirect bodies, so
+// any redirect hop of an initiating POST leaves the outcome unknown: a later
+// 429/503 must not be reported as backpressure (not applied).
+func TestInitiatingCallSuppliedClientRedirectThenBackpressureIsUnknown(t *testing.T) {
+	for name, call := range initiatingCalls {
+		for _, redirect := range []int{307, 308} {
+			for _, st := range []int{429, 503} {
+				var hops atomic.Int32
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					_, _ = io.Copy(io.Discard, r.Body)
+					if !strings.HasPrefix(r.URL.Path, "/moved") {
+						http.Redirect(w, r, "/moved"+r.URL.Path, redirect)
+						return
+					}
+					hops.Add(1)
+					w.Header().Set("Content-Type", "application/problem+json")
+					w.WriteHeader(st)
+					_, _ = io.WriteString(w, `{"title":"RESOURCE_EXHAUSTED"}`)
+				}))
+				c := newCreateClient(t, srv.URL, WithHTTPClient(&http.Client{}))
+				err := call(context.Background(), c)
+				srv.Close()
+				if hops.Load() == 0 {
+					t.Fatalf("%s %d→%d: redirect not followed: %v", name, redirect, st, err)
+				}
+				if err == nil || errors.Is(err, ErrBackpressure) {
+					t.Errorf("%s supplied client %d→%d: err = %v, must not claim backpressure", name, redirect, st, err)
+				}
+				if s, ok := StatusCode(err); !ok || s != st {
+					t.Errorf("%s supplied client %d→%d: StatusCode = %d, %v", name, redirect, st, s, ok)
+				}
+			}
+		}
+	}
+}

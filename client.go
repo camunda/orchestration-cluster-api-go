@@ -546,9 +546,21 @@ func (r requestRestorer) RoundTrip(req *http.Request) (*http.Response, error) {
 	if base == nil {
 		base = http.DefaultTransport
 	}
-	resp, err := base.RoundTrip(req)
-	if resp != nil && resp.Request == nil {
-		resp.Request = req
+	sent := req
+	// A supplied client's redirect hops are followed without the SDK's
+	// redirect-body tracking, so an earlier hop of an initiating POST may
+	// have been applied: record the hop's outcome as unknown, so a later
+	// 429/503 is never reported as a "not applied" backpressure rejection.
+	if req.Response != nil && req.Method == http.MethodPost {
+		if orig := retry.OriginalRequest(req); orig != nil && orig.URL != nil && isInitiatingCall(orig) {
+			ctx, rec := retry.WithUnknownOutcomeRecorder(req.Context())
+			rec.Store(true)
+			sent = req.WithContext(ctx)
+		}
+	}
+	resp, err := base.RoundTrip(sent)
+	if resp != nil && (resp.Request == nil || resp.Request == req) {
+		resp.Request = sent
 	}
 	return resp, err
 }
