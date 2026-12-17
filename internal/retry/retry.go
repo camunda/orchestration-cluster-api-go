@@ -241,6 +241,9 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		max = 1
 	}
 	ctx := req.Context()
+	if singleAttemptRequested(ctx) {
+		max = 1
+	}
 
 	// A redirect hop of a job command (http.Client sends it with the
 	// redirect as req.Response) is the same non-idempotent command, whatever
