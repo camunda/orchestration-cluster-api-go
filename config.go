@@ -291,6 +291,13 @@ type Config struct {
 	// (CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME). A per-call override
 	// (ContextWithRetryUnknownOutcome) wins.
 	RetryUnknownOutcome bool
+	// RetryInitiationBackpressure retries initiating calls (CreateProcessInstance,
+	// CreateDeployment, PublishMessage, BroadcastSignal) answered 429 or 503,
+	// with the Retry backoff and budget. Off by default: such a call is sent
+	// once and fails with a *BackpressureError
+	// (CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE). A per-call override
+	// (ContextWithRetryInitiationBackpressure) wins.
+	RetryInitiationBackpressure bool
 	// JobCommandRetry configures retries of complete/fail/throw-error.
 	JobCommandRetry JobCommandRetryConfig
 	TLS             TLSConfig
@@ -337,6 +344,9 @@ type Config struct {
 // LoadConfig resolves configuration from environment variables, applies opts
 // (which take precedence over the environment), and validates the result.
 func LoadConfig(opts ...Option) (*Config, error) {
+	if err := checkUnknownRetryKeys(os.Environ()); err != nil {
+		return nil, err
+	}
 	return loadConfig(os.Getenv, nil, opts...)
 }
 
@@ -441,6 +451,10 @@ func resolveFromEnv(getenv func(string) string, overrides map[string]string) (*C
 		return nil, err
 	}
 	cfg.RetryUnknownOutcome, err = parseStrictBool(get("CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME"), "CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME")
+	if err != nil {
+		return nil, err
+	}
+	cfg.RetryInitiationBackpressure, err = parseStrictBool(get("CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE"), "CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE")
 	if err != nil {
 		return nil, err
 	}

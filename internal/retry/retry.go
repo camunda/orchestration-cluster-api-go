@@ -14,6 +14,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
@@ -68,6 +69,17 @@ type Transport struct {
 	// RetryUnknownOutcome is the client-wide opt-in to resend guarded requests
 	// after an unknown outcome, within the normal attempt budget.
 	RetryUnknownOutcome bool
+
+	// Initiating marks initiating calls (createProcessInstance, deployResource,
+	// publishMessage, broadcastSignal). On 429 / 503 they fail fast: they are
+	// sent once and the backpressure answer is returned (decision
+	// initiate.fail-fast), unless RetryInitiationBackpressure (or the per-call
+	// override, see WithRetryInitiationBackpressure) opts in to retrying them
+	// with the normal backoff and budget (initiate.retry-backpressure).
+	Initiating func(*http.Request) bool
+	// RetryInitiationBackpressure is the client-wide opt-in to retry initiating
+	// calls on 429 / 503.
+	RetryInitiationBackpressure bool
 
 	// OnSettled, if set, is called when a job-command retry got status (404, or
 	// 409 on a fenced command) and was treated as done after attempts requests.
@@ -242,6 +254,21 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	unknownEligible := t.UnknownOutcomeGuarded != nil && (t.UnknownOutcomeGuarded(req) || redirectOfJobCommand(req, t.UnknownOutcomeGuarded))
 	optedIn := unknownEligible && t.retryUnknown(req)
 	guarded := unknownEligible && !optedIn
+	// Only a POST hop is the initiating call: a redirect that turned it into a
+	// GET (301/302/303) may follow an applied POST.
+	failFastBackpressure := req.Method == http.MethodPost && t.Initiating != nil && (t.Initiating(req) || redirectOfJobCommand(req, t.Initiating)) &&
+		!t.retryInitiationBackpressure(req)
+	// An initiating call that is not a guarded create may be retried after an
+	// attempt whose outcome is unknown (a sent transport error, a 500/502/504).
+	// Record that on the request context so a later 429/503 is not reported
+	// as a definitive "not applied" backpressure rejection.
+	initiating := req.Method == http.MethodPost && t.Initiating != nil && (t.Initiating(req) || redirectOfJobCommand(req, t.Initiating))
+	if initiating && !unknownEligible {
+		if _, ok := ctx.Value(unknownRecorderKey{}).(*atomic.Bool); !ok {
+			ctx, _ = WithUnknownOutcomeRecorder(ctx)
+			req = req.WithContext(ctx)
+		}
+	}
 
 	var lastResp *http.Response
 	var lastErr error
@@ -277,10 +304,17 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if resp != nil && resp.Request == nil {
 			resp.Request = req
 		}
+		// A redirect answer to an initiating POST is drained by
+		// net/http.Client before it follows: a body cut short leaves this
+		// hop's outcome unknown, so a later 429/503 is not "not applied".
+		if err == nil && initiating {
+			watchInitiatingRedirectBody(ctx, resp)
+		}
 		if err != nil {
 			lastErr, lastResp = err, nil
-			unknown := unknownEligible && !IsPreSendError(err) && !errors.Is(err, context.Canceled)
-			if unknown {
+			sent := !IsPreSendError(err) && !errors.Is(err, context.Canceled)
+			unknown := unknownEligible && sent
+			if unknown || (initiating && sent) {
 				markUnknownOutcome(ctx)
 			}
 			if guarded && unknown {
@@ -313,6 +347,12 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 			return resp, nil
 		}
 		status := resp.StatusCode
+		if failFastBackpressure && IsBackpressureStatus(status) {
+			return resp, nil
+		}
+		if initiating && !unknownEligible && IsUnknownOutcomeStatus(status) {
+			markUnknownOutcome(ctx)
+		}
 		if unknownEligible && IsUnknownOutcomeStatus(status) {
 			markUnknownOutcome(ctx)
 			if guarded {

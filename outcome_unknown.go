@@ -65,6 +65,11 @@ func outcomeUnknownError(ctx context.Context, resp *http.Response, err, mapped e
 	if mapped == nil {
 		return nil
 	}
+	if be, ok := mapped.(*BackpressureError); ok && anyUnknown {
+		// An earlier attempt may have been applied: the outcome is unknown,
+		// not a backpressure rejection.
+		mapped = be.Err
+	}
 	if resp != nil {
 		status := resp.StatusCode
 		switch {

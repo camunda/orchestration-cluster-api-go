@@ -106,6 +106,17 @@ func WithRetry(rc RetryConfig) Option {
 	return func(c *Config) { c.Retry = rc }
 }
 
+// WithRetryInitiationBackpressure sets the client-wide
+// retryInitiationBackpressure setting, overriding
+// CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE. When on, an initiating call
+// (CreateProcessInstance, CreateDeployment, PublishMessage, BroadcastSignal)
+// answered 429 or 503 is retried with the Retry backoff and budget; a spent
+// budget still returns a *BackpressureError. Off by default: the call is sent
+// once. ContextWithRetryInitiationBackpressure overrides it per call.
+func WithRetryInitiationBackpressure(on bool) Option {
+	return func(c *Config) { c.RetryInitiationBackpressure = on }
+}
+
 // WithRetryUnknownOutcome sets the client-wide retryUnknownOutcome setting,
 // overriding CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME. When on, a process-instance
 // create is resent after an unknown outcome (500, 502, 504, or a timeout or
