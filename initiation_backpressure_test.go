@@ -56,8 +56,8 @@ var initiatingCalls = map[string]func(context.Context, *CamundaClient) error{
 		if err != nil {
 			return err
 		}
-		defer os.Remove(f.Name())
-		defer f.Close()
+		defer func() { _ = os.Remove(f.Name()) }()
+		defer func() { _ = f.Close() }()
 		_, _ = f.WriteString("<definitions/>")
 		_, _ = f.Seek(0, 0)
 		_, err = c.CreateDeployment(ctx, func(r ApiCreateDeploymentRequest) ApiCreateDeploymentRequest {

@@ -21,7 +21,7 @@ func checkUnknownRetryKeys(environ []string) error {
 	var unknown []string
 	for _, kv := range environ {
 		k, v, _ := strings.Cut(kv, "=")
-		if strings.TrimSpace(v) == "" || !(strings.HasPrefix(k, "CAMUNDA_SDK_") || strings.HasPrefix(k, "CAMUNDA_JOB_COMMAND_")) || !strings.Contains(k, "RETRY") || known[k] {
+		if strings.TrimSpace(v) == "" || (!strings.HasPrefix(k, "CAMUNDA_SDK_") && !strings.HasPrefix(k, "CAMUNDA_JOB_COMMAND_")) || !strings.Contains(k, "RETRY") || known[k] {
 			continue
 		}
 		unknown = append(unknown, k)
