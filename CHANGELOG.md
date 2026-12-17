@@ -1,3 +1,10 @@
+# [11.0.0-alpha.49](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.48...v11.0.0-alpha.49) (2026-12-17)
+
+
+### Bug Fixes
+
+* **worker:** back off activation errors per the poll contract ([#406](https://github.com/camunda/orchestration-cluster-api-go/issues/406)) ([eb91fd1](https://github.com/camunda/orchestration-cluster-api-go/commit/eb91fd147d64743545b313317d3d97b1a94ec480)), closes [#403](https://github.com/camunda/orchestration-cluster-api-go/issues/403)
+
 # [11.0.0-alpha.48](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.47...v11.0.0-alpha.48) (2026-12-17)
 
 
