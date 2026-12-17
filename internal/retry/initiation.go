@@ -32,3 +32,18 @@ func (t *Transport) retryInitiationBackpressure(req *http.Request) bool {
 	}
 	return t.RetryInitiationBackpressure
 }
+
+// singleAttemptKey marks a request whose caller owns retries.
+type singleAttemptKey struct{}
+
+// WithSingleAttempt marks ctx so the transport sends each request on it once,
+// with no transport-level retry: the caller (for example the REST job
+// worker's poll loop) owns the backoff and failure accounting.
+func WithSingleAttempt(ctx context.Context) context.Context {
+	return context.WithValue(ctx, singleAttemptKey{}, true)
+}
+
+func singleAttemptRequested(ctx context.Context) bool {
+	on, _ := ctx.Value(singleAttemptKey{}).(bool)
+	return on
+}

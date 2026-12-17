@@ -93,7 +93,8 @@ func (c *stopAfterClock) After(d time.Duration) <-chan time.Time {
 
 // runPollScript runs the REST poll loop against a server that answers the
 // n-th activation with statuses[n-1] (200 is an empty success) and returns the
-// first len(statuses) waits.
+// first len(statuses) waits. The client uses the default retry configuration:
+// activations must bypass transport retries so every failure reaches the loop.
 func runPollScript(t *testing.T, poll time.Duration, statuses []int) []time.Duration {
 	t.Helper()
 	var calls atomic.Int32
@@ -121,8 +122,7 @@ func runPollScript(t *testing.T, poll time.Duration, statuses []int) []time.Dura
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	clock := &stopAfterClock{t: time.Unix(1_000_000, 0), n: len(statuses), cancel: cancel}
-	c, err := New(WithRestAddress(srv.URL), WithNoAuth(), WithLogLevel(LogOff), WithClock(clock), WithRandom(fixedRandom(0)),
-		WithRetry(RetryConfig{MaxAttempts: 1}))
+	c, err := New(WithRestAddress(srv.URL), WithNoAuth(), WithLogLevel(LogOff), WithClock(clock), WithRandom(fixedRandom(0)))
 	if err != nil {
 		t.Fatal(err)
 	}

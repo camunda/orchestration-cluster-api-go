@@ -657,7 +657,9 @@ func (w *JobWorker) activate(ctx context.Context, maxJobs int) ([]camundaapi.Act
 	if w.withLease {
 		req.SetWithLease(true)
 	}
-	result, resp, err := w.client.raw.JobAPI.ActivateJobs(ctx).JobActivationRequest(*req).Execute()
+	// The poll loop owns activation backoff and the transient streak, so a
+	// failure must reach it rather than be retried inside the transport.
+	result, resp, err := w.client.raw.JobAPI.ActivateJobs(retry.WithSingleAttempt(ctx)).JobActivationRequest(*req).Execute()
 	if err != nil {
 		return nil, w.client.wrapError(resp, err)
 	}
