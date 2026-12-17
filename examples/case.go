@@ -1,4 +1,4 @@
-// Case operations: search.
+// Case operations: get and search.
 package examples
 
 import (
@@ -7,6 +7,17 @@ import (
 
 	camunda "github.com/camunda/orchestration-cluster-api-go/v11"
 )
+
+func getCaseExample(ctx context.Context, client *camunda.CamundaClient) error {
+	// region GetCase
+	c, err := client.GetCase(ctx, camunda.MustCaseKey("2251799813685370"))
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%v: %q (%s)\n", c.GetCaseKey(), c.GetTitle(), c.GetState())
+	// endregion GetCase
+	return nil
+}
 
 func searchCasesExample(ctx context.Context, client *camunda.CamundaClient) error {
 	// region SearchCases

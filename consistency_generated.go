@@ -10,6 +10,7 @@ var eventuallyConsistentOps = map[string]bool{
 	"getAuditLog":                                       true,
 	"getAuthorization":                                  true,
 	"getBatchOperation":                                 true,
+	"getCase":                                           true,
 	"getDecisionDefinition":                             true,
 	"getDecisionDefinitionXML":                          true,
 	"getDecisionInstance":                               true,
