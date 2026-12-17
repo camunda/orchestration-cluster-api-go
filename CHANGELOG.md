@@ -1,3 +1,10 @@
+# [11.0.0-alpha.48](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.47...v11.0.0-alpha.48) (2026-12-17)
+
+
+### Features
+
+* fail fast on 429/503 for initiating calls, opt-in retry ([#398](https://github.com/camunda/orchestration-cluster-api-go/issues/398)) ([3385b2b](https://github.com/camunda/orchestration-cluster-api-go/commit/3385b2bc1b2bc3fe284cbd7d23370803c8f783e1)), closes [#396](https://github.com/camunda/orchestration-cluster-api-go/issues/396)
+
 # [11.0.0-alpha.47](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.46...v11.0.0-alpha.47) (2026-12-16)
 
 
