@@ -2,8 +2,10 @@ package camunda
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -12,8 +14,9 @@ import (
 )
 
 func TestActivationErrorDelayDoublesCapsAndJitters(t *testing.T) {
-	ms := time.Millisecond
-	ceilings := []time.Duration{100 * ms, 200 * ms, 400 * ms, 800 * ms, 1600 * ms, 2000 * ms, 2000 * ms}
+	// activate.error-backoff: D = min(60s, 2s*2^(n-1)), window [D-D/2, D].
+	s := time.Second
+	ceilings := []time.Duration{2 * s, 4 * s, 8 * s, 16 * s, 32 * s, 60 * s, 60 * s}
 	for i, ceiling := range ceilings {
 		attempt := i + 1
 		if got := activationErrorDelay(fixedRandom(0), attempt, 0); got != ceiling/2 {
@@ -22,13 +25,35 @@ func TestActivationErrorDelayDoublesCapsAndJitters(t *testing.T) {
 		if got := activationErrorDelay(fixedRandom(0.5), attempt, 0); got != ceiling*3/4 {
 			t.Errorf("attempt %d, rand 0.5: got %v, want %v", attempt, got, ceiling*3/4)
 		}
-		if got := activationErrorDelay(fixedRandom(0.999999), attempt, 0); got >= ceiling || got < ceiling/2 {
-			t.Errorf("attempt %d: got %v, want within [%v, %v)", attempt, got, ceiling/2, ceiling)
+		if got := activationErrorDelay(fixedRandom(0.999999), attempt, 0); got > ceiling || got < ceiling/2 {
+			t.Errorf("attempt %d: got %v, want within [%v, %v]", attempt, got, ceiling/2, ceiling)
 		}
 	}
-	// pollInterval is the floor when it is larger than the computed delay.
+	// poll:floor-above-backoff: the poll interval floors the window.
 	if got := activationErrorDelay(fixedRandom(0), 1, 5*time.Second); got != 5*time.Second {
 		t.Errorf("floor: got %v, want 5s", got)
+	}
+	if got := activationErrorDelay(fixedRandom(0.999999), 1, 5*time.Second); got != 5*time.Second {
+		t.Errorf("floor: got %v, want 5s", got)
+	}
+}
+
+func TestTransientActivationError(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want bool
+	}{
+		{errors.New("dial: connection refused"), true},
+		{&APIError{Status: 500}, true},
+		{&APIError{Status: 503}, true},
+		{&APIError{Status: 429}, true},
+		{&APIError{Status: 400}, false},
+		{&APIError{Status: 401}, false},
+		{&APIError{Status: 403}, false},
+	} {
+		if got := transientActivationError(tc.err); got != tc.want {
+			t.Errorf("%v: got %v, want %v", tc.err, got, tc.want)
+		}
 	}
 }
 
@@ -66,53 +91,72 @@ func (c *stopAfterClock) After(d time.Duration) <-chan time.Time {
 	return ch
 }
 
-// TestJobWorkerBacksOffFailedActivations pins that consecutive failed
-// activations wait the kernel retry delay (doubling, capped at 2s), that a
-// successful activation resets the counter, and that an empty poll still waits
-// pollInterval.
-func TestJobWorkerBacksOffFailedActivations(t *testing.T) {
+// runPollScript runs the REST poll loop against a server that answers the
+// n-th activation with statuses[n-1] (200 is an empty success) and returns the
+// first len(statuses) waits.
+func runPollScript(t *testing.T, poll time.Duration, statuses []int) []time.Duration {
+	t.Helper()
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, "/jobs/activation") {
 			rw.WriteHeader(http.StatusNotFound)
 			return
 		}
-		// Calls 1-6 fail, call 7 succeeds empty, then failures resume.
-		if calls.Add(1) == 7 {
+		n := int(calls.Add(1))
+		status := http.StatusServiceUnavailable
+		if n <= len(statuses) {
+			status = statuses[n-1]
+		}
+		if status == http.StatusOK {
 			rw.Header().Set("Content-Type", "application/json")
 			_, _ = rw.Write([]byte(`{"jobs":[]}`))
 			return
 		}
 		rw.Header().Set("Content-Type", "application/problem+json")
-		rw.WriteHeader(http.StatusBadRequest)
-		_, _ = rw.Write([]byte(`{"title":"bad","status":400}`))
+		rw.WriteHeader(status)
+		_, _ = rw.Write([]byte(`{"title":"x","status":` + strconv.Itoa(status) + `}`))
 	}))
 	defer srv.Close()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	clock := &stopAfterClock{t: time.Unix(1_000_000, 0), n: 9, cancel: cancel}
-	c, err := New(WithRestAddress(srv.URL), WithLogLevel(LogOff), WithClock(clock), WithRandom(fixedRandom(0)))
+	clock := &stopAfterClock{t: time.Unix(1_000_000, 0), n: len(statuses), cancel: cancel}
+	c, err := New(WithRestAddress(srv.URL), WithNoAuth(), WithLogLevel(LogOff), WithClock(clock), WithRandom(fixedRandom(0)),
+		WithRetry(RetryConfig{MaxAttempts: 1}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := c.NewJobWorker("t", func(context.Context, *Job) (map[string]any, error) { return nil, nil },
-		WithPollInterval(10*time.Millisecond))
+		WithPollInterval(poll))
 	_ = w.Run(ctx)
-
-	ms := time.Millisecond
-	want := []time.Duration{50 * ms, 100 * ms, 200 * ms, 400 * ms, 800 * ms, 1000 * ms, 10 * ms, 50 * ms, 100 * ms}
 	clock.mu.Lock()
-	got := append([]time.Duration(nil), clock.sleeps...)
-	clock.mu.Unlock()
-	if len(got) != len(want) {
-		t.Fatalf("waits %v, want %v", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("waits %v, want %v", got, want)
-		}
-	}
+	defer clock.mu.Unlock()
+	return append([]time.Duration(nil), clock.sleeps...)
+}
+
+// activate.error-backoff and activate.backoff-reset: consecutive transient
+// failures double the wait from the 2s base (rand 0 draws the window's low
+// end D/2), and any successful activation, empty or not, resets the streak.
+func TestJobWorkerBacksOffFailedActivations(t *testing.T) {
+	s := time.Second
+	ms := time.Millisecond
+	// poll:transient-errors-then-success / poll:errors-success-empty-polls.
+	got := runPollScript(t, 500*ms, []int{503, 503, 503, 200, 503, 500, 429, 200})
+	assertWaits(t, got, []time.Duration{1 * s, 2 * s, 4 * s, 500 * ms, 1 * s, 2 * s, 4 * s, 500 * ms})
+}
+
+// poll:floor-above-backoff: a poll interval above the backoff floors it.
+func TestJobWorkerActivationBackoffFloor(t *testing.T) {
+	got := runPollScript(t, 5*time.Second, []int{503, 503})
+	assertWaits(t, got, []time.Duration{5 * time.Second, 5 * time.Second})
+}
+
+// poll:auth-rejection-holds-transient-streak: a non-transient rejection
+// neither extends nor resets the transient streak.
+func TestJobWorkerAuthRejectionHoldsStreak(t *testing.T) {
+	s := time.Second
+	got := runPollScript(t, 10*time.Millisecond, []int{503, 401, 503, 403, 503})
+	assertWaits(t, got, []time.Duration{1 * s, 1 * s, 2 * s, 2 * s, 4 * s})
 }
 
 // runSidecarScript runs the sidecar poll against a server that fails every

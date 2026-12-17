@@ -646,7 +646,7 @@ func (w *StreamJobWorker) runSidecarPoll(ctx context.Context, sem chan struct{},
 			if !w.streamUp.Load() {
 				floor = w.pollInterval
 			}
-			wait = activationErrorDelay(w.client.random, failures, floor)
+			wait = sidecarErrorDelay(w.client.random, failures, floor)
 		}
 		start := w.client.clock.Now()
 		woke, err := w.sidecarSleep(ctx, wait)

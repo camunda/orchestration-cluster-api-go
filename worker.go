@@ -579,13 +579,21 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 			if ctx.Err() != nil {
 				break
 			}
-			failures++
+			// activate.error-backoff: only a transient failure (no HTTP
+			// status, 5xx or 429) extends the streak. Any other rejection
+			// (e.g. 401/403) holds it: the next transient error continues
+			// from where the streak stood.
+			if transientActivationError(err) {
+				failures++
+			}
 			w.client.logger.Warn("activate jobs failed", "type", w.jobType, "error", err, "attempt", failures)
-			if err := sleepCtx(ctx, w.client.clock, activationErrorDelay(w.client.random, failures, w.pollInterval)); err != nil {
+			if err := sleepCtx(ctx, w.client.clock, activationErrorDelay(w.client.random, max(failures, 1), w.pollInterval)); err != nil {
 				break
 			}
 			continue
 		}
+		// activate.backoff-reset: any successful activation, with or
+		// without jobs, resets the streak.
 		failures = 0
 
 		// Register the whole batch before dispatching any of it.
@@ -1601,20 +1609,50 @@ func (c *CamundaClient) warnUnloggedUnknown(trace *retry.CommandTrace, job *Job)
 	}
 }
 
-// Activation-error backoff bounds: the kernel retry delay the reference workers
-// use after consecutive failed activations (Ada: Retry_Delay_Ms(attempt, 100, 2000)).
+// Activation-error backoff bounds (poll contract activate.error-backoff):
+// base 2s, cap 60s, equal jitter.
 const (
-	activationRetryBase = 100 * time.Millisecond
-	activationRetryMax  = 2 * time.Second
+	activationRetryBase = 2 * time.Second
+	activationRetryMax  = 60 * time.Second
 )
 
-// activationErrorDelay is the wait before retrying after the attempt-th
-// consecutive failed activation (attempt >= 1). It draws from
-// [ceiling/2, ceiling), where ceiling is contract.RetryDelay(attempt, 100ms, 2s),
-// so a failing fleet spreads out and backs off exponentially. floor (the
-// worker's poll interval) wins when it is larger.
+// transientActivationError reports whether a failed activation is transient
+// for the error backoff: no HTTP status (transport failure), 5xx or 429.
+func transientActivationError(err error) bool {
+	status, ok := StatusCode(err)
+	if !ok || status == 0 {
+		return true
+	}
+	return status >= 500 || status == http.StatusTooManyRequests
+}
+
+// activationErrorDelay is the wait before the next activation after the
+// attempt-th consecutive transient failed activation (attempt >= 1). With
+// D = min(cap, base*2^(attempt-1)) and P = floor (the poll interval), it
+// draws from [max(D-D/2, P), max(D, P)], so it is never 0 after an error.
 func activationErrorDelay(r Random, attempt int, floor time.Duration) time.Duration {
-	ceiling := time.Duration(contract.RetryDelay(max(attempt, 1), int64(activationRetryBase), int64(activationRetryMax)))
-	d := ceiling/2 + time.Duration(float64(ceiling/2)*r.Float64())
+	return jitteredRetryDelay(r, attempt, floor, activationRetryBase, activationRetryMax)
+}
+
+// Stream-worker sidecar poll error backoff bounds (the kernel retry delay,
+// Ada: Retry_Delay_Ms(attempt, 100, 2000)). The sidecar is a safety net, not
+// the poll loop the activate.error-backoff contract governs.
+const (
+	sidecarRetryBase = 100 * time.Millisecond
+	sidecarRetryMax  = 2 * time.Second
+)
+
+// sidecarErrorDelay is the stream-worker sidecar's wait after its attempt-th
+// consecutive failed poll, floored at floor.
+func sidecarErrorDelay(r Random, attempt int, floor time.Duration) time.Duration {
+	return jitteredRetryDelay(r, attempt, floor, sidecarRetryBase, sidecarRetryMax)
+}
+
+// jitteredRetryDelay draws an equal-jitter delay from [D-D/2, D] with
+// D = min(maxDelay, base*2^(attempt-1)), floored at floor.
+func jitteredRetryDelay(r Random, attempt int, floor, base, maxDelay time.Duration) time.Duration {
+	ceiling := time.Duration(contract.RetryDelay(max(attempt, 1), int64(base), int64(maxDelay)))
+	half := ceiling / 2
+	d := (ceiling - half) + time.Duration(float64(half)*r.Float64())
 	return max(d, floor)
 }
