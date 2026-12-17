@@ -739,15 +739,17 @@ func TestJobWorkerRejectsUnhonoredLease(t *testing.T) {
 	defer cancel()
 	go func() { _ = worker.Run(ctx) }()
 
-	// Wait for several activation round trips, so the absence of an ack below is the
-	// worker refusing the job rather than the loop not having got there yet.
+	// Wait for a second activation round trip, so the absence of an ack below is the
+	// worker refusing the job rather than the loop not having got there yet. The
+	// refused activation is an activation error, so the next attempt waits out the
+	// error backoff (1-2s for the first failure); a third would add another 2-4s.
 	deadline := time.After(5 * time.Second)
-	for activations.Load() < 3 {
+	for activations.Load() < 2 {
 		select {
 		case path := <-acks:
 			t.Fatalf("worker acknowledged an unfenced job at %s", path)
 		case <-deadline:
-			t.Fatalf("worker made %d activation attempts, want at least 3", activations.Load())
+			t.Fatalf("worker made %d activation attempts, want at least 2", activations.Load())
 		case <-time.After(5 * time.Millisecond):
 		}
 	}
