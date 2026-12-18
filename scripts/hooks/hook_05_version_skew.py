@@ -100,6 +100,12 @@ MODEL_SCOPED_OPTIONAL = {
     # because `variables` is genuinely required on UserTaskLookupResult.
     "model_user_task_result.go": ["displayName", "variables"],
     "model_user_task_lookup_result.go": ["displayName"],
+    # TEMPORARY: `processName` added in 8.11 and required on the create-instance and
+    # deployment results; servers predating it omit it. Absent means no name, the same
+    # as the spec's empty string for a BPMN without one. Scoped because `processName`
+    # is genuinely required on UserTaskResult (since 8.8).
+    "model_create_process_instance_result.go": ["processName"],
+    "model_deployment_process_result.go": ["processName"],
 }
 
 
