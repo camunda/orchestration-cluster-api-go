@@ -30,7 +30,7 @@ type ProcessInstanceCreationInstructionByVersionTag struct {
 	// List of start instructions. By default, the process instance will start at the start event. If provided, the process instance will apply start instructions after it has been created.
 	StartInstructions []ProcessInstanceCreationStartInstruction `json:"startInstructions,omitempty"`
 	// Runtime instructions (alpha). List of instructions that affect the runtime behavior of the process instance. Refer to specific instruction types for more details.  This parameter is an alpha feature and may be subject to change in future releases.
-	RuntimeInstructions []ProcessInstanceCreationTerminateInstruction `json:"runtimeInstructions,omitempty"`
+	RuntimeInstructions []ProcessInstanceCreationRuntimeInstruction `json:"runtimeInstructions,omitempty"`
 	// Wait for the process instance to complete. If the process instance does not complete within the request timeout limit, a 504 response status will be returned. The process instance will continue to run in the background regardless of the timeout. Disabled by default.
 	AwaitCompletion *bool `json:"awaitCompletion,omitempty"`
 	// List of variables by name to be included in the response when awaitCompletion is set to true. If empty, all visible variables in the root scope will be returned.
@@ -205,9 +205,9 @@ func (o *ProcessInstanceCreationInstructionByVersionTag) SetStartInstructions(v 
 }
 
 // GetRuntimeInstructions returns the RuntimeInstructions field value if set, zero value otherwise.
-func (o *ProcessInstanceCreationInstructionByVersionTag) GetRuntimeInstructions() []ProcessInstanceCreationTerminateInstruction {
+func (o *ProcessInstanceCreationInstructionByVersionTag) GetRuntimeInstructions() []ProcessInstanceCreationRuntimeInstruction {
 	if o == nil || IsNil(o.RuntimeInstructions) {
-		var ret []ProcessInstanceCreationTerminateInstruction
+		var ret []ProcessInstanceCreationRuntimeInstruction
 		return ret
 	}
 	return o.RuntimeInstructions
@@ -215,7 +215,7 @@ func (o *ProcessInstanceCreationInstructionByVersionTag) GetRuntimeInstructions(
 
 // GetRuntimeInstructionsOk returns a tuple with the RuntimeInstructions field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *ProcessInstanceCreationInstructionByVersionTag) GetRuntimeInstructionsOk() ([]ProcessInstanceCreationTerminateInstruction, bool) {
+func (o *ProcessInstanceCreationInstructionByVersionTag) GetRuntimeInstructionsOk() ([]ProcessInstanceCreationRuntimeInstruction, bool) {
 	if o == nil || IsNil(o.RuntimeInstructions) {
 		return nil, false
 	}
@@ -231,8 +231,8 @@ func (o *ProcessInstanceCreationInstructionByVersionTag) HasRuntimeInstructions(
 	return false
 }
 
-// SetRuntimeInstructions gets a reference to the given []ProcessInstanceCreationTerminateInstruction and assigns it to the RuntimeInstructions field.
-func (o *ProcessInstanceCreationInstructionByVersionTag) SetRuntimeInstructions(v []ProcessInstanceCreationTerminateInstruction) {
+// SetRuntimeInstructions gets a reference to the given []ProcessInstanceCreationRuntimeInstruction and assigns it to the RuntimeInstructions field.
+func (o *ProcessInstanceCreationInstructionByVersionTag) SetRuntimeInstructions(v []ProcessInstanceCreationRuntimeInstruction) {
 	o.RuntimeInstructions = v
 }
 
