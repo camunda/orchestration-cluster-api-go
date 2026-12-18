@@ -156,13 +156,15 @@ jobs:
         run: |
           chmod +x scripts/*.sh
           ./scripts/generate.sh
-          # Intent-to-add, so new generated files count as drift and land in the patch.
+          # Intent-to-add, so new generated files count as drift and land in the patch;
+          # comparing with HEAD (not the index, where -A has already staged deletions)
+          # keeps deleted files in the check and the patch too.
           git add -A -N
-          if ! git diff --quiet; then
+          if ! git diff --quiet HEAD; then
             echo 'drift=true' >> "$GITHUB_OUTPUT"
             echo '::error::Regeneration from the committed spec changed committed files. Run make generate and commit, or apply the uploaded generation-drift patch.'
-            git diff --name-only | sed 's/^/CHANGED: /'
-            git diff > _generation-drift.patch
+            git diff HEAD --name-only | sed 's/^/CHANGED: /'
+            git diff HEAD > _generation-drift.patch
           else
             echo 'drift=false' >> "$GITHUB_OUTPUT"
             echo 'No generation drift.'

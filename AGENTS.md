@@ -103,13 +103,15 @@ make fetch-proto  # refresh gateway.proto from upstream (ref: $SPEC_REF)
 CI and releases never fetch: they generate from the committed `external-spec/bundled/`
 and `external-spec/proto/`. Upstream changes reach `main` and `stable/*` only through the
 **Spec sync** PR (`.github/workflows/spec-sync.yml`, branch `spec-sync/<branch>`), which
-runs `spec-refresh-commands` from `.github/sdk-agent.yml` (`fetch-proto.sh`,
-`bundle-spec.sh`), then `regenerate` from `.github/backport.yml`, and is titled with the
+runs `spec-refresh-commands` from `.github/sdk-agent.yml` (`bundle-spec.sh`), then
+`regenerate` from `.github/backport.yml`, and is titled with the
 conventional commit that releases it (`chore(gen)`, `fix(gen)`, `feat(gen)` or
 `feat(gen)!`). Its follow-up agent (`agent-pr-followup-spec-sync.yml`) adds examples for
 new operations on the same branch, and `agent-auto-merge.yml` merges it when its policy
 allows (`chore`, `fix` and `feat` on `main`; `chore` and `fix` on `stable/*`; never a
-breaking change).
+breaking change). `gateway.proto` is not part of the sync: the PR title is classified
+from the REST bundle only, so a `pb` API change could auto-merge unreleased. Refresh it
+in a reviewed PR (`make fetch-proto`, then `make generate`).
 
 `scripts/generate.sh` runs: `scripts/normalize-spec.py` → generator input; openapi-generator → `client/`; `buf generate` → `pb/`;
 `scripts/postprocess.py` (numbered hooks incl. `cmd/facadegen`); `gofmt -w`; `go build`.

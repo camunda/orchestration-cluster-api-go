@@ -74,9 +74,11 @@ jobs:
         stable/*: chore fix
         main: chore fix feat
       # The generated paths in .github/backport.yml, plus the examples the follow-up
-      # agent adds for new operations.
+      # agent adds for new operations and the README snippets `make sync-readme` copies
+      # from them.
       allowed-paths: |
         examples/*
+        README.md
         external-spec/*
         client/*
         pb/*

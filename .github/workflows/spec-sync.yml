@@ -1,8 +1,9 @@
-# Keeps the committed upstream spec and gateway.proto current through one pull request
-# per release branch (spec-sync/<branch>), titled with the conventional commit that
-# releases it. Builds, CI and releases use only the committed inputs, so a release is
-# exactly what its PR tested and an upstream change no longer turns every open PR red
-# at once (camunda/sdk-infra#157).
+# Keeps the committed upstream spec current through one pull request per release
+# branch (spec-sync/<branch>), titled with the conventional commit that releases it.
+# Builds, CI and releases use only the committed inputs, so a release is exactly what
+# its PR tested and an upstream change no longer turns every open PR red at once
+# (camunda/sdk-infra#157). gateway.proto is refreshed by hand: see
+# .github/sdk-agent.yml.
 #
 # Each branch's own .github/sdk-agent.yml (spec-refresh-commands) and
 # .github/backport.yml (generated-paths, regenerate) say how. Missing examples for new
