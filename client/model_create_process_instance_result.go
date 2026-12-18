@@ -37,6 +37,8 @@ type CreateProcessInstanceResult struct {
 	Tags []Tag `json:"tags"`
 	// Business id as provided on creation.
 	BusinessId NullableBusinessId `json:"businessId"`
+	// The name of the process which this instance was created for, as defined in the BPMN. Returns an empty string if no name was defined in the BPMN.
+	ProcessName string `json:"processName"`
 }
 
 type _CreateProcessInstanceResult CreateProcessInstanceResult
@@ -45,7 +47,7 @@ type _CreateProcessInstanceResult CreateProcessInstanceResult
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewCreateProcessInstanceResult(processDefinitionId ProcessDefinitionId, processDefinitionVersion int32, tenantId TenantId, variables map[string]interface{}, processDefinitionKey ProcessDefinitionKey, processInstanceKey ProcessInstanceKey, tags []Tag, businessId NullableBusinessId) *CreateProcessInstanceResult {
+func NewCreateProcessInstanceResult(processDefinitionId ProcessDefinitionId, processDefinitionVersion int32, tenantId TenantId, variables map[string]interface{}, processDefinitionKey ProcessDefinitionKey, processInstanceKey ProcessInstanceKey, tags []Tag, businessId NullableBusinessId, processName string) *CreateProcessInstanceResult {
 	this := CreateProcessInstanceResult{}
 	this.ProcessDefinitionId = processDefinitionId
 	this.ProcessDefinitionVersion = processDefinitionVersion
@@ -55,6 +57,7 @@ func NewCreateProcessInstanceResult(processDefinitionId ProcessDefinitionId, pro
 	this.ProcessInstanceKey = processInstanceKey
 	this.Tags = tags
 	this.BusinessId = businessId
+	this.ProcessName = processName
 	return &this
 }
 
@@ -260,6 +263,30 @@ func (o *CreateProcessInstanceResult) SetBusinessId(v BusinessId) {
 	o.BusinessId.Set(&v)
 }
 
+// GetProcessName returns the ProcessName field value
+func (o *CreateProcessInstanceResult) GetProcessName() string {
+	if o == nil {
+		var ret string
+		return ret
+	}
+
+	return o.ProcessName
+}
+
+// GetProcessNameOk returns a tuple with the ProcessName field value
+// and a boolean to check if the value has been set.
+func (o *CreateProcessInstanceResult) GetProcessNameOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return &o.ProcessName, true
+}
+
+// SetProcessName sets field value
+func (o *CreateProcessInstanceResult) SetProcessName(v string) {
+	o.ProcessName = v
+}
+
 func (o CreateProcessInstanceResult) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -278,6 +305,7 @@ func (o CreateProcessInstanceResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["processInstanceKey"] = o.ProcessInstanceKey
 	toSerialize["tags"] = o.Tags
 	toSerialize["businessId"] = o.BusinessId.Get()
+	toSerialize["processName"] = o.ProcessName
 	return toSerialize, nil
 }
 
