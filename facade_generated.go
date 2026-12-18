@@ -925,6 +925,14 @@ func (c *CamundaClient) SuspendBatchOperation(ctx context.Context, batchOperatio
 }
 
 // GetCase calls the GetCase operation.
+//
+// Example:
+//
+//	c, err := client.GetCase(ctx, camunda.MustCaseKey("2251799813685249"))
+//	if err != nil {
+//		return err
+//	}
+//	fmt.Printf("%v: %q (%s)\n", c.GetCaseKey(), c.GetTitle(), c.GetState())
 func (c *CamundaClient) GetCase(ctx context.Context, caseKey CaseKey, opts ...func(ApiGetCaseRequest) ApiGetCaseRequest) (*CaseResult, error) {
 	req := c.raw.CaseAPI.GetCase(ctx, caseKey)
 	for _, opt := range opts {
