@@ -188,6 +188,9 @@ type ApiSuspendBatchOperationRequest = camundaapi.ApiSuspendBatchOperationReques
 // Fields and methods are documented on [camundaapi.CaseAPIService].
 type CaseAPIService = camundaapi.CaseAPIService
 
+// Fields and methods are documented on [camundaapi.ApiGetCaseRequest].
+type ApiGetCaseRequest = camundaapi.ApiGetCaseRequest
+
 // Fields and methods are documented on [camundaapi.ApiSearchCasesRequest].
 type ApiSearchCasesRequest = camundaapi.ApiSearchCasesRequest
 
@@ -7515,8 +7518,8 @@ type CreateProcessInstanceResult = camundaapi.CreateProcessInstanceResult
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewCreateProcessInstanceResult(processDefinitionId ProcessDefinitionId, processDefinitionVersion int32, tenantId TenantId, variables map[string]interface{}, processDefinitionKey ProcessDefinitionKey, processInstanceKey ProcessInstanceKey, tags []Tag, businessId NullableBusinessId) *CreateProcessInstanceResult {
-	return camundaapi.NewCreateProcessInstanceResult(processDefinitionId, processDefinitionVersion, tenantId, variables, processDefinitionKey, processInstanceKey, tags, businessId)
+func NewCreateProcessInstanceResult(processDefinitionId ProcessDefinitionId, processDefinitionVersion int32, tenantId TenantId, variables map[string]interface{}, processDefinitionKey ProcessDefinitionKey, processInstanceKey ProcessInstanceKey, tags []Tag, businessId NullableBusinessId, processName string) *CreateProcessInstanceResult {
+	return camundaapi.NewCreateProcessInstanceResult(processDefinitionId, processDefinitionVersion, tenantId, variables, processDefinitionKey, processInstanceKey, tags, businessId, processName)
 }
 
 // NewCreateProcessInstanceResultWithDefaults instantiates a new CreateProcessInstanceResult object
@@ -8590,8 +8593,8 @@ type DeploymentProcessResult = camundaapi.DeploymentProcessResult
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewDeploymentProcessResult(processDefinitionId ProcessDefinitionId, processDefinitionVersion int32, resourceName string, tenantId TenantId, processDefinitionKey ProcessDefinitionKey) *DeploymentProcessResult {
-	return camundaapi.NewDeploymentProcessResult(processDefinitionId, processDefinitionVersion, resourceName, tenantId, processDefinitionKey)
+func NewDeploymentProcessResult(processDefinitionId ProcessDefinitionId, processDefinitionVersion int32, resourceName string, processName NullableString, tenantId TenantId, processDefinitionKey ProcessDefinitionKey) *DeploymentProcessResult {
+	return camundaapi.NewDeploymentProcessResult(processDefinitionId, processDefinitionVersion, resourceName, processName, tenantId, processDefinitionKey)
 }
 
 // NewDeploymentProcessResultWithDefaults instantiates a new DeploymentProcessResult object
@@ -11522,6 +11525,7 @@ const (
 	JOBKINDENUM_EXECUTION_LISTENER JobKindEnum = "EXECUTION_LISTENER"
 	JOBKINDENUM_TASK_LISTENER      JobKindEnum = "TASK_LISTENER"
 	JOBKINDENUM_AD_HOC_SUB_PROCESS JobKindEnum = "AD_HOC_SUB_PROCESS"
+	JOBKINDENUM_CALL_ACTIVITY_STUB JobKindEnum = "CALL_ACTIVITY_STUB"
 )
 
 // All allowed values of JobKindEnum enum
