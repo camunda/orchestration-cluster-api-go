@@ -46,5 +46,10 @@ jobs:
         works here. Never hand-write into facade_generated.go, client/ or pb/: they are
         generated output and the generation-drift check rejects edits to them.
 
+        After adding or changing an example, run `make generate` and commit what it
+        changes: facade_generated.go copies each operation's example from
+        examples/operation-map.json into its doc comment, so the Generation drift check
+        fails otherwise.
+
         `examples/readme.go` is the source of truth for the code blocks in `README.md`;
         edit the region there and run `make sync-readme` rather than editing `README.md`.
