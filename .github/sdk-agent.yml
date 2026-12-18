@@ -6,9 +6,13 @@ language: go
 # Commands that define "verified": an agent's commits are published only if all pass.
 verify-commands: |
   make check
-# Run before verify-commands by example coverage only: it closes coverage gaps
-# against the live spec. The follow-up and release-fix agents must not refresh it.
+# Refresh the committed spec bundle and gateway.proto from upstream. Only the Spec sync
+# workflow (camunda/sdk-infra sdk-spec-sync.yml) and the example-coverage agent run
+# these; builds, CI and releases generate from the committed inputs. The follow-up and
+# release-fix agents must not refresh them.
 spec-refresh-commands: |
+  ./scripts/fetch-proto.sh
   ./scripts/bundle-spec.sh
 spec-refresh-artifacts: |
   external-spec/bundled/**
+  external-spec/proto/**

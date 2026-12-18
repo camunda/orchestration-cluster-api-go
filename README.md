@@ -1169,9 +1169,9 @@ Never hand-edit them — change the generator instead, under `scripts/hooks/`
 (post-processing) or `cmd/facadegen/` (the facade and re-export generator).
 
 ```sh
-make bundle        # re-bundle the upstream OpenAPI spec, then regenerate
-make fetch-proto   # fetch gateway.proto
-make generate      # regenerate from the already-fetched inputs
+make bundle        # refresh the OpenAPI bundle from upstream, then regenerate
+make fetch-proto   # refresh gateway.proto from upstream
+make generate      # regenerate from the committed inputs (what CI and releases do)
 make check         # full local gate: fmt, vet, build, test, examples, snippet sync
 ```
 

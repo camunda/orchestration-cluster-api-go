@@ -1,3 +1,7 @@
+> **This file is no longer updated.** Release notes for later versions are on
+> [GitHub Releases](https://github.com/camunda/orchestration-cluster-api-go/releases):
+> releases no longer commit to the release branch (camunda/sdk-infra#157).
+
 # [11.0.0-alpha.49](https://github.com/camunda/orchestration-cluster-api-go/compare/v11.0.0-alpha.48...v11.0.0-alpha.49) (2026-12-17)
 
 
