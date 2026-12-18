@@ -95,10 +95,23 @@ all other operations use REST. The streaming worker keeps a low-frequency REST
 ## Generation pipeline
 
 ```bash
-make bundle       # re-bundle upstream OpenAPI spec (ref: $SPEC_REF) + regenerate
-make fetch-proto  # fetch gateway.proto (ref: $SPEC_REF)
-make generate     # regenerate REST client + gRPC stubs + post-process from the fetched inputs
+make generate     # regenerate REST client + gRPC stubs + post-process from the committed inputs
+make bundle       # refresh the OpenAPI bundle from upstream (ref: $SPEC_REF) + regenerate
+make fetch-proto  # refresh gateway.proto from upstream (ref: $SPEC_REF)
 ```
+
+CI and releases never fetch: they generate from the committed `external-spec/bundled/`
+and `external-spec/proto/`. Upstream changes reach `main` and `stable/*` only through the
+**Spec sync** PR (`.github/workflows/spec-sync.yml`, branch `spec-sync/<branch>`), which
+runs `spec-refresh-commands` from `.github/sdk-agent.yml` (`bundle-spec.sh`), then
+`regenerate` from `.github/backport.yml`, and is titled with the
+conventional commit that releases it (`chore(gen)`, `fix(gen)`, `feat(gen)` or
+`feat(gen)!`). Its follow-up agent (`agent-pr-followup-spec-sync.yml`) adds examples for
+new operations on the same branch, and `agent-auto-merge.yml` merges it when its policy
+allows (`chore`, `fix` and `feat` on `main`; `chore` and `fix` on `stable/*`; never a
+breaking change). `gateway.proto` is not part of the sync: the PR title is classified
+from the REST bundle only, so a `pb` API change could auto-merge unreleased. Refresh it
+in a reviewed PR (`make fetch-proto`, then `make generate`).
 
 `scripts/generate.sh` runs: `scripts/normalize-spec.py` → generator input; openapi-generator → `client/`; `buf generate` → `pb/`;
 `scripts/postprocess.py` (numbered hooks incl. `cmd/facadegen`); `gofmt -w`; `go build`.
@@ -123,11 +136,10 @@ build pass. Generated packages (`client/`, `pb/`, `facade_generated.go`) are pro
 by the pipeline and not hand-edited.
 
 CI (`.github/workflows/ci.yml`) runs this gate on every push and pull request, plus a
-nightly scheduled run that re-bundles from upstream. The `Generation drift` job is
-report-only: on drift it emits a warning and uploads a `generation-drift` patch artifact
-for a follow-up regen PR, rather than failing the run — routine upstream spec churn must
-not mask a real regression in the other jobs. It does still fail if the codegen pipeline
-itself breaks.
+nightly scheduled run. The `Generation drift` job regenerates from the committed inputs
+and fails on any drift, so a generator or hook change must land with its regenerated
+output. It uploads the diff as a `generation-drift` patch artifact; `make generate` (or
+applying that patch) and committing the result clears it.
 
 ## Separate generator changes from regenerated output
 
@@ -146,6 +158,10 @@ Conventional Commits (enforced by commitlint via the shared `@camunda8/sdk-infra
 config). Use `fix` only for user-facing bug fixes (triggers a release); use `chore` for
 review-comment fix-ups and regeneration commits.
 
+PRs are squash-merged with the PR title as the commit header, so the PR title decides the
+release; `pr-checks.yml` lints it. Mark a breaking change with `!` before the colon
+(`feat!:`) and explain it in the body; see Versioning for why it needs approval.
+
 ## Backporting to stable branches
 
 `.github/workflows/backport.yml` calls camunda/sdk-infra's shared `sdk-backport.yml`
@@ -163,8 +179,8 @@ opens cherry-pick PRs onto `stable/*` branches:
 
 Backport hand-written runtime, infra and generator changes (root package, `internal/**`,
 `cmd/**`, `scripts/`) when the affected code exists on the stable branch. Never backport
-generated output on its own (e.g. `chore(gen): regenerate for upstream spec drift`); each
-branch regenerates from its own upstream spec.
+generated output on its own (e.g. a spec refresh); each branch's spec is refreshed by its
+own Spec sync PR.
 
 On each backport branch the workflow adds up to two commits after the cherry-pick:
 
@@ -198,9 +214,13 @@ backport PR, or reduce it to what applies to the stable spec.
 Releases are automatic. On every push to `main` or `stable/**`, `release.yml` runs the
 build/test gate and then semantic-release (`release.config.cjs`, extending the shared
 `@camunda8/sdk-infra` base): `fix`/`perf`/`revert` → patch, `feat` → minor. It pushes
-the `vX.Y.Z` tag, a `chore(release)` CHANGELOG.md commit and a GitHub Release as the
-`camunda-sdk-automation` App (a ruleset bypass actor). There is no registry publish:
-pkg.go.dev indexes the tag. Never push a release tag by hand.
+the `vX.Y.Z` tag and a GitHub Release as the `camunda-sdk-automation` App. There is no
+registry publish: pkg.go.dev indexes the tag. Never push a release tag by hand.
+
+Releases are tag-only (camunda/sdk-infra#157): the tag goes on the commit the workflow
+tested and nothing is committed to the branch. If the branch moved on during the run,
+semantic-release stands down and the newer push's run releases. `CHANGELOG.md` is frozen;
+release notes are on GitHub Releases.
 
 - `main` publishes `-alpha.N` prereleases; `stable/N` publishes `N.x`. The current
   stable major comes from the `CAMUNDA_SDK_CURRENT_STABLE_MAJOR` repo variable.
@@ -208,9 +228,10 @@ pkg.go.dev indexes the tag. Never push a release tag by hand.
   carries majors ≥ 2 in the module path: `stable/10` is `/v10`, `main` is `/v11`.
   Pre-v10 releases (`v0.x`) used the unsuffixed path.
 - `scripts/verify-release-major.sh` runs as the verifyRelease step and stops a release
-  whose major disagrees with the module path. A `BREAKING CHANGE:` footer would cause
-  exactly that, so CI's `breaking-change-guard` rejects it unless the PR carries the
-  `breaking-change-approved` label.
+  whose major disagrees with the module path. A breaking change (`!` in the header,
+  `feat!:`) would cause exactly that, so the `breaking-change-guard` in `pr-checks.yml`
+  rejects it unless the PR carries the `breaking-change-approved` label. A
+  `BREAKING CHANGE:` footer no longer counts, and the guard rejects it too.
 - The `security-gate` job (camunda/sdk-infra's shared `sdk-security-gate.yml`) checks the
   branch being released for open code scanning, Dependabot and secret scanning alerts,
   and the release job needs it. It enforces: findings block the
@@ -220,8 +241,8 @@ pkg.go.dev indexes the tag. Never push a release tag by hand.
 
 ### API compatibility on stable branches
 
-`stable/N` regenerates from upstream `stable/8.N`, so spec drift can change the public
-API with no one reviewing it (e.g. a field going from `T` to a `Nullable` wrapper).
+`stable/N` follows upstream `stable/8.N` through its Spec sync PR, so a spec change can
+change the public API (e.g. a field going from `T` to a `Nullable` wrapper).
 `tools/apicompat` compares the public packages (not `internal/`, `cmd/`, `examples/`)
 with the newest non-prerelease `vN.x.y` on proxy.golang.org, using `apidiff` in module
 mode. Removed or changed types, funcs, methods, fields and constant values fail it, as

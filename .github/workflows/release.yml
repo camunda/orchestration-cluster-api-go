@@ -7,7 +7,10 @@ name: Release
 #
 # Go modules are consumed directly from a git tag (pkg.go.dev indexes the tag and
 # `go get` resolves it), so there is no registry publish step: a release is the
-# `vX.Y.Z` tag, a CHANGELOG.md commit and a GitHub Release.
+# `vX.Y.Z` tag and a GitHub Release. Releases are tag-only (camunda/sdk-infra#157):
+# the tag goes on the commit this run tested and nothing is committed to the branch.
+# If the branch moved on during the run, semantic-release stands down and the newer
+# push's run releases.
 #
 # The SDK major tracks the Camunda server minor and Go requires majors >= 2 to
 # carry a matching `/vN` module-path suffix. scripts/verify-release-major.sh runs
@@ -215,9 +218,8 @@ jobs:
       contents: read
       id-token: write # mint GitHub OIDC token for Vault JWT auth
     steps:
-      # semantic-release pushes the release commit to a ruleset-protected branch.
-      # GITHUB_TOKEN can never bypass a ruleset, so it runs as camunda-sdk-automation,
-      # which is a bypass actor on both rulesets.
+      # semantic-release pushes only the release tag and its note, and creates the
+      # GitHub Release, as camunda-sdk-automation.
       - name: Import secrets
         id: secrets
         uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
@@ -245,13 +247,6 @@ jobs:
         with:
           fetch-depth: 0
           token: ${{ steps.app-token.outputs.token }}
-
-      - name: Configure committer identity
-        env:
-          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
-        run: |
-          git config user.name "${APP_SLUG}[bot]"
-          git config user.email "${APP_SLUG}[bot]@users.noreply.github.com"
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
