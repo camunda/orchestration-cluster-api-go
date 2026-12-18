@@ -27,6 +27,8 @@ type DeploymentProcessResult struct {
 	ProcessDefinitionVersion int32 `json:"processDefinitionVersion"`
 	// The resource name from which this process was parsed.
 	ResourceName string `json:"resourceName"`
+	// The name of the process.
+	ProcessName NullableString `json:"processName"`
 	// The tenant ID of the deployed process.
 	TenantId TenantId `json:"tenantId" validate:"regexp=^(<default>|[\\\\w\\\\.\\\\-]{1,31})$"`
 	// The assigned key, which acts as a unique identifier for this process.
@@ -39,11 +41,12 @@ type _DeploymentProcessResult DeploymentProcessResult
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewDeploymentProcessResult(processDefinitionId ProcessDefinitionId, processDefinitionVersion int32, resourceName string, tenantId TenantId, processDefinitionKey ProcessDefinitionKey) *DeploymentProcessResult {
+func NewDeploymentProcessResult(processDefinitionId ProcessDefinitionId, processDefinitionVersion int32, resourceName string, processName NullableString, tenantId TenantId, processDefinitionKey ProcessDefinitionKey) *DeploymentProcessResult {
 	this := DeploymentProcessResult{}
 	this.ProcessDefinitionId = processDefinitionId
 	this.ProcessDefinitionVersion = processDefinitionVersion
 	this.ResourceName = resourceName
+	this.ProcessName = processName
 	this.TenantId = tenantId
 	this.ProcessDefinitionKey = processDefinitionKey
 	return &this
@@ -129,6 +132,32 @@ func (o *DeploymentProcessResult) SetResourceName(v string) {
 	o.ResourceName = v
 }
 
+// GetProcessName returns the ProcessName field value
+// If the value is explicit nil, the zero value for string will be returned
+func (o *DeploymentProcessResult) GetProcessName() string {
+	if o == nil || o.ProcessName.Get() == nil {
+		var ret string
+		return ret
+	}
+
+	return *o.ProcessName.Get()
+}
+
+// GetProcessNameOk returns a tuple with the ProcessName field value
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *DeploymentProcessResult) GetProcessNameOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.ProcessName.Get(), o.ProcessName.IsSet()
+}
+
+// SetProcessName sets field value
+func (o *DeploymentProcessResult) SetProcessName(v string) {
+	o.ProcessName.Set(&v)
+}
+
 // GetTenantId returns the TenantId field value
 func (o *DeploymentProcessResult) GetTenantId() TenantId {
 	if o == nil {
@@ -190,6 +219,7 @@ func (o DeploymentProcessResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["processDefinitionId"] = o.ProcessDefinitionId
 	toSerialize["processDefinitionVersion"] = o.ProcessDefinitionVersion
 	toSerialize["resourceName"] = o.ResourceName
+	toSerialize["processName"] = o.ProcessName.Get()
 	toSerialize["tenantId"] = o.TenantId
 	toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey
 	return toSerialize, nil
@@ -203,6 +233,7 @@ func (o *DeploymentProcessResult) UnmarshalJSON(data []byte) (err error) {
 		"processDefinitionId",
 		"processDefinitionVersion",
 		"resourceName",
+		"processName",
 		"tenantId",
 		"processDefinitionKey",
 	}
