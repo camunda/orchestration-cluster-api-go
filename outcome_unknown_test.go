@@ -204,8 +204,20 @@ func TestCreateTimeoutAfterSendIsUnknown(t *testing.T) {
 	})
 }
 
-func TestRetryUnknownOutcomeEnvRejectsAliases(t *testing.T) {
-	for _, v := range []string{"1", "yes", "on", "0", "no", "off"} {
+// The contract's Env_Toggle spellings are accepted; any other value is still a
+// configuration error (a recorded divergence: the contract reads it as false).
+func TestRetryUnknownOutcomeEnvToggleSpellings(t *testing.T) {
+	for v, want := range map[string]bool{"1": true, "yes": true, "ON": true, "True": true, "0": false, "no": false, "off": false, "FALSE": false} {
+		t.Setenv("CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME", v)
+		cfg, err := LoadConfig(WithBearerToken(testBearerToken), WithLogLevel(LogOff))
+		if err != nil {
+			t.Fatalf("%q: %v", v, err)
+		}
+		if cfg.RetryUnknownOutcome != want {
+			t.Errorf("%q: got %v, want %v", v, cfg.RetryUnknownOutcome, want)
+		}
+	}
+	for _, v := range []string{"maybe", "enabled", "2"} {
 		t.Setenv("CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME", v)
 		if _, err := New(WithBearerToken(testBearerToken), WithLogLevel(LogOff)); !errors.Is(err, ErrConfig) {
 			t.Errorf("%q: err = %v, want ErrConfig", v, err)
