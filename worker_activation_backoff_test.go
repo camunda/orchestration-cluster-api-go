@@ -163,6 +163,9 @@ func TestBackpressureActivationError(t *testing.T) {
 		{&APIError{Status: 503, Body: `{"title":"Service Unavailable"}`}, false},
 		{&APIError{Status: 500, Body: `{"title":"RESOURCE_EXHAUSTED"}`}, false},
 		{&APIError{Status: 401}, false},
+		{&APIError{Status: 503, Body: `{"title":"Service Unavailable","detail":"RESOURCE_EXHAUSTED"}`}, false},
+		{&APIError{Status: 503, Body: `{"title":"RESOURCE_\u0045XHAUSTED"}`}, true},
+		{&APIError{Status: 503, Body: `RESOURCE_EXHAUSTED`}, false},
 	} {
 		if got := backpressureActivationError(tc.err); got != tc.want {
 			t.Errorf("%v: got %v, want %v", tc.err, got, tc.want)

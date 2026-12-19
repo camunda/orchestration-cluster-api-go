@@ -1645,8 +1645,19 @@ func backpressureActivationError(err error) bool {
 	if !errors.As(err, &apiErr) {
 		return false
 	}
-	return apiErr.Status == http.StatusTooManyRequests ||
-		(apiErr.Status == http.StatusServiceUnavailable && strings.Contains(apiErr.Body, "RESOURCE_EXHAUSTED"))
+	if apiErr.Status == http.StatusTooManyRequests {
+		return true
+	}
+	if apiErr.Status != http.StatusServiceUnavailable {
+		return false
+	}
+	var problem struct {
+		Title string `json:"title"`
+	}
+	if json.Unmarshal([]byte(apiErr.Body), &problem) != nil {
+		return false
+	}
+	return problem.Title == "RESOURCE_EXHAUSTED"
 }
 
 // transientActivationError reports whether a failed activation is transient

@@ -66,7 +66,9 @@ func resolveRootDefault(key string, getenv func(string) string) (any, error) {
 	ms := func(d time.Duration) int { return int(d / time.Millisecond) }
 	switch key {
 	case "worker.pollIntervalMs":
-		c, err := New(WithRestAddress("http://localhost:1"), WithNoAuth(), WithLogLevel(LogOff))
+		cfg.RestAddress = "http://localhost:1"
+		cfg.LogLevel = LogOff
+		c, err := newFromConfig(cfg)
 		if err != nil {
 			return nil, err
 		}
