@@ -11,7 +11,7 @@ import (
 
 // pinnedAdaCommit is the camunda/orchestration-cluster-api-ada commit the traces
 // in testdata/traces were vendored from (see testdata/SOURCE.md).
-const pinnedAdaCommit = "d9f9bb04f4169495fab79ff06b3e465b7def2b3b"
+const pinnedAdaCommit = "73f2d5999358bc5237595f630a50d010be9f26b4"
 
 type traceFile struct {
 	SchemaVersion int         `json:"schemaVersion"`
@@ -42,6 +42,9 @@ var replayers = map[string]func(t *testing.T, c traceCase){
 	"httpGate":     replayHTTPGate,
 	"handler":      replayHandler,
 	"settle":       replaySettle,
+	"poll":         replayPoll,
+	"auth":         replayAuth,
+	"initiation":   replayInitiation,
 }
 
 func loadTraces(t *testing.T) map[string]traceFile {
@@ -72,7 +75,8 @@ func loadTraces(t *testing.T) map[string]traceFile {
 func TestTraceCorpusCoverage(t *testing.T) {
 	files := loadTraces(t)
 	for _, want := range []string{"slots.json", "backpressure.json", "lease.json", "rpc_gate.json",
-		"retry.json", "http_gate.json", "handler.json", "settle.json"} {
+		"retry.json", "http_gate.json", "handler.json", "settle.json",
+		"poll.json", "auth.json", "initiation.json"} {
 		if _, ok := files[want]; !ok {
 			t.Errorf("trace %s missing from testdata/traces", want)
 		}
@@ -292,7 +296,8 @@ func replayRetry(t *testing.T, c traceCase) {
 		switch evType(t, ev) {
 		case "classifyStatus":
 			s := num(t, ev, "status")
-			out = map[string]any{"isRetryable": IsRetryableStatus(s), "isBackpressure": IsBackpressureStatus(s)}
+			out = map[string]any{"isRetryable": IsRetryableStatus(s), "isBackpressure": IsBackpressureStatus(s),
+				"notApplied": IsNotAppliedStatus(s), "outcomeUnknown": IsOutcomeUnknownStatus(s)}
 		case "classifyJobCommand":
 			s, sent := num(t, ev, "status"), flag(t, ev, "requestSent")
 			out = map[string]any{"retryable": IsJobCommandRetryable(s, sent), "outcomeUnknown": IsJobCommandOutcomeUnknown(s, sent)}
@@ -310,7 +315,8 @@ func replayRetry(t *testing.T, c traceCase) {
 				RequestSent: flag(t, ev, "requestSent"), MaxAttempts: num(t, c.Initial, "maxAttempts"),
 				BaseDelay: int64(num(t, c.Initial, "baseMs")), MaxDelay: int64(num(t, c.Initial, "maxDelayMs")),
 				Command: cmd, Fenced: flag(t, ev, "fenced"), SawUnknown: flag(t, ev, "sawUnknown"),
-				WithinCutoff: flag(t, ev, "withinCutoff"),
+				WithinCutoff: flag(t, ev, "withinCutoff"), NonIdempotent: !flagOr(ev, "idempotent", true),
+				RetryUnknownOutcome: flagOr(ev, "retryUnknownOutcome", false),
 			})
 			out = map[string]any{"action": actionNames[d.Action], "reason": reasonNames[d.Reason],
 				"delayMs": d.Delay, "nextAttempt": d.NextAttempt}
@@ -333,7 +339,9 @@ func gateJSON(g HTTPGate) map[string]any {
 		"severity": severityNames[g.Severity], "consecutive": g.Consecutive,
 		"lastEventMs": g.LastEventMs, "lastRecoverMs": g.LastRecoverMs,
 		"healthySinceMs": g.HealthySinceMs, "hasHealthySince": g.HasHealthySince,
-		"generation": g.Generation,
+		"generation":         g.Generation,
+		"windowBackpressure": g.WindowBackpressure, "windowHealthy": g.WindowHealthy,
+		"lastOutcomeMs": g.LastOutcomeMs, "hasLastOutcome": g.HasLastOutcome,
 	}
 }
 
@@ -365,6 +373,9 @@ func replayHTTPGate(t *testing.T, c traceCase) {
 			g = g.OnBackpressure(num(t, ev, "nowMs"))
 		case "healthy":
 			g = g.OnHealthy(num(t, ev, "nowMs"))
+		case "floorBackoff":
+			lo, hi := g.FloorBackoff(DefaultFloorBackoffBaseMs, DefaultFloorBackoffCapMs)
+			out = map[string]any{"atFloor": g.AtFloor(), "minMs": lo, "maxMs": hi}
 		default:
 			unknownEvent(t, i, ev)
 		}
@@ -443,5 +454,133 @@ func replaySettle(t *testing.T, c traceCase) {
 		}, st.Output)
 		check(t, i, ev, "state", map[string]any{"phase": phaseNames[cs.Phase], "transport": trNames[cs.Transport],
 			"attempted": cs.Attempted, "released": cs.Released, "completed": cs.Completed}, st.State)
+	}
+}
+
+// --- poll ----------------------------------------------------------------
+
+var (
+	pacingNames   = map[Pacing]string{PacingImmediate: "immediate", PacingEmpty: "empty", PacingError: "error", PacingAuthHold: "authHold"}
+	errClassNames = map[string]ActivateErrorClass{"transient": ErrTransient, "auth": ErrAuth}
+)
+
+func pollJSON(p PollState) map[string]any {
+	return map[string]any{"pollIntervalMs": p.PollIntervalMs, "errorBaseMs": p.ErrorBaseMs, "errorCapMs": p.ErrorCapMs,
+		"streak": p.Streak, "backoffMs": p.BackoffMs, "pacing": pacingNames[p.Pacing],
+		"waitMinMs": p.WaitMinMs, "waitMaxMs": p.WaitMaxMs}
+}
+
+func pollOutJSON(o PollOutput) map[string]any {
+	return map[string]any{"minMs": o.MinMs, "maxMs": o.MaxMs, "pacing": pacingNames[o.Pacing], "ready": o.Ready}
+}
+
+func replayPoll(t *testing.T, c traceCase) {
+	p := NewPoll(num(t, c.Initial, "pollIntervalMs"), num(t, c.Initial, "errorBaseMs"), num(t, c.Initial, "errorCapMs"))
+	for i, st := range c.Steps {
+		ev := st.Event
+		var o PollOutput
+		var out map[string]any
+		switch evType(t, ev) {
+		case "tick":
+			o, p = p.Step(PollTick, 0, ErrTransient, num(t, ev, "elapsedMs"))
+			out = pollOutJSON(o)
+		case "activateOk":
+			o, p = p.Step(PollActivateOk, num(t, ev, "nJobs"), ErrTransient, 0)
+			out = pollOutJSON(o)
+		case "activateError":
+			cl, ok := errClassNames[str(t, ev, "class")]
+			if !ok || ClassifyActivateError(num(t, ev, "status")) != cl {
+				t.Fatalf("step %d: class %v does not classify status", i, ev)
+			}
+			o, p = p.Step(PollActivateError, 0, cl, 0)
+			out = pollOutJSON(o)
+		case "shouldRepoll":
+			s := SlotState{Capacity: num(t, ev, "capacity"), InFlight: num(t, ev, "inFlight"), Stopped: flag(t, ev, "stopped")}
+			out = map[string]any{"shouldRepoll": s.ShouldRepoll()}
+		default:
+			unknownEvent(t, i, ev)
+		}
+		check(t, i, ev, "output", out, st.Output)
+		check(t, i, ev, "state", pollJSON(p), st.State)
+	}
+}
+
+// --- auth ----------------------------------------------------------------
+
+var authEvents = map[string]AuthEvent{"rejected": AuthRejected, "requestOk": AuthRequestOk,
+	"transientError": AuthTransientError, "probe": AuthProbe, "tick": AuthTick}
+
+func replayAuth(t *testing.T, c traceCase) {
+	a := NewAuthBackoff(num(t, c.Initial, "baseMs"), num(t, c.Initial, "capMs"), num(t, c.Initial, "reminderMs"))
+	for i, st := range c.Steps {
+		ev := st.Event
+		e, ok := authEvents[evType(t, ev)]
+		if !ok {
+			unknownEvent(t, i, ev)
+		}
+		var o AuthOutput
+		o, a = a.Step(e, num(t, ev, "nowMs"))
+		check(t, i, ev, "output", map[string]any{"probeAllowed": o.ProbeAllowed, "logRejected": o.LogRejected,
+			"logRecovered": o.LogRecovered, "logReminder": o.LogReminder, "waitMs": o.WaitMs}, st.Output)
+		check(t, i, ev, "state", map[string]any{"isRejected": a.IsRejected, "streak": a.Streak, "windowMs": a.WindowMs,
+			"windowStartMs": a.WindowStartMs, "probeTaken": a.ProbeTaken, "lastLogMs": a.LastLogMs}, st.State)
+	}
+}
+
+// --- initiation ----------------------------------------------------------
+
+var (
+	overflowNames  = map[string]Overflow{"failFast": OverflowFailFast, "block": OverflowBlock}
+	admissionNames = map[Admission]string{Admitted: "admitted", AdmissionWait: "wait", AdmissionRejected: "rejected"}
+	signalNames    = map[string]SignalClass{"activation": SignalActivation, "initiation": SignalInitiation, "exempt": SignalExempt}
+	routeNames     = map[SignalRoute]string{RouteHTTPGate: "httpGate", RouteCaller: "caller", RouteNowhere: "none"}
+)
+
+func replayInitiation(t *testing.T, c traceCase) {
+	ov, ok := overflowNames[str(t, c.Initial, "overflow")]
+	if !ok {
+		t.Fatalf("unknown overflow %v", c.Initial)
+	}
+	l := NewDisabledInitiationLimiter()
+	if flag(t, c.Initial, "enabled") {
+		l = NewInitiationLimiter(num(t, c.Initial, "cap"), ov, num(t, c.Initial, "maxWaitMs"))
+	}
+	g := NewHTTPGate(false)
+	ovName := map[Overflow]string{OverflowFailFast: "failFast", OverflowBlock: "block"}
+	for i, st := range c.Steps {
+		ev := st.Event
+		out := map[string]any{}
+		switch evType(t, ev) {
+		case "acquire":
+			var adm Admission
+			adm, l = l.Acquire(num(t, ev, "waitedMs"))
+			out["admission"] = admissionNames[adm]
+		case "release":
+			l = l.Release()
+		case "outcome":
+			cl, ok := signalNames[str(t, ev, "class")]
+			if !ok {
+				unknownEvent(t, i, ev)
+			}
+			g = g.RouteOutcome(cl, num(t, ev, "status"), num(t, ev, "nowMs"))
+			out["route"] = routeNames[RouteOf(cl)]
+		case "step":
+			d := InitiationStep(InitiationStepInput{
+				Attempt: num(t, ev, "attempt"), Status: num(t, ev, "status"), RequestSent: flag(t, ev, "requestSent"),
+				MaxAttempts: num(t, c.Initial, "maxAttempts"), BaseDelay: int64(num(t, c.Initial, "baseMs")),
+				MaxDelay: int64(num(t, c.Initial, "maxDelayMs")), SawUnknown: flag(t, ev, "sawUnknown"),
+				Idempotent: flagOr(ev, "idempotent", false), RetryUnknownOutcome: flag(t, ev, "retryUnknownOutcome"),
+				RetryBackpressure: flag(t, ev, "retryBackpressure"),
+			})
+			out = map[string]any{"action": actionNames[d.Action], "reason": reasonNames[d.Reason],
+				"delayMs": d.Delay, "nextAttempt": d.NextAttempt}
+		default:
+			unknownEvent(t, i, ev)
+		}
+		check(t, i, ev, "output", out, st.Output)
+		check(t, i, ev, "state", map[string]any{"enabled": l.Enabled, "cap": l.Cap, "overflow": ovName[l.Overflow],
+			"maxWaitMs": l.MaxWaitMs, "inFlight": l.InFlight,
+			"activationGate": map[string]any{"unlimited": g.Unlimited, "permitsMax": g.PermitsMaxOrZero(),
+				"inFlight": g.InFlight, "severity": severityNames[g.Severity], "consecutive": g.Consecutive}}, st.State)
 	}
 }
