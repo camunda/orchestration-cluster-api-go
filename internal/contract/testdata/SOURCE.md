@@ -1,11 +1,16 @@
 # Vendored golden traces
 
 `traces/*.json` are copied verbatim, never edited by hand, from
-https://github.com/camunda/orchestration-cluster-api-ada/tree/73f2d5999358bc5237595f630a50d010be9f26b4/spec/traces
+https://github.com/camunda/orchestration-cluster-api-ada/tree/125f390820014c7b681b5f74013007faefdde4cc/spec/traces
 
-Pinned commit: `73f2d5999358bc5237595f630a50d010be9f26b4` (includes
-https://github.com/camunda/orchestration-cluster-api-ada/pull/100 and the `initiation`,
-`auth` and `poll` machines).
+Pinned commit: `125f390820014c7b681b5f74013007faefdde4cc` (includes the `initiation`, `auth`, `poll`, `falconLink`, `transportPool` and
+`defaults` machines, and the poll backpressure pacing of
+https://github.com/camunda/orchestration-cluster-api-ada/pull/116).
+
+`defaults.json` replays against `contract.ResolveDefault`, the contract's own
+resolution of `spec/defaults.json`, not against the root package's configuration.
 
 To update: `scripts/vendor-contract-traces.sh <commit>`, then run
-`go test ./internal/contract/`.
+`go test ./internal/contract/`. Where `git` cannot reach GitHub, fetch the same
+files with `gh api repos/camunda/orchestration-cluster-api-ada/contents/spec/traces/<file>?ref=<commit>
+-H 'Accept: application/vnd.github.raw'`.
