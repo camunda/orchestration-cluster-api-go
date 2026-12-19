@@ -18,6 +18,7 @@ package backpressure
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -78,7 +79,7 @@ type State struct {
 // cluster backpressure. Mirrors the other SDKs: 429, a bare 503, and any
 // response (500 or otherwise) carrying RESOURCE_EXHAUSTED.
 func IsBackpressureResponse(status int, body string) bool {
-	hasResourceExhausted := strings.Contains(body, "RESOURCE_EXHAUSTED")
+	hasResourceExhausted := strings.Contains(body, "RESOURCE_EXHAUSTED") || problemTitleIs(body, "RESOURCE_EXHAUSTED")
 	switch status {
 	case 429:
 		return true
@@ -89,6 +90,19 @@ func IsBackpressureResponse(status int, body string) bool {
 	default:
 		return hasResourceExhausted
 	}
+}
+
+// problemTitleIs reports whether body is a JSON problem document whose decoded
+// title equals want, so JSON-escaped spellings (e.g. "RESOURCE_\u0045XHAUSTED")
+// classify the same as the literal one.
+func problemTitleIs(body, want string) bool {
+	var problem struct {
+		Title string `json:"title"`
+	}
+	if json.Unmarshal([]byte(body), &problem) != nil {
+		return false
+	}
+	return problem.Title == want
 }
 
 // Manager is the adapter around the contract kernel's HTTP permit gate
