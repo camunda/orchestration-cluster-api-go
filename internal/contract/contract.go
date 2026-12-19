@@ -167,6 +167,14 @@ func IsRetryableStatus(status int) bool {
 // IsBackpressureStatus is Is_Backpressure_Status.
 func IsBackpressureStatus(status int) bool { return status == 429 || status == 503 }
 
+// IsNotAppliedStatus is Is_Not_Applied_Status: 429 and 503 were rejected, so a
+// resend is safe.
+func IsNotAppliedStatus(status int) bool { return status == 429 || status == 503 }
+
+// IsOutcomeUnknownStatus is Is_Outcome_Unknown_Status: a 5xx other than 503 may
+// have been applied.
+func IsOutcomeUnknownStatus(status int) bool { return status >= 500 && status != 503 }
+
 // IsJobCommandRetryable is Is_Job_Command_Retryable: the command was not applied.
 func IsJobCommandRetryable(status int, requestSent bool) bool {
 	return status == 429 || status == 503 || (status == 0 && !requestSent)
@@ -248,6 +256,12 @@ type StepInput struct {
 	// retried (Within_Lease mode, before deadline - leaseMargin). The adapter
 	// owns the clock that produces it.
 	WithinCutoff bool
+	// NonIdempotent is the negation of Step's Idempotent argument (default
+	// true there), so the zero value keeps the idempotent behavior. A
+	// non-idempotent ordinary call (e.g. a create) is resent only when it was
+	// not applied, or, with RetryUnknownOutcome, after an unknown outcome.
+	NonIdempotent       bool
+	RetryUnknownOutcome bool
 }
 
 // Decision is Retry_Decision.
@@ -296,6 +310,25 @@ func Step(in StepInput) Decision {
 		default:
 			return stop(ReasonTerminal)
 		}
+	}
+	if in.NonIdempotent {
+		unknownNow := in.SawUnknown || IsJobCommandOutcomeUnknown(in.Status, in.RequestSent)
+		switch {
+		case IsJobCommandRetryable(in.Status, in.RequestSent) ||
+			(in.RetryUnknownOutcome && IsRetryableStatus(in.Status) && IsJobCommandOutcomeUnknown(in.Status, in.RequestSent)):
+			if canRetry {
+				return retryNow()
+			}
+			if unknownNow {
+				return stop(ReasonOutcomeUnknown)
+			}
+			return stop(ReasonExhausted)
+		case unknownNow:
+			// A later rejection does not show the earlier unknown attempt
+			// was not applied.
+			return stop(ReasonOutcomeUnknown)
+		}
+		return stop(ReasonTerminal)
 	}
 	if IsRetryableStatus(in.Status) {
 		if canRetry {
@@ -395,7 +428,22 @@ type HTTPGate struct {
 	UnlimitedAfterMs   int
 	UnlimitedImmediate bool
 	Generation         int
+	// The outcome window judged at each recovery check (Window_Backpressure,
+	// Window_Healthy) and the time of the last outcome, for the idle reset.
+	WindowBackpressure int
+	WindowHealthy      int
+	LastOutcomeMs      int
+	HasLastOutcome     bool
 }
+
+// Outcome-window constants (Min_Ratio_Samples, Low_Ratio_Percent,
+// Window_Idle_Reset_Ms, Window_Count'Last).
+const (
+	minRatioSamples   = 10
+	lowRatioPercent   = 10
+	windowIdleResetMs = 10_000
+	windowCountLast   = 1_000_000
+)
 
 // NewHTTPGate is Make_Http_Gate with the default (JS) knobs.
 func NewHTTPGate(observeOnly bool) HTTPGate {
@@ -464,32 +512,104 @@ func scaleUp(permits, num, den int) int {
 	return max(min(raw, maxSlots), permits)
 }
 
-// OnBackpressure is On_Http_Backpressure.
-func (g HTTPGate) OnBackpressure(nowMs int) HTTPGate {
-	g.LastEventMs = nowMs
+// countOutcome is Count_Outcome: when either counter is full, both are halved
+// first so the judged ratio is preserved.
+func (g *HTTPGate) countOutcome(isBackpressure bool) {
+	if g.WindowBackpressure == windowCountLast || g.WindowHealthy == windowCountLast {
+		g.WindowBackpressure /= 2
+		g.WindowHealthy /= 2
+	}
+	if isBackpressure {
+		g.WindowBackpressure++
+	} else {
+		g.WindowHealthy++
+	}
+}
+
+func (g *HTTPGate) clearHealthySince() {
 	g.HasHealthySince = false
 	g.HealthySinceMs = 0
-	g.Consecutive++
-	if g.ObserveOnly {
-		if g.Consecutive >= g.SevereThreshold {
-			g.Severity = Severe
-		} else if g.Severity == Healthy {
-			g.Severity = Soft
-		}
-		return g
+}
+
+// judgeWindow is Judge_Window: it judges the window ending now and resets it
+// when sampled.
+func (g *HTTPGate) judgeWindow() (sampled, low bool) {
+	bp := g.WindowBackpressure
+	total := bp + g.WindowHealthy
+	sampled = total >= minRatioSamples
+	if sampled {
+		g.WindowBackpressure = 0
+		g.WindowHealthy = 0
 	}
-	if g.Unlimited {
+	return sampled, sampled && bp*100 < total*lowRatioPercent
+}
+
+// beginOutcome is Begin_Outcome: it stamps an outcome and drops a carried
+// window after an idle gap.
+func (g *HTTPGate) beginOutcome(nowMs int) {
+	if g.HasLastOutcome && elapsedMs(nowMs, g.LastOutcomeMs) > windowIdleResetMs {
+		if g.WindowBackpressure > 0 {
+			g.clearHealthySince()
+		}
+		g.WindowBackpressure = 0
+		g.WindowHealthy = 0
+	}
+	g.LastOutcomeMs = nowMs
+	g.HasLastOutcome = true
+}
+
+// judgeUnlimitedWindow is Judge_Unlimited_Window: while unlimited with a
+// sustained-health clock, once per RecoveryInterval a sampled window that is
+// not low-ratio clears the clock.
+func (g *HTTPGate) judgeUnlimitedWindow(nowMs int) {
+	if g.ObserveOnly || !g.Unlimited || !g.HasHealthySince {
+		return
+	}
+	if elapsedMs(nowMs, g.LastRecoverMs) < g.RecoveryInterval {
+		return
+	}
+	g.LastRecoverMs = nowMs
+	if sampled, low := g.judgeWindow(); sampled && !low {
+		g.clearHealthySince()
+	}
+}
+
+// OnBackpressure is On_Http_Backpressure.
+func (g HTTPGate) OnBackpressure(nowMs int) HTTPGate {
+	// A signal after a long silence while unlimited is a fresh episode.
+	if g.Unlimited && g.HasHealthySince && elapsedMs(nowMs, g.LastEventMs) >= g.UnlimitedAfterMs {
+		g.clearHealthySince()
+	}
+	g.beginOutcome(nowMs)
+	g.LastEventMs = nowMs
+	g.Consecutive++
+	g.countOutcome(true)
+	g.judgeUnlimitedWindow(nowMs)
+	if g.Consecutive > 1 || g.Consecutive >= g.SevereThreshold {
+		g.clearHealthySince()
+	}
+	if !g.ObserveOnly && g.Unlimited && !g.HasHealthySince {
 		g.PermitsMax = g.Bootstrap
 		g.Unlimited = false
 		g.Generation++
+		g.WindowBackpressure = 0
+		g.WindowHealthy = 0
 	}
 	var next int
 	if g.Consecutive >= g.SevereThreshold {
 		g.Severity = Severe
+		if g.ObserveOnly || g.Unlimited {
+			return g
+		}
 		next = scaleDown(g.PermitsMax, g.SevereNum, g.SevereDen)
 	} else {
-		if g.Severity == Healthy {
+		// A trickle signal while the sustained-health clock runs is judged
+		// by the window ratio: no Soft, no shrink.
+		if g.Severity == Healthy && !g.HasHealthySince {
 			g.Severity = Soft
+		}
+		if g.ObserveOnly || g.Unlimited || g.Severity == Healthy || g.HasHealthySince {
+			return g
 		}
 		next = scaleDown(g.PermitsMax, g.SoftNum, g.SoftDen)
 	}
@@ -503,8 +623,17 @@ func (g HTTPGate) OnBackpressure(nowMs int) HTTPGate {
 	return g
 }
 
-// OnHealthy is On_Http_Healthy (Maybe_Recover).
-func (g HTTPGate) OnHealthy(nowMs int) HTTPGate {
+// growLow is the low-ratio growth: at least RecoveryStep, or the multiplier.
+func (g HTTPGate) growLow() int {
+	grown := min(g.PermitsMax+g.RecoveryStep, maxSlots)
+	if g.GrowEnabled {
+		grown = max(grown, scaleUp(g.PermitsMax, g.GrowNum, g.GrowDen))
+	}
+	return grown
+}
+
+// maybeRecover is Maybe_Recover.
+func (g HTTPGate) maybeRecover(nowMs int) HTTPGate {
 	if g.ObserveOnly || g.Unlimited {
 		return g
 	}
@@ -512,35 +641,91 @@ func (g HTTPGate) OnHealthy(nowMs int) HTTPGate {
 		return g
 	}
 	g.LastRecoverMs = nowMs
-	if elapsedMs(nowMs, g.LastEventMs) > g.DecayQuietMs {
+	sampled, low := g.judgeWindow()
+	worsening := sampled && !low
+	if worsening {
+		g.clearHealthySince()
+		if g.Severity == Healthy {
+			g.Severity = Soft
+		}
+	}
+	quiet := elapsedMs(nowMs, g.LastEventMs) > g.DecayQuietMs && g.WindowBackpressure == 0
+	if (quiet || low) && !worsening {
 		switch g.Severity {
 		case Severe:
 			g.Severity = Soft
 		case Soft:
 			g.Severity = Healthy
-			g.HasHealthySince = true
-			g.HealthySinceMs = nowMs
+		}
+		if g.Severity == Healthy {
 			g.Consecutive = 0
+			if !g.HasHealthySince {
+				g.HasHealthySince = true
+				g.HealthySinceMs = nowMs
+			}
 		}
 	}
-	if g.Severity != Healthy {
-		if g.PermitsMax < g.Bootstrap {
-			g.PermitsMax = min(g.PermitsMax+g.RecoveryStep, maxSlots, g.Bootstrap)
+	if g.Severity == Healthy {
+		if g.WindowBackpressure > 0 {
+			return g
+		}
+		if g.HasHealthySince && g.Generation <= maxGeneration-2 &&
+			(g.UnlimitedImmediate || elapsedMs(nowMs, g.HealthySinceMs) >= g.UnlimitedAfterMs) {
+			g.Carried += g.InFlight
+			g.InFlight = 0
+			g.Generation++
+			g.Unlimited = true
+			g.WindowBackpressure = 0
+			g.WindowHealthy = 0
+			return g
+		}
+		if low {
+			g.PermitsMax = g.growLow()
+		} else if g.GrowEnabled {
+			g.PermitsMax = scaleUp(g.PermitsMax, g.GrowNum, g.GrowDen)
 		}
 		return g
 	}
-	if g.HasHealthySince && g.Generation <= maxGeneration-2 &&
-		(g.UnlimitedImmediate || elapsedMs(nowMs, g.HealthySinceMs) >= g.UnlimitedAfterMs) {
-		g.Carried += g.InFlight
-		g.InFlight = 0
-		g.Generation++
-		g.Unlimited = true
+	if low {
+		g.PermitsMax = g.growLow()
 		return g
 	}
-	if g.GrowEnabled {
-		g.PermitsMax = scaleUp(g.PermitsMax, g.GrowNum, g.GrowDen)
+	if g.PermitsMax < g.Bootstrap {
+		g.PermitsMax = min(g.PermitsMax+g.RecoveryStep, maxSlots, g.Bootstrap)
 	}
 	return g
+}
+
+// OnHealthy is On_Http_Healthy.
+func (g HTTPGate) OnHealthy(nowMs int) HTTPGate {
+	g.beginOutcome(nowMs)
+	// A success breaks the run: Consecutive counts back-to-back signals.
+	g.Consecutive = 0
+	if !g.Unlimited || g.HasHealthySince {
+		g.countOutcome(false)
+	}
+	g.judgeUnlimitedWindow(nowMs)
+	return g.maybeRecover(nowMs)
+}
+
+// AtFloor is At_Floor: capped at the floor.
+func (g HTTPGate) AtFloor() bool { return !g.Unlimited && g.PermitsMax == g.Floor }
+
+// Floor backoff defaults (Default_Floor_Backoff_Base_Ms / _Cap_Ms).
+const (
+	DefaultFloorBackoffBaseMs = 25
+	DefaultFloorBackoffCapMs  = 2_000
+)
+
+// FloorBackoff is Gate_Floor_Backoff: the jittered range [minMs, maxMs] to wait
+// before a call while the gate is at its floor and has seen backpressure;
+// zero otherwise.
+func (g HTTPGate) FloorBackoff(baseMs, capMs int) (minMs, maxMs int) {
+	if g.AtFloor() && g.Consecutive > 0 {
+		d := int(RetryDelay(min(g.Consecutive, MaxAttemptCount), int64(baseMs), int64(capMs)))
+		return JitterMin(d), d
+	}
+	return 0, 0
 }
 
 // PermitsMaxOrZero is Gate_Permits_Max: 0 while unlimited.
@@ -785,4 +970,383 @@ func (c CommandSettle) Step(ev SettleEvent, elapsedMs int) (SettleOutput, Comman
 		}
 	}
 	return out, c
+}
+
+// ---------------------------------------------------------------------------
+// Activation poll pacing (Poll_State / Poll_Step).
+// ---------------------------------------------------------------------------
+
+// Poll defaults (Default_Poll_Error_Base_Ms / _Cap_Ms) and Error_Streak'Last.
+const (
+	DefaultPollErrorBaseMs = 2_000
+	DefaultPollErrorCapMs  = 60_000
+	maxErrorStreak         = 100
+)
+
+// JitterMin is Jitter_Min: equal jitter, half fixed and half random; never zero
+// for a positive d.
+func JitterMin(d int) int { return d - d/2 }
+
+func floored(d, floor int) int { return max(d, floor) }
+
+// ActivateErrorClass is Activate_Error_Class.
+type ActivateErrorClass int
+
+// Activation error classes.
+const (
+	ErrTransient ActivateErrorClass = iota
+	ErrAuth
+)
+
+// ClassifyActivateError is Classify_Activate_Error: 401/403 are auth errors.
+func ClassifyActivateError(status int) ActivateErrorClass {
+	if status == 401 || status == 403 {
+		return ErrAuth
+	}
+	return ErrTransient
+}
+
+// Pacing is Poll_Pacing.
+type Pacing int
+
+// Poll pacings.
+const (
+	PacingImmediate Pacing = iota
+	PacingEmpty
+	PacingError
+	PacingAuthHold
+)
+
+// PollEvent is Poll_Event_Kind.
+type PollEvent int
+
+// Poll events.
+const (
+	PollTick PollEvent = iota
+	PollActivateOk
+	PollActivateError
+)
+
+// PollState is Poll_State.
+type PollState struct {
+	ErrorBaseMs    int
+	ErrorCapMs     int
+	PollIntervalMs int
+	Streak         int
+	BackoffMs      int
+	Pacing         Pacing
+	WaitMinMs      int
+	WaitMaxMs      int
+}
+
+// PollOutput is Poll_Output: the next activation waits a uniform draw in
+// [MinMs, MaxMs]; Ready reports it may go now.
+type PollOutput struct {
+	MinMs  int
+	MaxMs  int
+	Pacing Pacing
+	Ready  bool
+}
+
+// NewPoll is Make_Poll. pollIntervalMs paces empty polls only.
+func NewPoll(pollIntervalMs, errorBaseMs, errorCapMs int) PollState {
+	return PollState{ErrorBaseMs: errorBaseMs, ErrorCapMs: errorCapMs, PollIntervalMs: pollIntervalMs}
+}
+
+// ShouldRepoll is Should_Repoll: running, and at least ActivationFloor slots free.
+func (s SlotState) ShouldRepoll() bool {
+	return !s.Stopped && s.FreeSlots() >= ActivationFloor(s.Capacity)
+}
+
+// Step is Poll_Step. nJobs is used by PollActivateOk, class by
+// PollActivateError, elapsedMs (since the wait began) by PollTick.
+func (p PollState) Step(ev PollEvent, nJobs int, class ActivateErrorClass, elapsedMs int) (PollOutput, PollState) {
+	floor := p.PollIntervalMs
+	switch ev {
+	case PollTick:
+		return PollOutput{MinMs: p.WaitMinMs, MaxMs: p.WaitMaxMs, Pacing: p.Pacing, Ready: elapsedMs >= p.WaitMinMs}, p
+	case PollActivateOk:
+		p.Streak, p.BackoffMs = 0, 0
+		if nJobs == 0 {
+			p.Pacing, p.WaitMinMs, p.WaitMaxMs = PacingEmpty, floor, floor
+		} else {
+			// A full batch re-polls at once; the interval paces empty polls only.
+			p.Pacing, p.WaitMinMs, p.WaitMaxMs = PacingImmediate, 0, 0
+		}
+	case PollActivateError:
+		if class == ErrAuth {
+			p.Pacing, p.WaitMinMs, p.WaitMaxMs = PacingAuthHold, floor, floor
+			break
+		}
+		var next int
+		switch {
+		case p.Streak == 0:
+			next = p.ErrorBaseMs
+		case p.BackoffMs > p.ErrorCapMs/2:
+			next = p.ErrorCapMs
+		default:
+			next = 2 * p.BackoffMs
+		}
+		if p.Streak < maxErrorStreak {
+			p.Streak++
+		}
+		p.BackoffMs = next
+		p.Pacing = PacingError
+		p.WaitMinMs = floored(JitterMin(next), floor)
+		p.WaitMaxMs = floored(next, floor)
+	}
+	return PollOutput{MinMs: p.WaitMinMs, MaxMs: p.WaitMaxMs, Pacing: p.Pacing, Ready: p.WaitMinMs == 0}, p
+}
+
+// ---------------------------------------------------------------------------
+// Client-scoped auth backoff (Auth_Backoff_State / Auth_Step).
+// ---------------------------------------------------------------------------
+
+// Auth backoff defaults (Default_Auth_Base_Ms / _Cap_Ms).
+const (
+	DefaultAuthBaseMs = 2_000
+	DefaultAuthCapMs  = 60_000
+)
+
+// AuthEvent is Auth_Event_Kind.
+type AuthEvent int
+
+// Auth events.
+const (
+	AuthRejected AuthEvent = iota
+	AuthRequestOk
+	AuthTransientError
+	AuthProbe
+	AuthTick
+)
+
+// AuthBackoff is Auth_Backoff_State.
+type AuthBackoff struct {
+	BaseMs        int
+	CapMs         int
+	ReminderMs    int
+	IsRejected    bool
+	Streak        int
+	WindowMs      int
+	WindowStartMs int
+	ProbeTaken    bool
+	LastLogMs     int
+}
+
+// AuthOutput is Auth_Output.
+type AuthOutput struct {
+	ProbeAllowed bool
+	LogRejected  bool
+	LogRecovered bool
+	LogReminder  bool
+	WaitMs       int
+}
+
+// NewAuthBackoff is Make_Auth_Backoff. reminderMs 0 disables reminders.
+func NewAuthBackoff(baseMs, capMs, reminderMs int) AuthBackoff {
+	return AuthBackoff{BaseMs: baseMs, CapMs: capMs, ReminderMs: reminderMs}
+}
+
+// Step is Auth_Step.
+func (a AuthBackoff) Step(ev AuthEvent, nowMs int) (AuthOutput, AuthBackoff) {
+	was := a.IsRejected
+	out := AuthOutput{ProbeAllowed: true}
+	switch ev {
+	case AuthRejected:
+		if !a.IsRejected {
+			a = AuthBackoff{BaseMs: a.BaseMs, CapMs: a.CapMs, ReminderMs: a.ReminderMs,
+				IsRejected: true, Streak: 1, WindowMs: a.BaseMs, WindowStartMs: nowMs,
+				ProbeTaken: true, LastLogMs: nowMs}
+		} else {
+			if a.WindowMs > a.CapMs/2 {
+				a.WindowMs = a.CapMs
+			} else {
+				a.WindowMs *= 2
+			}
+			if a.Streak < maxErrorStreak {
+				a.Streak++
+			}
+			a.WindowStartMs = nowMs
+			a.ProbeTaken = true
+		}
+	case AuthRequestOk:
+		lastLog := a.LastLogMs
+		if was {
+			lastLog = nowMs
+		}
+		a = AuthBackoff{BaseMs: a.BaseMs, CapMs: a.CapMs, ReminderMs: a.ReminderMs, LastLogMs: lastLog}
+	case AuthTransientError:
+	case AuthProbe:
+		if a.IsRejected {
+			if !a.ProbeTaken || elapsedMs(nowMs, a.WindowStartMs) >= a.WindowMs {
+				a.WindowStartMs = nowMs
+				a.ProbeTaken = true
+			} else {
+				out.ProbeAllowed = false
+			}
+		}
+	case AuthTick:
+		if a.IsRejected && a.ReminderMs > 0 && elapsedMs(nowMs, a.LastLogMs) >= a.ReminderMs {
+			a.LastLogMs = nowMs
+			out.LogReminder = true
+		}
+	}
+	if ev != AuthProbe {
+		out.ProbeAllowed = !a.IsRejected
+	}
+	out.LogRejected = a.IsRejected && !was
+	out.LogRecovered = was && !a.IsRejected
+	if a.IsRejected {
+		if e := elapsedMs(nowMs, a.WindowStartMs); e < a.WindowMs {
+			out.WaitMs = a.WindowMs - e
+		}
+	}
+	return out, a
+}
+
+// ---------------------------------------------------------------------------
+// Call-class routing and the initiation limiter.
+// ---------------------------------------------------------------------------
+
+// SignalClass is Signal_Class.
+type SignalClass int
+
+// Signal classes.
+const (
+	SignalActivation SignalClass = iota
+	SignalInitiation
+	SignalExempt
+)
+
+// SignalRoute is Signal_Route.
+type SignalRoute int
+
+// Signal routes.
+const (
+	RouteHTTPGate SignalRoute = iota
+	RouteCaller
+	RouteNowhere
+)
+
+// RouteOf is Route_Of.
+func RouteOf(c SignalClass) SignalRoute {
+	switch c {
+	case SignalActivation:
+		return RouteHTTPGate
+	case SignalInitiation:
+		return RouteCaller
+	default:
+		return RouteNowhere
+	}
+}
+
+// RouteOutcome is Route_Outcome: only activation outcomes change the gate.
+func (g HTTPGate) RouteOutcome(c SignalClass, status, nowMs int) HTTPGate {
+	if c != SignalActivation {
+		return g
+	}
+	switch {
+	case status >= 200 && status <= 299:
+		return g.OnHealthy(nowMs)
+	case IsBackpressureStatus(status):
+		return g.OnBackpressure(nowMs)
+	}
+	return g
+}
+
+// Overflow is Initiation_Overflow.
+type Overflow int
+
+// Initiation overflow policies.
+const (
+	OverflowFailFast Overflow = iota
+	OverflowBlock
+)
+
+// Admission is Initiation_Admission.
+type Admission int
+
+// Initiation admissions.
+const (
+	Admitted Admission = iota
+	AdmissionWait
+	AdmissionRejected
+)
+
+// DefaultInitiationCap is Default_Initiation_Cap.
+const DefaultInitiationCap = 256
+
+// InitiationLimiter is Initiation_Limiter_State.
+type InitiationLimiter struct {
+	Enabled   bool
+	Cap       int
+	Overflow  Overflow
+	MaxWaitMs int
+	InFlight  int
+}
+
+// NewDisabledInitiationLimiter is Make_Initiation_Limiter without arguments.
+func NewDisabledInitiationLimiter() InitiationLimiter {
+	return InitiationLimiter{Cap: DefaultInitiationCap}
+}
+
+// NewInitiationLimiter is Make_Initiation_Limiter (enabled).
+func NewInitiationLimiter(capacity int, overflow Overflow, maxWaitMs int) InitiationLimiter {
+	return InitiationLimiter{Enabled: true, Cap: max(capacity, 1), Overflow: overflow, MaxWaitMs: maxWaitMs}
+}
+
+// Acquire is Initiation_Acquire. waitedMs is how long the caller has waited.
+func (l InitiationLimiter) Acquire(waitedMs int) (Admission, InitiationLimiter) {
+	switch {
+	case !l.Enabled:
+		return Admitted, l
+	case l.Overflow == OverflowBlock && waitedMs > 0 && waitedMs >= l.MaxWaitMs:
+		// The deadline expired while waiting: never admit late.
+		return AdmissionRejected, l
+	case l.InFlight < l.Cap:
+		l.InFlight++
+		return Admitted, l
+	case l.Overflow == OverflowBlock && waitedMs < l.MaxWaitMs:
+		return AdmissionWait, l
+	}
+	return AdmissionRejected, l
+}
+
+// Release is Initiation_Release (clamps at zero).
+func (l InitiationLimiter) Release() InitiationLimiter {
+	if l.InFlight > 0 {
+		l.InFlight--
+	}
+	return l
+}
+
+// InitiationStepInput carries the arguments of Initiation_Step.
+type InitiationStepInput struct {
+	Attempt             int
+	Status              int
+	RequestSent         bool
+	MaxAttempts         int
+	BaseDelay           int64
+	MaxDelay            int64
+	SawUnknown          bool
+	Idempotent          bool
+	RetryUnknownOutcome bool
+	RetryBackpressure   bool
+}
+
+// InitiationStep is Initiation_Step: 429/503 give up at once unless
+// RetryBackpressure; otherwise the ordinary Step (not idempotent by default).
+func InitiationStep(in InitiationStepInput) Decision {
+	if IsBackpressureStatus(in.Status) && !in.RetryBackpressure {
+		r := ReasonTerminal
+		if in.SawUnknown {
+			r = ReasonOutcomeUnknown
+		}
+		return Decision{Action: ActionGiveUp, Reason: r, NextAttempt: in.Attempt}
+	}
+	return Step(StepInput{
+		Class: Ordinary, Attempt: in.Attempt, Status: in.Status, RequestSent: in.RequestSent,
+		MaxAttempts: in.MaxAttempts, BaseDelay: in.BaseDelay, MaxDelay: in.MaxDelay,
+		SawUnknown: in.SawUnknown, NonIdempotent: !in.Idempotent, RetryUnknownOutcome: in.RetryUnknownOutcome,
+	})
 }
