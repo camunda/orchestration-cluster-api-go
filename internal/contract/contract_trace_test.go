@@ -11,7 +11,7 @@ import (
 
 // pinnedAdaCommit is the camunda/orchestration-cluster-api-ada commit the traces
 // in testdata/traces were vendored from (see testdata/SOURCE.md).
-const pinnedAdaCommit = "73f2d5999358bc5237595f630a50d010be9f26b4"
+const pinnedAdaCommit = "125f390820014c7b681b5f74013007faefdde4cc"
 
 type traceFile struct {
 	SchemaVersion int         `json:"schemaVersion"`
@@ -23,6 +23,10 @@ type traceCase struct {
 	Name    string         `json:"name"`
 	Initial map[string]any `json:"initial"`
 	Steps   []traceStep    `json:"steps"`
+	// defaults cases carry no steps: resolve Key under Env, expect Expect.
+	Key    string            `json:"key"`
+	Env    map[string]string `json:"env"`
+	Expect map[string]any    `json:"expect"`
 }
 
 type traceStep struct {
@@ -34,17 +38,20 @@ type traceStep struct {
 // expectedMachines lists every trace file the replay must cover; a new machine
 // upstream fails TestTraceCorpusCoverage until it has a replayer here.
 var replayers = map[string]func(t *testing.T, c traceCase){
-	"slots":        replaySlots,
-	"backpressure": replayBackpressure,
-	"rpcGate":      replayBackpressure,
-	"lease":        replayLease,
-	"retry":        replayRetry,
-	"httpGate":     replayHTTPGate,
-	"handler":      replayHandler,
-	"settle":       replaySettle,
-	"poll":         replayPoll,
-	"auth":         replayAuth,
-	"initiation":   replayInitiation,
+	"slots":         replaySlots,
+	"backpressure":  replayBackpressure,
+	"rpcGate":       replayBackpressure,
+	"lease":         replayLease,
+	"retry":         replayRetry,
+	"httpGate":      replayHTTPGate,
+	"handler":       replayHandler,
+	"settle":        replaySettle,
+	"poll":          replayPoll,
+	"auth":          replayAuth,
+	"initiation":    replayInitiation,
+	"falconLink":    replayFalconLink,
+	"transportPool": replayTransportPool,
+	"defaults":      replayDefaults,
 }
 
 func loadTraces(t *testing.T) map[string]traceFile {
@@ -76,7 +83,8 @@ func TestTraceCorpusCoverage(t *testing.T) {
 	files := loadTraces(t)
 	for _, want := range []string{"slots.json", "backpressure.json", "lease.json", "rpc_gate.json",
 		"retry.json", "http_gate.json", "handler.json", "settle.json",
-		"poll.json", "auth.json", "initiation.json"} {
+		"poll.json", "auth.json", "initiation.json", "falcon_link.json", "transport_pool.json",
+		"defaults.json"} {
 		if _, ok := files[want]; !ok {
 			t.Errorf("trace %s missing from testdata/traces", want)
 		}
@@ -460,8 +468,9 @@ func replaySettle(t *testing.T, c traceCase) {
 // --- poll ----------------------------------------------------------------
 
 var (
-	pacingNames   = map[Pacing]string{PacingImmediate: "immediate", PacingEmpty: "empty", PacingError: "error", PacingAuthHold: "authHold"}
-	errClassNames = map[string]ActivateErrorClass{"transient": ErrTransient, "auth": ErrAuth}
+	pacingNames = map[Pacing]string{PacingImmediate: "immediate", PacingEmpty: "empty", PacingError: "error", PacingAuthHold: "authHold",
+		PacingBackpressureHold: "backpressureHold"}
+	errClassNames = map[string]ActivateErrorClass{"transient": ErrTransient, "auth": ErrAuth, "backpressure": ErrBackpressure}
 )
 
 func pollJSON(p PollState) map[string]any {
@@ -489,7 +498,7 @@ func replayPoll(t *testing.T, c traceCase) {
 			out = pollOutJSON(o)
 		case "activateError":
 			cl, ok := errClassNames[str(t, ev, "class")]
-			if !ok || ClassifyActivateError(num(t, ev, "status")) != cl {
+			if !ok || ClassifyActivateError(num(t, ev, "status"), ev["title"] == "RESOURCE_EXHAUSTED") != cl {
 				t.Fatalf("step %d: class %v does not classify status", i, ev)
 			}
 			o, p = p.Step(PollActivateError, 0, cl, 0)

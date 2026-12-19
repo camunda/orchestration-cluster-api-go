@@ -981,6 +981,15 @@ const (
 	DefaultPollErrorBaseMs = 2_000
 	DefaultPollErrorCapMs  = 60_000
 	maxErrorStreak         = 100
+
+	// DefaultPollIntervalMs is Default_Poll_Interval_Ms (decision
+	// activate.empty-pacing): the empty-poll wait and the floor of every wait.
+	DefaultPollIntervalMs = 100
+	// MinBackpressureHoldMs is Min_Backpressure_Hold_Ms (decision
+	// activate.backpressure-pacing): a backpressure hold waits
+	// max(pollInterval, this), so a zero poll interval never re-activates at
+	// response speed against a busy broker.
+	MinBackpressureHoldMs = DefaultPollIntervalMs
 )
 
 // JitterMin is Jitter_Min: equal jitter, half fixed and half random; never zero
@@ -996,12 +1005,19 @@ type ActivateErrorClass int
 const (
 	ErrTransient ActivateErrorClass = iota
 	ErrAuth
+	ErrBackpressure
 )
 
-// ClassifyActivateError is Classify_Activate_Error: 401/403 are auth errors.
-func ClassifyActivateError(status int) ActivateErrorClass {
-	if status == 401 || status == 403 {
+// ClassifyActivateError is Classify_Activate_Error: 401/403 are auth errors;
+// 429, or a 503 whose problem title is RESOURCE_EXHAUSTED (resourceExhausted,
+// decided by the adapter from the response body), is backpressure; everything
+// else (status 0, other 5xx, other 4xx) is transient.
+func ClassifyActivateError(status int, resourceExhausted bool) ActivateErrorClass {
+	switch {
+	case status == 401 || status == 403:
 		return ErrAuth
+	case status == 429 || (status == 503 && resourceExhausted):
+		return ErrBackpressure
 	}
 	return ErrTransient
 }
@@ -1015,6 +1031,7 @@ const (
 	PacingEmpty
 	PacingError
 	PacingAuthHold
+	PacingBackpressureHold
 )
 
 // PollEvent is Poll_Event_Kind.
@@ -1048,7 +1065,8 @@ type PollOutput struct {
 	Ready  bool
 }
 
-// NewPoll is Make_Poll. pollIntervalMs paces empty polls only.
+// NewPoll is Make_Poll (Make_Poll's default interval is DefaultPollIntervalMs).
+// pollIntervalMs paces empty polls and floors every wait.
 func NewPoll(pollIntervalMs, errorBaseMs, errorCapMs int) PollState {
 	return PollState{ErrorBaseMs: errorBaseMs, ErrorCapMs: errorCapMs, PollIntervalMs: pollIntervalMs}
 }
@@ -1076,6 +1094,13 @@ func (p PollState) Step(ev PollEvent, nJobs int, class ActivateErrorClass, elaps
 	case PollActivateError:
 		if class == ErrAuth {
 			p.Pacing, p.WaitMinMs, p.WaitMaxMs = PacingAuthHold, floor, floor
+			break
+		}
+		if class == ErrBackpressure {
+			// The error streak is neither advanced nor reset: the HTTP gate,
+			// which narrowed on the same answer, is the throttle.
+			hold := floored(MinBackpressureHoldMs, floor)
+			p.Pacing, p.WaitMinMs, p.WaitMaxMs = PacingBackpressureHold, hold, hold
 			break
 		}
 		var next int
