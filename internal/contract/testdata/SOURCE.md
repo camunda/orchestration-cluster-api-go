@@ -1,11 +1,11 @@
 # Vendored golden traces
 
 `traces/*.json` are copied verbatim, never edited by hand, from
-https://github.com/camunda/orchestration-cluster-api-ada/tree/d9f9bb04f4169495fab79ff06b3e465b7def2b3b/spec/traces
+https://github.com/camunda/orchestration-cluster-api-ada/tree/73f2d5999358bc5237595f630a50d010be9f26b4/spec/traces
 
-Pinned commit: `d9f9bb04f4169495fab79ff06b3e465b7def2b3b` (includes
-https://github.com/camunda/orchestration-cluster-api-ada/pull/26, the token-carrying
-HTTP-gate `release` event).
+Pinned commit: `73f2d5999358bc5237595f630a50d010be9f26b4` (includes
+https://github.com/camunda/orchestration-cluster-api-ada/pull/100 and the `initiation`,
+`auth` and `poll` machines).
 
 To update: `scripts/vendor-contract-traces.sh <commit>`, then run
 `go test ./internal/contract/`.
