@@ -48,6 +48,10 @@ func (dst *ProcessInstanceCreationRuntimeInstruction) UnmarshalJSON(data []byte)
 	if err != nil {
 		return fmt.Errorf("failed to unmarshal JSON into map for the discriminator lookup")
 	}
+	// hook_13: the spec defaults type to TERMINATE_PROCESS_INSTANCE, as the server does.
+	if jsonDict != nil && jsonDict["type"] == nil {
+		jsonDict["type"] = "TERMINATE_PROCESS_INSTANCE"
+	}
 
 	// check if the discriminator value is 'STUB_CALL_ACTIVITIES'
 	if jsonDict["type"] == "STUB_CALL_ACTIVITIES" {
@@ -73,7 +77,8 @@ func (dst *ProcessInstanceCreationRuntimeInstruction) UnmarshalJSON(data []byte)
 		}
 	}
 
-	return nil
+	// hook_13: a request-only union fails on a tag it cannot dispatch.
+	return fmt.Errorf("data failed to match schemas in oneOf(ProcessInstanceCreationRuntimeInstruction): unknown or missing type %v", jsonDict["type"])
 }
 
 // Marshal data from the first non-nil pointers in the struct to JSON
