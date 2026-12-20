@@ -93,7 +93,8 @@ func (dst *ProbeAnswerRequest) UnmarshalJSON(data []byte) error {
 		}
 	}
 
-	return nil
+	// hook_13: a request-only union fails on a tag it cannot dispatch.
+	return fmt.Errorf("data failed to match schemas in oneOf(ProbeAnswerRequest): unknown or missing outcome %v", jsonDict["outcome"])
 }
 
 // Marshal data from the first non-nil pointers in the struct to JSON

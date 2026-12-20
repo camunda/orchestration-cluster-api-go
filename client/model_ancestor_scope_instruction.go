@@ -93,7 +93,8 @@ func (dst *AncestorScopeInstruction) UnmarshalJSON(data []byte) error {
 		}
 	}
 
-	return nil
+	// hook_13: a request-only union fails on a tag it cannot dispatch.
+	return fmt.Errorf("data failed to match schemas in oneOf(AncestorScopeInstruction): unknown or missing ancestorScopeType %v", jsonDict["ancestorScopeType"])
 }
 
 // Marshal data from the first non-nil pointers in the struct to JSON

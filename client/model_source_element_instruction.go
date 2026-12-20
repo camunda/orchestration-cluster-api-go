@@ -73,7 +73,8 @@ func (dst *SourceElementInstruction) UnmarshalJSON(data []byte) error {
 		}
 	}
 
-	return nil
+	// hook_13: a request-only union fails on a tag it cannot dispatch.
+	return fmt.Errorf("data failed to match schemas in oneOf(SourceElementInstruction): unknown or missing sourceType %v", jsonDict["sourceType"])
 }
 
 // Marshal data from the first non-nil pointers in the struct to JSON
