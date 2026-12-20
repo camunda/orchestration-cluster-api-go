@@ -73,7 +73,8 @@ func (dst *JobResult) UnmarshalJSON(data []byte) error {
 		}
 	}
 
-	return nil
+	// hook_13: a request-only union fails on a tag it cannot dispatch.
+	return fmt.Errorf("data failed to match schemas in oneOf(JobResult): unknown or missing type %v", jsonDict["type"])
 }
 
 // Marshal data from the first non-nil pointers in the struct to JSON
