@@ -71,9 +71,8 @@ func WithRequestTimeout(d time.Duration) WorkerOption {
 	return func(w *JobWorker) { w.requestTimeout = d }
 }
 
-// WithPollInterval sets the pause after an empty poll, and the floor of every
-// wait after an activation error. Default 100ms (the contract's
-// worker.pollIntervalMs). A worker at capacity does not wait this interval: it polls again as soon as
+// WithPollInterval sets the pause after an empty poll or an activation error. A
+// worker at capacity does not wait this interval: it polls again as soon as
 // enough slots free up.
 func WithPollInterval(d time.Duration) WorkerOption {
 	return func(w *JobWorker) { w.pollInterval = d }
@@ -128,7 +127,7 @@ func (c *CamundaClient) NewJobWorker(jobType string, handler JobHandler, opts ..
 		maxConcurrent:  wd.MaxConcurrentJobs,
 		timeout:        time.Duration(wd.TimeoutMs) * time.Millisecond,
 		requestTimeout: time.Duration(wd.RequestTimeoutMs) * time.Millisecond,
-		pollInterval:   defaultWorkerPollInterval,
+		pollInterval:   time.Second,
 		tenantIDs:      defaultTenantIDs(c.cfg.DefaultTenantID),
 	}
 	if w.maxConcurrent <= 0 {
@@ -545,9 +544,6 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 	// failures counts consecutive failed activations; it drives the error
 	// backoff and resets on the first success.
 	failures := 0
-	// pressure is the un-jittered backpressure ceiling (0 until the first
-	// backpressure answer since the last successful activation).
-	pressure := time.Duration(0)
 	for ctx.Err() == nil {
 		if len(overflow) > 0 {
 			overflow = dropExpired(overflow, w.client.clock.Now())
@@ -583,21 +579,8 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 			if ctx.Err() != nil {
 				break
 			}
-			// activate.backpressure-pacing: 429, or a 503 whose problem is
-			// RESOURCE_EXHAUSTED, runs its own backoff (500ms doubling to the
-			// error cap, equal jitter, floored at max(pollInterval, 100ms)).
-			// It neither advances nor resets the transient error streak; the
-			// HTTP gate limits concurrency, not the rate of fast rejections.
-			if backpressureActivationError(err) {
-				pressure = nextBackpressureCeiling(pressure)
-				w.client.logger.Debug("activate jobs backpressured", "type", w.jobType, "error", err)
-				if err := sleepCtx(ctx, w.client.clock, backpressureDelay(w.client.random, pressure, w.pollInterval)); err != nil {
-					break
-				}
-				continue
-			}
 			// activate.error-backoff: only a transient failure (no HTTP
-			// status, or 5xx) extends the streak. Any other rejection
+			// status, 5xx or 429) extends the streak. Any other rejection
 			// (e.g. 401/403) holds it: the next transient error continues
 			// from where the streak stood.
 			if transientActivationError(err) {
@@ -610,9 +593,8 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 			continue
 		}
 		// activate.backoff-reset: any successful activation, with or
-		// without jobs, resets the streak and the backpressure backoff.
+		// without jobs, resets the streak.
 		failures = 0
-		pressure = 0
 
 		// Register the whole batch before dispatching any of it.
 		batch := make([]queuedJob, len(jobs))
@@ -1636,64 +1618,14 @@ const (
 	activationRetryMax  = 60 * time.Second
 )
 
-// Poll pacing defaults (contract worker.pollIntervalMs,
-// worker.pollBackpressureBaseMs and Min_Backpressure_Hold_Ms).
-const (
-	defaultWorkerPollInterval = 100 * time.Millisecond
-	backpressureRetryBase     = contract.DefaultBackpressureBaseMs * time.Millisecond
-	minBackpressureHold       = contract.MinBackpressureHoldMs * time.Millisecond
-)
-
-// nextBackpressureCeiling is Next_Pressure_Backoff: the backpressure ceiling
-// after one more backpressure answer, given the previous one (0 after a
-// success). It starts at min(500ms, cap) and doubles up to the error cap.
-func nextBackpressureCeiling(previous time.Duration) time.Duration {
-	return time.Duration(contract.NextPressureBackoff(int(previous.Milliseconds()),
-		int(activationRetryMax.Milliseconds()))) * time.Millisecond
-}
-
-// backpressureDelay draws the wait after a backpressure answer uniformly from
-// [max(floor, ceiling-ceiling/2), max(floor, ceiling)], floor being
-// max(pollInterval, 100ms).
-func backpressureDelay(r Random, ceiling, pollInterval time.Duration) time.Duration {
-	floor := max(pollInterval, minBackpressureHold)
-	lo := max(ceiling-ceiling/2, floor)
-	hi := max(ceiling, floor)
-	return lo + time.Duration(float64(hi-lo)*r.Float64())
-}
-
-// backpressureActivationError reports whether a failed activation is
-// backpressure (Classify_Activate_Error): 429, or a 503 whose problem is
-// RESOURCE_EXHAUSTED.
-func backpressureActivationError(err error) bool {
-	var apiErr *APIError
-	if !errors.As(err, &apiErr) {
-		return false
-	}
-	if apiErr.Status == http.StatusTooManyRequests {
-		return true
-	}
-	if apiErr.Status != http.StatusServiceUnavailable {
-		return false
-	}
-	var problem struct {
-		Title string `json:"title"`
-	}
-	if json.Unmarshal([]byte(apiErr.Body), &problem) != nil {
-		return false
-	}
-	return problem.Title == "RESOURCE_EXHAUSTED"
-}
-
 // transientActivationError reports whether a failed activation is transient
-// for the error backoff: no HTTP status (transport failure) or 5xx. Callers
-// check backpressureActivationError first.
+// for the error backoff: no HTTP status (transport failure), 5xx or 429.
 func transientActivationError(err error) bool {
 	status, ok := StatusCode(err)
 	if !ok || status == 0 {
 		return true
 	}
-	return status >= 500
+	return status >= 500 || status == http.StatusTooManyRequests
 }
 
 // activationErrorDelay is the wait before the next activation after the
