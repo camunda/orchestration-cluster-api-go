@@ -545,6 +545,9 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 	// failures counts consecutive failed activations; it drives the error
 	// backoff and resets on the first success.
 	failures := 0
+	// pressure is the un-jittered backpressure ceiling (0 until the first
+	// backpressure answer since the last successful activation).
+	pressure := time.Duration(0)
 	for ctx.Err() == nil {
 		if len(overflow) > 0 {
 			overflow = dropExpired(overflow, w.client.clock.Now())
@@ -581,12 +584,14 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 				break
 			}
 			// activate.backpressure-pacing: 429, or a 503 whose problem is
-			// RESOURCE_EXHAUSTED, holds max(pollInterval, 100ms) and neither
-			// advances nor resets the error streak: the HTTP gate, which
-			// narrowed on the same answer, is the throttle.
+			// RESOURCE_EXHAUSTED, runs its own backoff (500ms doubling to the
+			// error cap, equal jitter, floored at max(pollInterval, 100ms)).
+			// It neither advances nor resets the transient error streak; the
+			// HTTP gate limits concurrency, not the rate of fast rejections.
 			if backpressureActivationError(err) {
+				pressure = nextBackpressureCeiling(pressure)
 				w.client.logger.Debug("activate jobs backpressured", "type", w.jobType, "error", err)
-				if err := sleepCtx(ctx, w.client.clock, max(w.pollInterval, minBackpressureHold)); err != nil {
+				if err := sleepCtx(ctx, w.client.clock, backpressureDelay(w.client.random, pressure, w.pollInterval)); err != nil {
 					break
 				}
 				continue
@@ -605,8 +610,9 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 			continue
 		}
 		// activate.backoff-reset: any successful activation, with or
-		// without jobs, resets the streak.
+		// without jobs, resets the streak and the backpressure backoff.
 		failures = 0
+		pressure = 0
 
 		// Register the whole batch before dispatching any of it.
 		batch := make([]queuedJob, len(jobs))
@@ -1630,12 +1636,31 @@ const (
 	activationRetryMax  = 60 * time.Second
 )
 
-// Poll pacing defaults (contract worker.pollIntervalMs and
-// Min_Backpressure_Hold_Ms).
+// Poll pacing defaults (contract worker.pollIntervalMs,
+// worker.pollBackpressureBaseMs and Min_Backpressure_Hold_Ms).
 const (
 	defaultWorkerPollInterval = 100 * time.Millisecond
-	minBackpressureHold       = 100 * time.Millisecond
+	backpressureRetryBase     = contract.DefaultBackpressureBaseMs * time.Millisecond
+	minBackpressureHold       = contract.MinBackpressureHoldMs * time.Millisecond
 )
+
+// nextBackpressureCeiling is Next_Pressure_Backoff: the backpressure ceiling
+// after one more backpressure answer, given the previous one (0 after a
+// success). It starts at min(500ms, cap) and doubles up to the error cap.
+func nextBackpressureCeiling(previous time.Duration) time.Duration {
+	return time.Duration(contract.NextPressureBackoff(int(previous.Milliseconds()),
+		int(activationRetryMax.Milliseconds()))) * time.Millisecond
+}
+
+// backpressureDelay draws the wait after a backpressure answer uniformly from
+// [max(floor, ceiling-ceiling/2), max(floor, ceiling)], floor being
+// max(pollInterval, 100ms).
+func backpressureDelay(r Random, ceiling, pollInterval time.Duration) time.Duration {
+	floor := max(pollInterval, minBackpressureHold)
+	lo := max(ceiling-ceiling/2, floor)
+	hi := max(ceiling, floor)
+	return lo + time.Duration(float64(hi-lo)*r.Float64())
+}
 
 // backpressureActivationError reports whether a failed activation is
 // backpressure (Classify_Activate_Error): 429, or a 503 whose problem is
