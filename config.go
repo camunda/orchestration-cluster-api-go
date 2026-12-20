@@ -734,17 +734,16 @@ func parseMillis(v, key string) (int64, error) {
 	return n, nil
 }
 
-// parseStrictBool parses an on/off setting; empty means false. It accepts the
-// contract's Env_Toggle spellings (true/on/yes/1, case-insensitive) and their
-// negations (false/off/no/0). Any other value is a configuration error, never
-// silently false: a deliberate divergence from the contract, which reads it as
-// false (see contract_defaults_test.go).
+// parseStrictBool parses a true/false setting; empty means false. Any other
+// value is a configuration error, never silently false.
 func parseStrictBool(raw, name string) (bool, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "", "false", "off", "no", "0":
+	case "":
 		return false, nil
-	case "true", "on", "yes", "1":
+	case "true":
 		return true, nil
+	case "false":
+		return false, nil
 	}
-	return false, configErrorf("%s must be true or false (or on/off, yes/no, 1/0), got %q", name, raw)
+	return false, configErrorf("%s must be true or false, got %q", name, raw)
 }
