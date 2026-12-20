@@ -985,14 +985,10 @@ const (
 	// DefaultPollIntervalMs is Default_Poll_Interval_Ms (decision
 	// activate.empty-pacing): the empty-poll wait and the floor of every wait.
 	DefaultPollIntervalMs = 100
-	// DefaultBackpressureBaseMs is Default_Backpressure_Base_Ms (decision
-	// activate.backpressure-pacing): the first backpressure ceiling. The HTTP
-	// gate limits concurrency; this independent backoff limits the rate of
-	// rejected activations, even for a single outstanding request.
-	DefaultBackpressureBaseMs = 500
-	// MinBackpressureHoldMs is Min_Backpressure_Hold_Ms: every backpressure
-	// wait is floored at max(pollInterval, this), so a zero poll interval
-	// never re-activates at response speed against a busy broker.
+	// MinBackpressureHoldMs is Min_Backpressure_Hold_Ms (decision
+	// activate.backpressure-pacing): a backpressure hold waits
+	// max(pollInterval, this), so a zero poll interval never re-activates at
+	// response speed against a busy broker.
 	MinBackpressureHoldMs = DefaultPollIntervalMs
 )
 
@@ -1001,23 +997,6 @@ const (
 func JitterMin(d int) int { return d - d/2 }
 
 func floored(d, floor int) int { return max(d, floor) }
-
-// NextPressureBackoff is Next_Pressure_Backoff: min(DefaultBackpressureBaseMs,
-// capMs) on the first rejection since the last success (previous == 0), then
-// doubling up to capMs.
-func NextPressureBackoff(previous, capMs int) int {
-	switch {
-	case previous == 0:
-		return min(DefaultBackpressureBaseMs, capMs)
-	case previous > capMs/2:
-		return capMs
-	default:
-		return 2 * previous
-	}
-}
-
-// PressureFloor is Pressure_Floor: max(MinBackpressureHoldMs, pollInterval).
-func PressureFloor(intervalMs int) int { return floored(MinBackpressureHoldMs, intervalMs) }
 
 // ActivateErrorClass is Activate_Error_Class.
 type ActivateErrorClass int
@@ -1072,12 +1051,9 @@ type PollState struct {
 	PollIntervalMs int
 	Streak         int
 	BackoffMs      int
-	// PressureBackoffMs is the un-jittered backpressure ceiling: zero until
-	// the first rejection since the last successful activation.
-	PressureBackoffMs int
-	Pacing            Pacing
-	WaitMinMs         int
-	WaitMaxMs         int
+	Pacing         Pacing
+	WaitMinMs      int
+	WaitMaxMs      int
 }
 
 // PollOutput is Poll_Output: the next activation waits a uniform draw in
@@ -1108,7 +1084,7 @@ func (p PollState) Step(ev PollEvent, nJobs int, class ActivateErrorClass, elaps
 	case PollTick:
 		return PollOutput{MinMs: p.WaitMinMs, MaxMs: p.WaitMaxMs, Pacing: p.Pacing, Ready: elapsedMs >= p.WaitMinMs}, p
 	case PollActivateOk:
-		p.Streak, p.BackoffMs, p.PressureBackoffMs = 0, 0, 0
+		p.Streak, p.BackoffMs = 0, 0
 		if nJobs == 0 {
 			p.Pacing, p.WaitMinMs, p.WaitMaxMs = PacingEmpty, floor, floor
 		} else {
@@ -1121,14 +1097,10 @@ func (p PollState) Step(ev PollEvent, nJobs int, class ActivateErrorClass, elaps
 			break
 		}
 		if class == ErrBackpressure {
-			// An independent backoff: the transient streak is neither
-			// advanced nor reset, and only success resets this clock.
-			next := NextPressureBackoff(p.PressureBackoffMs, p.ErrorCapMs)
-			pf := PressureFloor(floor)
-			p.PressureBackoffMs = next
-			p.Pacing = PacingBackpressureHold
-			p.WaitMinMs = floored(JitterMin(next), pf)
-			p.WaitMaxMs = floored(next, pf)
+			// The error streak is neither advanced nor reset: the HTTP gate,
+			// which narrowed on the same answer, is the throttle.
+			hold := floored(MinBackpressureHoldMs, floor)
+			p.Pacing, p.WaitMinMs, p.WaitMaxMs = PacingBackpressureHold, hold, hold
 			break
 		}
 		var next int

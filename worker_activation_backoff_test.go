@@ -46,7 +46,7 @@ func TestTransientActivationError(t *testing.T) {
 		{errors.New("dial: connection refused"), true},
 		{&APIError{Status: 500}, true},
 		{&APIError{Status: 503}, true},
-		{&APIError{Status: 429}, false},
+		{&APIError{Status: 429}, true},
 		{&APIError{Status: 400}, false},
 		{&APIError{Status: 401}, false},
 		{&APIError{Status: 403}, false},
@@ -108,10 +108,6 @@ func runPollScript(t *testing.T, poll time.Duration, statuses []int) []time.Dura
 		if n <= len(statuses) {
 			status = statuses[n-1]
 		}
-		title := "x"
-		if status == statusResourceExhausted {
-			status, title = http.StatusServiceUnavailable, "RESOURCE_EXHAUSTED"
-		}
 		if status == http.StatusOK {
 			rw.Header().Set("Content-Type", "application/json")
 			_, _ = rw.Write([]byte(`{"jobs":[]}`))
@@ -119,7 +115,7 @@ func runPollScript(t *testing.T, poll time.Duration, statuses []int) []time.Dura
 		}
 		rw.Header().Set("Content-Type", "application/problem+json")
 		rw.WriteHeader(status)
-		_, _ = rw.Write([]byte(`{"title":"` + title + `","status":` + strconv.Itoa(status) + `}`))
+		_, _ = rw.Write([]byte(`{"title":"x","status":` + strconv.Itoa(status) + `}`))
 	}))
 	defer srv.Close()
 
@@ -145,92 +141,8 @@ func TestJobWorkerBacksOffFailedActivations(t *testing.T) {
 	s := time.Second
 	ms := time.Millisecond
 	// poll:transient-errors-then-success / poll:errors-success-empty-polls.
-	got := runPollScript(t, 500*ms, []int{503, 503, 503, 200, 503, 500, 502, 200})
+	got := runPollScript(t, 500*ms, []int{503, 503, 503, 200, 503, 500, 429, 200})
 	assertWaits(t, got, []time.Duration{1 * s, 2 * s, 4 * s, 500 * ms, 1 * s, 2 * s, 4 * s, 500 * ms})
-}
-
-// statusResourceExhausted scripts a 503 whose problem title is RESOURCE_EXHAUSTED.
-const statusResourceExhausted = -503
-
-func TestBackpressureActivationError(t *testing.T) {
-	for _, tc := range []struct {
-		err  error
-		want bool
-	}{
-		{errors.New("dial: connection refused"), false},
-		{&APIError{Status: 429}, true},
-		{&APIError{Status: 503, Body: `{"title":"RESOURCE_EXHAUSTED"}`}, true},
-		{&APIError{Status: 503, Body: `{"title":"Service Unavailable"}`}, false},
-		{&APIError{Status: 500, Body: `{"title":"RESOURCE_EXHAUSTED"}`}, false},
-		{&APIError{Status: 401}, false},
-		{&APIError{Status: 503, Body: `{"title":"Service Unavailable","detail":"RESOURCE_EXHAUSTED"}`}, false},
-		{&APIError{Status: 503, Body: `{"title":"RESOURCE_\u0045XHAUSTED"}`}, true},
-		{&APIError{Status: 503, Body: `RESOURCE_EXHAUSTED`}, false},
-	} {
-		if got := backpressureActivationError(tc.err); got != tc.want {
-			t.Errorf("%v: got %v, want %v", tc.err, got, tc.want)
-		}
-	}
-}
-
-// activate.backpressure-pacing: 429 and a RESOURCE_EXHAUSTED 503 run their
-// own backoff (500ms doubling to the error cap, equal jitter, floored at
-// max(pollInterval, 100ms)) and neither advance nor reset the error streak.
-// The fixed random draws the lower bound of each window.
-func TestJobWorkerBackpressureHoldsStreak(t *testing.T) {
-	s := time.Second
-	ms := time.Millisecond
-	got := runPollScript(t, 10*ms, []int{503, 429, 503, statusResourceExhausted, 503})
-	assertWaits(t, got, []time.Duration{1 * s, 250 * ms, 2 * s, 500 * ms, 4 * s})
-	// A poll interval above the window floors it.
-	got = runPollScript(t, 300*ms, []int{429, 429})
-	assertWaits(t, got, []time.Duration{300 * ms, 500 * ms})
-}
-
-// poll:backpressure-exponential-to-cap: the backpressure ceiling doubles up
-// to the error cap, and any successful activation (even empty) resets it.
-func TestJobWorkerBackpressureBackoffGrowsAndResets(t *testing.T) {
-	s := time.Second
-	ms := time.Millisecond
-	bp := []int{429, 429, 429, 429, 429, 429, 429, 429, 200, 429, 429, 429, 429, 429}
-	// The HTTP gate's own admission waits (it narrows on the same answers)
-	// and the 10ms empty-poll wait are below the first backpressure window.
-	var got []time.Duration
-	for _, d := range runPollScript(t, 10*ms, bp) {
-		if d >= 250*ms {
-			got = append(got, d)
-		}
-	}
-	if len(got) < 9 {
-		t.Fatalf("waits %v", got)
-	}
-	assertWaits(t, got[:9], []time.Duration{250 * ms, 500 * ms, 1 * s, 2 * s, 4 * s, 8 * s, 16 * s, 30 * s, 250 * ms})
-}
-
-// The backpressure wait is drawn over [ceiling/2, ceiling], floored.
-func TestBackpressureDelayWindow(t *testing.T) {
-	ms := time.Millisecond
-	for _, tc := range []struct {
-		r                   float64
-		ceiling, poll, want time.Duration
-	}{
-		{0, 500 * ms, 0, 250 * ms},
-		{1, 500 * ms, 0, 500 * ms},
-		{0.5, 1000 * ms, 0, 750 * ms},
-		{0, 100 * ms, 0, 100 * ms},
-		{0.5, 500 * ms, 400 * ms, 450 * ms},
-		{0.5, 500 * ms, 800 * ms, 800 * ms},
-	} {
-		if got := backpressureDelay(fixedRandom(tc.r), tc.ceiling, tc.poll); got != tc.want {
-			t.Errorf("backpressureDelay(%v, %v, %v) = %v, want %v", tc.r, tc.ceiling, tc.poll, got, tc.want)
-		}
-	}
-	if got := nextBackpressureCeiling(0); got != 500*ms {
-		t.Errorf("first ceiling %v", got)
-	}
-	if got := nextBackpressureCeiling(40 * time.Second); got != activationRetryMax {
-		t.Errorf("capped ceiling %v", got)
-	}
 }
 
 // poll:floor-above-backoff: a poll interval above the backoff floors it.
