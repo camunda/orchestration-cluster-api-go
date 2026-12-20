@@ -173,16 +173,64 @@ func TestBackpressureActivationError(t *testing.T) {
 	}
 }
 
-// activate.backpressure-pacing: 429 and a RESOURCE_EXHAUSTED 503 hold
-// max(pollInterval, 100ms) and neither advance nor reset the error streak.
+// activate.backpressure-pacing: 429 and a RESOURCE_EXHAUSTED 503 run their
+// own backoff (500ms doubling to the error cap, equal jitter, floored at
+// max(pollInterval, 100ms)) and neither advance nor reset the error streak.
+// The fixed random draws the lower bound of each window.
 func TestJobWorkerBackpressureHoldsStreak(t *testing.T) {
 	s := time.Second
 	ms := time.Millisecond
 	got := runPollScript(t, 10*ms, []int{503, 429, 503, statusResourceExhausted, 503})
-	assertWaits(t, got, []time.Duration{1 * s, 100 * ms, 2 * s, 100 * ms, 4 * s})
-	// A poll interval above the minimum hold is the hold.
+	assertWaits(t, got, []time.Duration{1 * s, 250 * ms, 2 * s, 500 * ms, 4 * s})
+	// A poll interval above the window floors it.
 	got = runPollScript(t, 300*ms, []int{429, 429})
-	assertWaits(t, got, []time.Duration{300 * ms, 300 * ms})
+	assertWaits(t, got, []time.Duration{300 * ms, 500 * ms})
+}
+
+// poll:backpressure-exponential-to-cap: the backpressure ceiling doubles up
+// to the error cap, and any successful activation (even empty) resets it.
+func TestJobWorkerBackpressureBackoffGrowsAndResets(t *testing.T) {
+	s := time.Second
+	ms := time.Millisecond
+	bp := []int{429, 429, 429, 429, 429, 429, 429, 429, 200, 429, 429, 429, 429, 429}
+	// The HTTP gate's own admission waits (it narrows on the same answers)
+	// and the 10ms empty-poll wait are below the first backpressure window.
+	var got []time.Duration
+	for _, d := range runPollScript(t, 10*ms, bp) {
+		if d >= 250*ms {
+			got = append(got, d)
+		}
+	}
+	if len(got) < 9 {
+		t.Fatalf("waits %v", got)
+	}
+	assertWaits(t, got[:9], []time.Duration{250 * ms, 500 * ms, 1 * s, 2 * s, 4 * s, 8 * s, 16 * s, 30 * s, 250 * ms})
+}
+
+// The backpressure wait is drawn over [ceiling/2, ceiling], floored.
+func TestBackpressureDelayWindow(t *testing.T) {
+	ms := time.Millisecond
+	for _, tc := range []struct {
+		r                   float64
+		ceiling, poll, want time.Duration
+	}{
+		{0, 500 * ms, 0, 250 * ms},
+		{1, 500 * ms, 0, 500 * ms},
+		{0.5, 1000 * ms, 0, 750 * ms},
+		{0, 100 * ms, 0, 100 * ms},
+		{0.5, 500 * ms, 400 * ms, 450 * ms},
+		{0.5, 500 * ms, 800 * ms, 800 * ms},
+	} {
+		if got := backpressureDelay(fixedRandom(tc.r), tc.ceiling, tc.poll); got != tc.want {
+			t.Errorf("backpressureDelay(%v, %v, %v) = %v, want %v", tc.r, tc.ceiling, tc.poll, got, tc.want)
+		}
+	}
+	if got := nextBackpressureCeiling(0); got != 500*ms {
+		t.Errorf("first ceiling %v", got)
+	}
+	if got := nextBackpressureCeiling(40 * time.Second); got != activationRetryMax {
+		t.Errorf("capped ceiling %v", got)
+	}
 }
 
 // poll:floor-above-backoff: a poll interval above the backoff floors it.

@@ -74,6 +74,8 @@ func resolveRootDefault(key string, getenv func(string) string) (any, error) {
 		}
 		w := c.NewJobWorker("defaults", func(context.Context, *Job) (map[string]any, error) { return nil, nil })
 		return ms(w.pollInterval), nil
+	case "worker.pollBackpressureBaseMs":
+		return ms(backpressureRetryBase), nil
 	case "worker.pollErrorBaseMs":
 		return ms(activationRetryBase), nil
 	case "worker.pollErrorCapMs":
