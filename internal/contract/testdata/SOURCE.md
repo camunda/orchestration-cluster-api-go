@@ -1,11 +1,11 @@
 # Vendored golden traces
 
 `traces/*.json` are copied verbatim, never edited by hand, from
-https://github.com/camunda/orchestration-cluster-api-ada/tree/b70f64e259bdd2dd5c2fc884c48f303d24974410/spec/traces
+https://github.com/camunda/orchestration-cluster-api-ada/tree/125f390820014c7b681b5f74013007faefdde4cc/spec/traces
 
-Pinned commit: `b70f64e259bdd2dd5c2fc884c48f303d24974410` (includes the `initiation`, `auth`, `poll`, `falconLink`, `transportPool` and
+Pinned commit: `125f390820014c7b681b5f74013007faefdde4cc` (includes the `initiation`, `auth`, `poll`, `falconLink`, `transportPool` and
 `defaults` machines, and the poll backpressure pacing of
-https://github.com/camunda/orchestration-cluster-api-ada/pull/118).
+https://github.com/camunda/orchestration-cluster-api-ada/pull/116).
 
 `defaults.json` replays against `contract.ResolveDefault`, the contract's own
 resolution of `spec/defaults.json`, and against the root package's configuration

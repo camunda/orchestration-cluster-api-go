@@ -11,7 +11,7 @@ import (
 
 // pinnedAdaCommit is the camunda/orchestration-cluster-api-ada commit the traces
 // in testdata/traces were vendored from (see testdata/SOURCE.md).
-const pinnedAdaCommit = "b70f64e259bdd2dd5c2fc884c48f303d24974410"
+const pinnedAdaCommit = "125f390820014c7b681b5f74013007faefdde4cc"
 
 type traceFile struct {
 	SchemaVersion int         `json:"schemaVersion"`

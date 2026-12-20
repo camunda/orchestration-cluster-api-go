@@ -73,8 +73,6 @@ func ResolveDefault(key string, getenv func(string) string) (any, error) {
 	switch key {
 	case "worker.pollIntervalMs":
 		return DefaultPollIntervalMs, nil
-	case "worker.pollBackpressureBaseMs":
-		return DefaultBackpressureBaseMs, nil
 	case "worker.pollErrorBaseMs":
 		return DefaultPollErrorBaseMs, nil
 	case "worker.pollErrorCapMs":
