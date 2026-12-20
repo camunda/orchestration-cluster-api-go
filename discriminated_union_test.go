@@ -26,19 +26,32 @@ func TestRuntimeInstructionWithoutTypeRoundTrips(t *testing.T) {
 		t.Fatalf("instruction lost in round trip: %s", out)
 	}
 
-	in = `{"processDefinitionId":"p","runtimeInstructions":[{}]}`
-	if err := json.Unmarshal([]byte(in), &req); err == nil {
-		t.Fatal("decoded an instruction without its required afterElementId")
+	for _, instruction := range []string{`{}`, `null`} {
+		in = `{"processDefinitionId":"p","runtimeInstructions":[` + instruction + `]}`
+		if err := json.Unmarshal([]byte(in), &req); err == nil {
+			t.Errorf("%s: decoded an instruction without its required afterElementId", instruction)
+		}
 	}
 }
 
 // A request-only union fails on a tag it cannot dispatch rather than decoding to an
 // empty wrapper that MarshalJSON cannot send (#239).
 func TestRequestUnionRejectsUnknownOrMissingTag(t *testing.T) {
-	for _, in := range []string{`{}`, `{"outcome":null}`, `{"outcome":"NOT_AN_OUTCOME"}`} {
-		var a camundaapi.ProbeAnswerRequest
-		if err := json.Unmarshal([]byte(in), &a); err == nil {
-			t.Errorf("%s: decoded without error", in)
+	unions := []struct {
+		tag  string
+		zero func() json.Unmarshaler
+	}{
+		{"outcome", func() json.Unmarshaler { return &camundaapi.ProbeAnswerRequest{} }},
+		{"type", func() json.Unmarshaler { return &camundaapi.JobResult{} }},
+		{"ancestorScopeType", func() json.Unmarshaler { return &camundaapi.AncestorScopeInstruction{} }},
+		{"sourceType", func() json.Unmarshaler { return &camundaapi.SourceElementInstruction{} }},
+	}
+	for _, u := range unions {
+		for _, in := range []string{`null`, `{}`, `{"` + u.tag + `":null}`, `{"` + u.tag + `":"NOT_A_TAG"}`} {
+			v := u.zero()
+			if err := json.Unmarshal([]byte(in), v); err == nil {
+				t.Errorf("%T %s: decoded without error", v, in)
+			}
 		}
 	}
 	var a camundaapi.ProbeAnswerRequest

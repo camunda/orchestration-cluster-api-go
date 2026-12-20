@@ -100,7 +100,8 @@ def patch(text: str, name: str, tag: str, default: str | None, strict: bool) -> 
         at += len(_LOOKUP_ERR)
         body = body[:at] + (
             f"\t{_MARKER}the spec defaults {tag} to {default}, as the server does.\n"
-            f'\tif jsonDict["{tag}"] == nil {{\n'
+            # JSON null decodes to a nil map, which must reach the error, not a panic.
+            f'\tif jsonDict != nil && jsonDict["{tag}"] == nil {{\n'
             f'\t\tjsonDict["{tag}"] = "{default}"\n'
             "\t}\n"
         ) + body[at:]
