@@ -21,7 +21,7 @@ var _ MappedNullable = &ProcessInstanceCreationTerminateInstruction{}
 
 // ProcessInstanceCreationTerminateInstruction Terminates the process instance after a specific BPMN element is completed or terminated.
 type ProcessInstanceCreationTerminateInstruction struct {
-	// The type of the runtime instruction
+	// The type of the runtime instruction. Optional since 8.9: an instruction without `type` is treated as `TERMINATE_PROCESS_INSTANCE`. The discriminator cannot express this default.
 	Type *string `json:"type,omitempty"`
 	// The id of the element that, once completed or terminated, will cause the process to be terminated.
 	AfterElementId ElementId `json:"afterElementId"`

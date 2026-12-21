@@ -15133,6 +15133,28 @@ func NewNullableProcessInstanceCreationInstructionByVersionTag(val *ProcessInsta
 	return camundaapi.NewNullableProcessInstanceCreationInstructionByVersionTag(val)
 }
 
+// ProcessInstanceCreationRuntimeInstruction - struct for ProcessInstanceCreationRuntimeInstruction
+//
+// Fields and methods are documented on [camundaapi.ProcessInstanceCreationRuntimeInstruction].
+type ProcessInstanceCreationRuntimeInstruction = camundaapi.ProcessInstanceCreationRuntimeInstruction
+
+// ProcessInstanceCreationStubCallActivitiesInstructionAsProcessInstanceCreationRuntimeInstruction is a convenience function that returns ProcessInstanceCreationStubCallActivitiesInstruction wrapped in ProcessInstanceCreationRuntimeInstruction
+func ProcessInstanceCreationStubCallActivitiesInstructionAsProcessInstanceCreationRuntimeInstruction(v *ProcessInstanceCreationStubCallActivitiesInstruction) ProcessInstanceCreationRuntimeInstruction {
+	return camundaapi.ProcessInstanceCreationStubCallActivitiesInstructionAsProcessInstanceCreationRuntimeInstruction(v)
+}
+
+// ProcessInstanceCreationTerminateInstructionAsProcessInstanceCreationRuntimeInstruction is a convenience function that returns ProcessInstanceCreationTerminateInstruction wrapped in ProcessInstanceCreationRuntimeInstruction
+func ProcessInstanceCreationTerminateInstructionAsProcessInstanceCreationRuntimeInstruction(v *ProcessInstanceCreationTerminateInstruction) ProcessInstanceCreationRuntimeInstruction {
+	return camundaapi.ProcessInstanceCreationTerminateInstructionAsProcessInstanceCreationRuntimeInstruction(v)
+}
+
+// Fields and methods are documented on [camundaapi.NullableProcessInstanceCreationRuntimeInstruction].
+type NullableProcessInstanceCreationRuntimeInstruction = camundaapi.NullableProcessInstanceCreationRuntimeInstruction
+
+func NewNullableProcessInstanceCreationRuntimeInstruction(val *ProcessInstanceCreationRuntimeInstruction) *NullableProcessInstanceCreationRuntimeInstruction {
+	return camundaapi.NewNullableProcessInstanceCreationRuntimeInstruction(val)
+}
+
 // ProcessInstanceCreationStartInstruction struct for ProcessInstanceCreationStartInstruction
 //
 // Fields and methods are documented on [camundaapi.ProcessInstanceCreationStartInstruction].
@@ -15158,6 +15180,33 @@ type NullableProcessInstanceCreationStartInstruction = camundaapi.NullableProces
 
 func NewNullableProcessInstanceCreationStartInstruction(val *ProcessInstanceCreationStartInstruction) *NullableProcessInstanceCreationStartInstruction {
 	return camundaapi.NewNullableProcessInstanceCreationStartInstruction(val)
+}
+
+// ProcessInstanceCreationStubCallActivitiesInstruction Stubs every call activity in the process instance tree that calls one of the listed processes. Instead of starting the called process, the engine creates a job of kind `CALL_ACTIVITY_STUB` for the call activity, which waits until a job worker completes it. The job type is `io.camunda.zeebe:callActivityStub:<called process id>`, for example `io.camunda.zeebe:callActivityStub:child-a`.  This instruction is an alpha feature and may be subject to change in future releases.  Requests that combine this instruction with `awaitCompletion` set to `true` are rejected.
+//
+// Fields and methods are documented on [camundaapi.ProcessInstanceCreationStubCallActivitiesInstruction].
+type ProcessInstanceCreationStubCallActivitiesInstruction = camundaapi.ProcessInstanceCreationStubCallActivitiesInstruction
+
+// NewProcessInstanceCreationStubCallActivitiesInstruction instantiates a new ProcessInstanceCreationStubCallActivitiesInstruction object
+// This constructor will assign default values to properties that have it defined,
+// and makes sure properties required by API are set, but the set of arguments
+// will change when the set of required properties is changed
+func NewProcessInstanceCreationStubCallActivitiesInstruction(type_ string, processDefinitionIds []ProcessDefinitionId) *ProcessInstanceCreationStubCallActivitiesInstruction {
+	return camundaapi.NewProcessInstanceCreationStubCallActivitiesInstruction(type_, processDefinitionIds)
+}
+
+// NewProcessInstanceCreationStubCallActivitiesInstructionWithDefaults instantiates a new ProcessInstanceCreationStubCallActivitiesInstruction object
+// This constructor will only assign default values to properties that have it defined,
+// but it doesn't guarantee that properties required by API are set
+func NewProcessInstanceCreationStubCallActivitiesInstructionWithDefaults() *ProcessInstanceCreationStubCallActivitiesInstruction {
+	return camundaapi.NewProcessInstanceCreationStubCallActivitiesInstructionWithDefaults()
+}
+
+// Fields and methods are documented on [camundaapi.NullableProcessInstanceCreationStubCallActivitiesInstruction].
+type NullableProcessInstanceCreationStubCallActivitiesInstruction = camundaapi.NullableProcessInstanceCreationStubCallActivitiesInstruction
+
+func NewNullableProcessInstanceCreationStubCallActivitiesInstruction(val *ProcessInstanceCreationStubCallActivitiesInstruction) *NullableProcessInstanceCreationStubCallActivitiesInstruction {
+	return camundaapi.NewNullableProcessInstanceCreationStubCallActivitiesInstruction(val)
 }
 
 // ProcessInstanceCreationTerminateInstruction Terminates the process instance after a specific BPMN element is completed or terminated.
