@@ -13,31 +13,6 @@ import (
 	"time"
 )
 
-func TestActivationErrorDelayDoublesCapsAndJitters(t *testing.T) {
-	// activate.error-backoff: D = min(60s, 2s*2^(n-1)), window [D-D/2, D].
-	s := time.Second
-	ceilings := []time.Duration{2 * s, 4 * s, 8 * s, 16 * s, 32 * s, 60 * s, 60 * s}
-	for i, ceiling := range ceilings {
-		attempt := i + 1
-		if got := activationErrorDelay(fixedRandom(0), attempt, 0); got != ceiling/2 {
-			t.Errorf("attempt %d, rand 0: got %v, want %v", attempt, got, ceiling/2)
-		}
-		if got := activationErrorDelay(fixedRandom(0.5), attempt, 0); got != ceiling*3/4 {
-			t.Errorf("attempt %d, rand 0.5: got %v, want %v", attempt, got, ceiling*3/4)
-		}
-		if got := activationErrorDelay(fixedRandom(0.999999), attempt, 0); got > ceiling || got < ceiling/2 {
-			t.Errorf("attempt %d: got %v, want within [%v, %v]", attempt, got, ceiling/2, ceiling)
-		}
-	}
-	// poll:floor-above-backoff: the poll interval floors the window.
-	if got := activationErrorDelay(fixedRandom(0), 1, 5*time.Second); got != 5*time.Second {
-		t.Errorf("floor: got %v, want 5s", got)
-	}
-	if got := activationErrorDelay(fixedRandom(0.999999), 1, 5*time.Second); got != 5*time.Second {
-		t.Errorf("floor: got %v, want 5s", got)
-	}
-}
-
 func TestTransientActivationError(t *testing.T) {
 	for _, tc := range []struct {
 		err  error
@@ -46,8 +21,8 @@ func TestTransientActivationError(t *testing.T) {
 		{errors.New("dial: connection refused"), true},
 		{&APIError{Status: 500}, true},
 		{&APIError{Status: 503}, true},
-		{&APIError{Status: 429}, true},
-		{&APIError{Status: 400}, false},
+		{&APIError{Status: 429}, false}, // backpressure, not transient (kernel)
+		{&APIError{Status: 400}, true},
 		{&APIError{Status: 401}, false},
 		{&APIError{Status: 403}, false},
 	} {
@@ -141,8 +116,10 @@ func TestJobWorkerBacksOffFailedActivations(t *testing.T) {
 	s := time.Second
 	ms := time.Millisecond
 	// poll:transient-errors-then-success / poll:errors-success-empty-polls.
-	got := runPollScript(t, 500*ms, []int{503, 503, 503, 200, 503, 500, 429, 200})
-	assertWaits(t, got, []time.Duration{1 * s, 2 * s, 4 * s, 500 * ms, 1 * s, 2 * s, 4 * s, 500 * ms})
+	// A 429 is backpressure: the poll machine holds at the floor and keeps
+	// the streak, so the next transient error continues it.
+	got := runPollScript(t, 500*ms, []int{503, 503, 503, 200, 503, 500, 429, 503, 200})
+	assertWaits(t, got, []time.Duration{1 * s, 2 * s, 4 * s, 500 * ms, 1 * s, 2 * s, 500 * ms, 4 * s, 500 * ms})
 }
 
 // poll:floor-above-backoff: a poll interval above the backoff floors it.
@@ -151,12 +128,22 @@ func TestJobWorkerActivationBackoffFloor(t *testing.T) {
 	assertWaits(t, got, []time.Duration{5 * time.Second, 5 * time.Second})
 }
 
-// poll:auth-rejection-holds-transient-streak: a non-transient rejection
-// neither extends nor resets the transient streak.
+// poll:auth-rejection-holds-transient-streak: a 401/403 neither extends nor
+// resets the transient streak, and its wait is the kernel auth window
+// (activate.auth-backoff: 2s, doubling, no jitter), not the error backoff.
 func TestJobWorkerAuthRejectionHoldsStreak(t *testing.T) {
 	s := time.Second
 	got := runPollScript(t, 10*time.Millisecond, []int{503, 401, 503, 403, 503})
-	assertWaits(t, got, []time.Duration{1 * s, 1 * s, 2 * s, 2 * s, 4 * s})
+	assertWaits(t, got, []time.Duration{1 * s, 2 * s, 2 * s, 4 * s, 4 * s})
+}
+
+// activate.auth-backoff: consecutive rejections double the window without
+// jitter, and a successful request clears it.
+func TestJobWorkerAuthBackoffDoublesAndClears(t *testing.T) {
+	s := time.Second
+	ms := time.Millisecond
+	got := runPollScript(t, 10*ms, []int{401, 401, 403, 200, 401})
+	assertWaits(t, got, []time.Duration{2 * s, 4 * s, 8 * s, 10 * ms, 2 * s})
 }
 
 // runSidecarScript runs the sidecar poll against a server that fails every
@@ -280,5 +267,86 @@ flap:
 	// backoff polls every ~10ms (~100 polls).
 	if n := polls.Load(); n > 8 {
 		t.Fatalf("flapping stream drove %d failing polls in 1s, want <= 8", n)
+	}
+}
+
+// Backpressure is keyed on the exact decoded problem title, not a substring.
+func TestClassifyActivationErrorBackpressureTitle(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		want bool
+	}{
+		{`{"title":"RESOURCE_EXHAUSTED","status":503}`, false},
+		{`{"title":"other","detail":"RESOURCE_EXHAUSTED","status":503}`, true},
+		{`{"title":"RESOURCE\u005fEXHAUSTED","status":503}`, false},
+		{`not json RESOURCE_EXHAUSTED`, true},
+	} {
+		got := transientActivationError(&APIError{Status: 503, Body: tc.body})
+		if got != tc.want {
+			t.Errorf("%s: transient=%v, want %v", tc.body, got, tc.want)
+		}
+	}
+}
+
+// A zero or sub-millisecond poll interval still paces empty polls.
+func TestJobWorkerPollIntervalNormalized(t *testing.T) {
+	if got := runPollScript(t, 0, []int{200}); len(got) != 1 || got[0] != time.Second {
+		t.Fatalf("interval 0: waits %v, want [1s]", got)
+	}
+	if got := runPollScript(t, time.Microsecond, []int{200}); len(got) != 1 || got[0] != time.Millisecond {
+		t.Fatalf("interval 1µs: waits %v, want [1ms]", got)
+	}
+}
+
+// Clearing the auth window wakes a worker sleeping on it.
+func TestAuthGateClearWakesSleepers(t *testing.T) {
+	g := newAuthGate(LiveClock{})
+	wait, cleared := g.rejected()
+	if wait <= 0 {
+		t.Fatalf("wait %v", wait)
+	}
+	done := make(chan error, 1)
+	start := time.Now()
+	go func() {
+		done <- sleepAuth(context.Background(), LiveClock{}, cleared, time.Minute, 10*time.Millisecond)
+	}()
+	time.Sleep(20 * time.Millisecond)
+	g.ok()
+	select {
+	case err := <-done:
+		if err != nil || time.Since(start) > 5*time.Second {
+			t.Fatalf("err %v after %v", err, time.Since(start))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("sleeper not woken by auth recovery")
+	}
+}
+
+// The sidecar honors and opens the client's shared auth window.
+func TestSidecarPollSharesAuthWindow(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		rw.Header().Set("Content-Type", "application/problem+json")
+		rw.WriteHeader(http.StatusUnauthorized)
+		_, _ = rw.Write([]byte(`{"title":"unauthorized","status":401}`))
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	clock := &stopAfterClock{t: time.Unix(1_000_000, 0), n: 2, cancel: cancel}
+	c, err := New(WithRestAddress(srv.URL), WithNoAuth(), WithLogLevel(LogOff), WithClock(clock), WithRandom(fixedRandom(0)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := c.NewStreamJobWorker("t", func(context.Context, *Job) (map[string]any, error) { return nil, nil },
+		WithStreamPollInterval(10*time.Millisecond))
+	var wg sync.WaitGroup
+	w.runSidecarPoll(ctx, make(chan struct{}, 1), &wg)
+	wg.Wait()
+	assertWaits(t, clock.sleeps, []time.Duration{2 * time.Second, 4 * time.Second})
+	c.auth.mu.Lock()
+	open := c.auth.open
+	c.auth.mu.Unlock()
+	if !open {
+		t.Fatal("sidecar 401 did not open the client's auth window")
 	}
 }

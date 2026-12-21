@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
 	"strconv"
 	"strings"
 	"sync"
@@ -588,7 +589,19 @@ func (w *StreamJobWorker) runSidecarPoll(ctx context.Context, sem chan struct{},
 	idle := w.pollInterval // empty-poll cadence, independent of error backoff
 	failures := 0          // consecutive failed polls; drives the error backoff
 	for ctx.Err() == nil {
+		// activate.auth-backoff: the sidecar shares the client's auth window.
+		if allowed, wait, cleared := w.client.auth.probe(); !allowed {
+			if sleepAuth(ctx, w.client.clock, cleared, wait, 0) != nil {
+				return
+			}
+			continue
+		}
 		jobs, err := w.pollOnce(ctx)
+		var authWait time.Duration
+		var authCleared <-chan struct{}
+		if err != nil && ctx.Err() == nil && classifyActivationError(err) == contract.ErrAuth {
+			authWait, authCleared = w.client.auth.rejected()
+		}
 		if err != nil && ctx.Err() == nil {
 			if errors.Is(err, ErrLeaseNotHonored) {
 				// The documented fail-loud path. An ordinary sidecar failure stays at
@@ -647,6 +660,14 @@ func (w *StreamJobWorker) runSidecarPoll(ctx context.Context, sem chan struct{},
 				floor = w.pollInterval
 			}
 			wait = sidecarErrorDelay(w.client.random, failures, floor)
+		}
+		if authWait > 0 {
+			// Hold the client's auth window (woken early when it clears),
+			// never shorter than the sidecar's own error delay.
+			if sleepAuth(ctx, w.client.clock, authCleared, authWait, wait) != nil {
+				return
+			}
+			continue
 		}
 		start := w.client.clock.Now()
 		woke, err := w.sidecarSleep(ctx, wait)
