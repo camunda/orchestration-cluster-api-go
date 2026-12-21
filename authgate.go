@@ -1,6 +1,7 @@
 package camunda
 
 import (
+	"context"
 	"net/http"
 	"sync"
 	"time"
@@ -17,15 +18,21 @@ import (
 type authGate struct {
 	mu    sync.Mutex
 	state contract.AuthBackoff
-	epoch time.Time
-	clock Clock
+	// open is true while a rejection window is in force; cleared is closed
+	// (and replaced) when a successful request clears it, waking every worker
+	// sleeping on the window.
+	open    bool
+	cleared chan struct{}
+	epoch   time.Time
+	clock   Clock
 }
 
 func newAuthGate(clock Clock) *authGate {
 	return &authGate{
-		state: contract.NewAuthBackoff(contract.DefaultAuthBaseMs, contract.DefaultAuthCapMs, 0),
-		epoch: clock.Now(),
-		clock: clock,
+		state:   contract.NewAuthBackoff(contract.DefaultAuthBaseMs, contract.DefaultAuthCapMs, 0),
+		epoch:   clock.Now(),
+		clock:   clock,
+		cleared: make(chan struct{}),
 	}
 }
 
@@ -34,30 +41,75 @@ func (g *authGate) nowMs() int {
 	return int(g.clock.Now().Sub(g.epoch).Milliseconds())
 }
 
-func (g *authGate) step(ev contract.AuthEvent) contract.AuthOutput {
+// step advances the kernel machine and returns its output plus the channel
+// that closes when the current rejection window is cleared.
+func (g *authGate) step(ev contract.AuthEvent) (contract.AuthOutput, <-chan struct{}) {
 	if g == nil {
-		return contract.AuthOutput{ProbeAllowed: true}
+		return contract.AuthOutput{ProbeAllowed: true}, nil
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	out, next := g.state.Step(ev, g.nowMs())
 	g.state = next
-	return out
+	switch ev {
+	case contract.AuthRejected:
+		g.open = true
+	case contract.AuthRequestOk:
+		if g.open {
+			g.open = false
+			close(g.cleared)
+			g.cleared = make(chan struct{})
+		}
+	}
+	return out, g.cleared
 }
 
-// rejected records a 401/403 and returns the kernel's wait before the next probe.
-func (g *authGate) rejected() time.Duration {
-	return time.Duration(g.step(contract.AuthRejected).WaitMs) * time.Millisecond
+// rejected records a 401/403 and returns the kernel's wait before the next
+// probe, plus a channel closed when a successful request clears the window.
+func (g *authGate) rejected() (time.Duration, <-chan struct{}) {
+	out, ch := g.step(contract.AuthRejected)
+	return time.Duration(out.WaitMs) * time.Millisecond, ch
 }
 
-// ok records a successful request; it clears the rejection for every worker.
+// ok records a successful request; it clears the rejection for every worker
+// and wakes those sleeping on it.
 func (g *authGate) ok() { g.step(contract.AuthRequestOk) }
 
 // probe asks whether an activation may go now; if not, it returns the
-// remaining wait of the current window.
-func (g *authGate) probe() (bool, time.Duration) {
-	out := g.step(contract.AuthProbe)
-	return out.ProbeAllowed, time.Duration(out.WaitMs) * time.Millisecond
+// remaining wait of the current window and a channel closed when it clears.
+func (g *authGate) probe() (bool, time.Duration, <-chan struct{}) {
+	out, ch := g.step(contract.AuthProbe)
+	return out.ProbeAllowed, time.Duration(out.WaitMs) * time.Millisecond, ch
+}
+
+// sleepAuth waits authWait on clock, cutting it short when cleared closes,
+// but never waits less than minWait (an independent poll-machine wait).
+func sleepAuth(ctx context.Context, clock Clock, cleared <-chan struct{}, authWait, minWait time.Duration) error {
+	start := clock.Now()
+	sctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := make(chan struct{})
+	defer close(stop)
+	if cleared != nil {
+		go func() {
+			select {
+			case <-cleared:
+				cancel()
+			case <-stop:
+			}
+		}()
+	}
+	err := sleepCtx(sctx, clock, max(authWait, minWait))
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err == nil || minWait <= 0 {
+		return nil
+	}
+	if rest := minWait - clock.Now().Sub(start); rest > 0 {
+		return sleepCtx(ctx, clock, rest)
+	}
+	return nil
 }
 
 // authObserver reports every successful response to the client's auth gate.

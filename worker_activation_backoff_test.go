@@ -269,3 +269,84 @@ flap:
 		t.Fatalf("flapping stream drove %d failing polls in 1s, want <= 8", n)
 	}
 }
+
+// Backpressure is keyed on the exact decoded problem title, not a substring.
+func TestClassifyActivationErrorBackpressureTitle(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		want bool
+	}{
+		{`{"title":"RESOURCE_EXHAUSTED","status":503}`, false},
+		{`{"title":"other","detail":"RESOURCE_EXHAUSTED","status":503}`, true},
+		{`{"title":"RESOURCE\u005fEXHAUSTED","status":503}`, false},
+		{`not json RESOURCE_EXHAUSTED`, true},
+	} {
+		got := transientActivationError(&APIError{Status: 503, Body: tc.body})
+		if got != tc.want {
+			t.Errorf("%s: transient=%v, want %v", tc.body, got, tc.want)
+		}
+	}
+}
+
+// A zero or sub-millisecond poll interval still paces empty polls.
+func TestJobWorkerPollIntervalNormalized(t *testing.T) {
+	if got := runPollScript(t, 0, []int{200}); len(got) != 1 || got[0] != time.Second {
+		t.Fatalf("interval 0: waits %v, want [1s]", got)
+	}
+	if got := runPollScript(t, time.Microsecond, []int{200}); len(got) != 1 || got[0] != time.Millisecond {
+		t.Fatalf("interval 1µs: waits %v, want [1ms]", got)
+	}
+}
+
+// Clearing the auth window wakes a worker sleeping on it.
+func TestAuthGateClearWakesSleepers(t *testing.T) {
+	g := newAuthGate(LiveClock{})
+	wait, cleared := g.rejected()
+	if wait <= 0 {
+		t.Fatalf("wait %v", wait)
+	}
+	done := make(chan error, 1)
+	start := time.Now()
+	go func() {
+		done <- sleepAuth(context.Background(), LiveClock{}, cleared, time.Minute, 10*time.Millisecond)
+	}()
+	time.Sleep(20 * time.Millisecond)
+	g.ok()
+	select {
+	case err := <-done:
+		if err != nil || time.Since(start) > 5*time.Second {
+			t.Fatalf("err %v after %v", err, time.Since(start))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("sleeper not woken by auth recovery")
+	}
+}
+
+// The sidecar honors and opens the client's shared auth window.
+func TestSidecarPollSharesAuthWindow(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		rw.Header().Set("Content-Type", "application/problem+json")
+		rw.WriteHeader(http.StatusUnauthorized)
+		_, _ = rw.Write([]byte(`{"title":"unauthorized","status":401}`))
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	clock := &stopAfterClock{t: time.Unix(1_000_000, 0), n: 2, cancel: cancel}
+	c, err := New(WithRestAddress(srv.URL), WithNoAuth(), WithLogLevel(LogOff), WithClock(clock), WithRandom(fixedRandom(0)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := c.NewStreamJobWorker("t", func(context.Context, *Job) (map[string]any, error) { return nil, nil },
+		WithStreamPollInterval(10*time.Millisecond))
+	var wg sync.WaitGroup
+	w.runSidecarPoll(ctx, make(chan struct{}, 1), &wg)
+	wg.Wait()
+	assertWaits(t, clock.sleeps, []time.Duration{2 * time.Second, 4 * time.Second})
+	c.auth.mu.Lock()
+	open := c.auth.open
+	c.auth.mu.Unlock()
+	if !open {
+		t.Fatal("sidecar 401 did not open the client's auth window")
+	}
+}

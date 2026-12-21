@@ -543,7 +543,7 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 
 	// poll is the kernel poll machine (contract.PollState): it decides every
 	// wait between activations. The worker only classifies the response.
-	poll := contract.NewPoll(int(w.pollInterval.Milliseconds()),
+	poll := contract.NewPoll(pollIntervalMs(w.pollInterval),
 		int(activationRetryBase.Milliseconds()), int(activationRetryMax.Milliseconds()))
 	for ctx.Err() == nil {
 		if len(overflow) > 0 {
@@ -577,8 +577,8 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 
 		// activate.auth-backoff: while the client is rejected, only one
 		// probe per kernel window goes out across all its workers.
-		if allowed, wait := w.client.auth.probe(); !allowed {
-			if err := sleepCtx(ctx, w.client.clock, wait); err != nil {
+		if allowed, wait, cleared := w.client.auth.probe(); !allowed {
+			if err := sleepAuth(ctx, w.client.clock, cleared, wait, 0); err != nil {
 				break
 			}
 			continue
@@ -593,11 +593,13 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 			out, next := poll.Step(contract.PollActivateError, 0, class, 0)
 			poll = next
 			wait := pollWait(w.client.random, out)
+			var authWait time.Duration
+			var cleared <-chan struct{}
 			if class == contract.ErrAuth {
-				wait = max(wait, w.client.auth.rejected())
+				authWait, cleared = w.client.auth.rejected()
 			}
 			w.client.logger.Warn("activate jobs failed", "type", w.jobType, "error", err, "attempt", poll.Streak)
-			if err := sleepCtx(ctx, w.client.clock, wait); err != nil {
+			if err := sleepAuth(ctx, w.client.clock, cleared, authWait, wait); err != nil {
 				break
 			}
 			continue
@@ -1584,6 +1586,16 @@ func defaultTenantIDs(id string) []string {
 	return []string{id}
 }
 
+// pollIntervalMs converts a poll interval to kernel milliseconds. A
+// non-positive interval becomes one second and a positive one rounds up, so an
+// empty poll is always paced and never turns into a tight activation loop.
+func pollIntervalMs(d time.Duration) int {
+	if d <= 0 {
+		return int(time.Second / time.Millisecond)
+	}
+	return int((d + time.Millisecond - 1) / time.Millisecond)
+}
+
 // sleepCtx waits for d on clock, or until ctx is canceled.
 //
 // A non-positive d becomes one second. Clock.Sleep returns immediately in that case,
@@ -1646,7 +1658,13 @@ func classifyActivationError(err error) contract.ActivateErrorClass {
 	exhausted := false
 	var apiErr *APIError
 	if errors.As(err, &apiErr) {
-		exhausted = strings.Contains(apiErr.Body, "RESOURCE_EXHAUSTED")
+		// The kernel keys backpressure on the decoded problem title, exactly.
+		var problem struct {
+			Title string `json:"title"`
+		}
+		if json.Unmarshal([]byte(apiErr.Body), &problem) == nil {
+			exhausted = problem.Title == "RESOURCE_EXHAUSTED"
+		}
 	}
 	return contract.ClassifyActivateError(status, exhausted)
 }
