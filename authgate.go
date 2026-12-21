@@ -103,7 +103,14 @@ func sleepAuth(ctx context.Context, clock Clock, cleared <-chan struct{}, authWa
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if err == nil || minWait <= 0 {
+	if err == nil {
+		return nil
+	}
+	if sctx.Err() == nil {
+		// Not cut short by recovery: a genuine clock error.
+		return err
+	}
+	if minWait <= 0 {
 		return nil
 	}
 	if rest := minWait - clock.Now().Sub(start); rest > 0 {
@@ -124,4 +131,12 @@ func (o authObserver) RoundTrip(req *http.Request) (*http.Response, error) {
 		o.gate.ok()
 	}
 	return resp, err
+}
+
+// CloseIdleConnections forwards to the base transport so
+// http.Client.CloseIdleConnections reaches the wrapped pool.
+func (o authObserver) CloseIdleConnections() {
+	if c, ok := o.base.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
 }
