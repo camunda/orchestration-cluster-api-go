@@ -541,9 +541,10 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 		}()
 	}
 
-	// failures counts consecutive failed activations; it drives the error
-	// backoff and resets on the first success.
-	failures := 0
+	// poll is the kernel poll machine (contract.PollState): it decides every
+	// wait between activations. The worker only classifies the response.
+	poll := contract.NewPoll(int(w.pollInterval.Milliseconds()),
+		int(activationRetryBase.Milliseconds()), int(activationRetryMax.Milliseconds()))
 	for ctx.Err() == nil {
 		if len(overflow) > 0 {
 			overflow = dropExpired(overflow, w.client.clock.Now())
@@ -574,27 +575,37 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 			continue
 		}
 
+		// activate.auth-backoff: while the client is rejected, only one
+		// probe per kernel window goes out across all its workers.
+		if allowed, wait := w.client.auth.probe(); !allowed {
+			if err := sleepCtx(ctx, w.client.clock, wait); err != nil {
+				break
+			}
+			continue
+		}
+
 		jobs, err := w.activate(ctx, free)
 		if err != nil {
 			if ctx.Err() != nil {
 				break
 			}
-			// activate.error-backoff: only a transient failure (no HTTP
-			// status, 5xx or 429) extends the streak. Any other rejection
-			// (e.g. 401/403) holds it: the next transient error continues
-			// from where the streak stood.
-			if transientActivationError(err) {
-				failures++
+			class := classifyActivationError(err)
+			out, next := poll.Step(contract.PollActivateError, 0, class, 0)
+			poll = next
+			wait := pollWait(w.client.random, out)
+			if class == contract.ErrAuth {
+				wait = max(wait, w.client.auth.rejected())
 			}
-			w.client.logger.Warn("activate jobs failed", "type", w.jobType, "error", err, "attempt", failures)
-			if err := sleepCtx(ctx, w.client.clock, activationErrorDelay(w.client.random, max(failures, 1), w.pollInterval)); err != nil {
+			w.client.logger.Warn("activate jobs failed", "type", w.jobType, "error", err, "attempt", poll.Streak)
+			if err := sleepCtx(ctx, w.client.clock, wait); err != nil {
 				break
 			}
 			continue
 		}
 		// activate.backoff-reset: any successful activation, with or
 		// without jobs, resets the streak.
-		failures = 0
+		out, next := poll.Step(contract.PollActivateOk, len(jobs), contract.ErrTransient, 0)
+		poll = next
 
 		// Register the whole batch before dispatching any of it.
 		batch := make([]queuedJob, len(jobs))
@@ -608,8 +619,8 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 		}
 		overflow = append(overflow, batch[taken:]...)
 
-		if len(jobs) == 0 {
-			if err := sleepCtx(ctx, w.client.clock, w.pollInterval); err != nil {
+		if !out.Ready {
+			if err := sleepCtx(ctx, w.client.clock, pollWait(w.client.random, out)); err != nil {
 				break
 			}
 		}
@@ -1621,19 +1632,34 @@ const (
 // transientActivationError reports whether a failed activation is transient
 // for the error backoff: no HTTP status (transport failure), 5xx or 429.
 func transientActivationError(err error) bool {
-	status, ok := StatusCode(err)
-	if !ok || status == 0 {
-		return true
-	}
-	return status >= 500 || status == http.StatusTooManyRequests
+	return classifyActivationError(err) == contract.ErrTransient
 }
 
-// activationErrorDelay is the wait before the next activation after the
-// attempt-th consecutive transient failed activation (attempt >= 1). With
-// D = min(cap, base*2^(attempt-1)) and P = floor (the poll interval), it
-// draws from [max(D-D/2, P), max(D, P)], so it is never 0 after an error.
-func activationErrorDelay(r Random, attempt int, floor time.Duration) time.Duration {
-	return jitteredRetryDelay(r, attempt, floor, activationRetryBase, activationRetryMax)
+// classifyActivationError maps an activation error to the kernel class
+// (contract.ClassifyActivateError): 401/403 auth, 429 or a RESOURCE_EXHAUSTED
+// 503 backpressure, everything else (no status, other statuses) transient.
+func classifyActivationError(err error) contract.ActivateErrorClass {
+	status, ok := StatusCode(err)
+	if !ok {
+		return contract.ErrTransient
+	}
+	exhausted := false
+	var apiErr *APIError
+	if errors.As(err, &apiErr) {
+		exhausted = strings.Contains(apiErr.Body, "RESOURCE_EXHAUSTED")
+	}
+	return contract.ClassifyActivateError(status, exhausted)
+}
+
+// pollWait draws the next activation wait uniformly from the kernel poll
+// machine's [MinMs, MaxMs].
+func pollWait(r Random, out contract.PollOutput) time.Duration {
+	lo := time.Duration(out.MinMs) * time.Millisecond
+	hi := time.Duration(out.MaxMs) * time.Millisecond
+	if hi <= lo {
+		return lo
+	}
+	return lo + time.Duration(float64(hi-lo)*r.Float64())
 }
 
 // Stream-worker sidecar poll error backoff bounds (the kernel retry delay,

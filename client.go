@@ -41,6 +41,8 @@ type CamundaClient struct {
 	bp         *backpressure.Manager
 	clock      Clock
 	random     Random
+	// auth is the client-scoped kernel auth backoff shared by all workers.
+	auth *authGate
 
 	// pool is the SDK-owned base transport, sized from job-worker capacity;
 	// nil when the user supplied WithTransport / WithHTTPClient.
@@ -124,7 +126,7 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 	}
 	bp := backpressure.New(backpressureProfile(cfg.BackpressureProfile), clk)
 	// The client is built after the transport chain, which logs through it.
-	cc := &CamundaClient{logger: diag.New(logLevel(cfg.LogLevel), logOutput, clk), traceScope: retry.NewScope(), activations: new(sync.Map)}
+	cc := &CamundaClient{logger: diag.New(logLevel(cfg.LogLevel), logOutput, clk), traceScope: retry.NewScope(), activations: new(sync.Map), auth: newAuthGate(clk)}
 	if cfg.HTTPClient == nil && cfg.Transport == nil {
 		// A custom HTTP client or transport bypasses SDK TLS setup for REST.
 		// The gRPC stream worker still dials with the SDK TLS material, so
@@ -167,10 +169,10 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		// the SDK chain.
 		// A supplied RoundTripper may omit Response.Request; restore it so the
 		// error mapping (backpressure, request identity) sees the request.
-		hc.Transport = &retry.IdentityTransport{Base: &retry.TraceTransport{Base: requestRestorer{base: hc.Transport}, IsJobCommand: isJobCommand, Scope: cc.traceScope, NoRetry: true}}
+		hc.Transport = authObserver{gate: cc.auth, base: &retry.IdentityTransport{Base: &retry.TraceTransport{Base: requestRestorer{base: hc.Transport}, IsJobCommand: isJobCommand, Scope: cc.traceScope, NoRetry: true}}}
 		oc.HTTPClient = &hc
 	} else {
-		oc.HTTPClient = &http.Client{Transport: &retry.TraceTransport{Base: rt, IsJobCommand: isJobCommand, Scope: cc.traceScope}}
+		oc.HTTPClient = &http.Client{Transport: authObserver{gate: cc.auth, base: &retry.TraceTransport{Base: rt, IsJobCommand: isJobCommand, Scope: cc.traceScope}}}
 	}
 	oc.Servers = camundaapi.ServerConfigurations{{URL: v2BaseURL(cfg.RestAddress, cfg.ExactRestAddress)}}
 	if err := rebaseOperationServers(oc, cfg); err != nil {

@@ -13,31 +13,6 @@ import (
 	"time"
 )
 
-func TestActivationErrorDelayDoublesCapsAndJitters(t *testing.T) {
-	// activate.error-backoff: D = min(60s, 2s*2^(n-1)), window [D-D/2, D].
-	s := time.Second
-	ceilings := []time.Duration{2 * s, 4 * s, 8 * s, 16 * s, 32 * s, 60 * s, 60 * s}
-	for i, ceiling := range ceilings {
-		attempt := i + 1
-		if got := activationErrorDelay(fixedRandom(0), attempt, 0); got != ceiling/2 {
-			t.Errorf("attempt %d, rand 0: got %v, want %v", attempt, got, ceiling/2)
-		}
-		if got := activationErrorDelay(fixedRandom(0.5), attempt, 0); got != ceiling*3/4 {
-			t.Errorf("attempt %d, rand 0.5: got %v, want %v", attempt, got, ceiling*3/4)
-		}
-		if got := activationErrorDelay(fixedRandom(0.999999), attempt, 0); got > ceiling || got < ceiling/2 {
-			t.Errorf("attempt %d: got %v, want within [%v, %v]", attempt, got, ceiling/2, ceiling)
-		}
-	}
-	// poll:floor-above-backoff: the poll interval floors the window.
-	if got := activationErrorDelay(fixedRandom(0), 1, 5*time.Second); got != 5*time.Second {
-		t.Errorf("floor: got %v, want 5s", got)
-	}
-	if got := activationErrorDelay(fixedRandom(0.999999), 1, 5*time.Second); got != 5*time.Second {
-		t.Errorf("floor: got %v, want 5s", got)
-	}
-}
-
 func TestTransientActivationError(t *testing.T) {
 	for _, tc := range []struct {
 		err  error
@@ -46,8 +21,8 @@ func TestTransientActivationError(t *testing.T) {
 		{errors.New("dial: connection refused"), true},
 		{&APIError{Status: 500}, true},
 		{&APIError{Status: 503}, true},
-		{&APIError{Status: 429}, true},
-		{&APIError{Status: 400}, false},
+		{&APIError{Status: 429}, false}, // backpressure, not transient (kernel)
+		{&APIError{Status: 400}, true},
 		{&APIError{Status: 401}, false},
 		{&APIError{Status: 403}, false},
 	} {
@@ -141,8 +116,10 @@ func TestJobWorkerBacksOffFailedActivations(t *testing.T) {
 	s := time.Second
 	ms := time.Millisecond
 	// poll:transient-errors-then-success / poll:errors-success-empty-polls.
-	got := runPollScript(t, 500*ms, []int{503, 503, 503, 200, 503, 500, 429, 200})
-	assertWaits(t, got, []time.Duration{1 * s, 2 * s, 4 * s, 500 * ms, 1 * s, 2 * s, 4 * s, 500 * ms})
+	// A 429 is backpressure: the poll machine holds at the floor and keeps
+	// the streak, so the next transient error continues it.
+	got := runPollScript(t, 500*ms, []int{503, 503, 503, 200, 503, 500, 429, 503, 200})
+	assertWaits(t, got, []time.Duration{1 * s, 2 * s, 4 * s, 500 * ms, 1 * s, 2 * s, 500 * ms, 4 * s, 500 * ms})
 }
 
 // poll:floor-above-backoff: a poll interval above the backoff floors it.
@@ -151,12 +128,22 @@ func TestJobWorkerActivationBackoffFloor(t *testing.T) {
 	assertWaits(t, got, []time.Duration{5 * time.Second, 5 * time.Second})
 }
 
-// poll:auth-rejection-holds-transient-streak: a non-transient rejection
-// neither extends nor resets the transient streak.
+// poll:auth-rejection-holds-transient-streak: a 401/403 neither extends nor
+// resets the transient streak, and its wait is the kernel auth window
+// (activate.auth-backoff: 2s, doubling, no jitter), not the error backoff.
 func TestJobWorkerAuthRejectionHoldsStreak(t *testing.T) {
 	s := time.Second
 	got := runPollScript(t, 10*time.Millisecond, []int{503, 401, 503, 403, 503})
-	assertWaits(t, got, []time.Duration{1 * s, 1 * s, 2 * s, 2 * s, 4 * s})
+	assertWaits(t, got, []time.Duration{1 * s, 2 * s, 2 * s, 4 * s, 4 * s})
+}
+
+// activate.auth-backoff: consecutive rejections double the window without
+// jitter, and a successful request clears it.
+func TestJobWorkerAuthBackoffDoublesAndClears(t *testing.T) {
+	s := time.Second
+	ms := time.Millisecond
+	got := runPollScript(t, 10*ms, []int{401, 401, 403, 200, 401})
+	assertWaits(t, got, []time.Duration{2 * s, 4 * s, 8 * s, 10 * ms, 2 * s})
 }
 
 // runSidecarScript runs the sidecar poll against a server that fails every

@@ -133,7 +133,11 @@ func TestWithHTTPClientUsedAsIs(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 	got := c.Raw().GetConfig().HTTPClient
-	it, ok := got.Transport.(*retry.IdentityTransport)
+	ao, ok := got.Transport.(authObserver)
+	if !ok {
+		t.Fatalf("expected the auth observer outermost, got %#v", got.Transport)
+	}
+	it, ok := ao.base.(*retry.IdentityTransport)
 	if !ok || got.Timeout != mine.Timeout {
 		t.Fatalf("expected the supplied client's settings wrapped only by the identity and job-command trace layers, got %#v", got)
 	}
