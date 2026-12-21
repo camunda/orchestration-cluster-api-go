@@ -103,12 +103,14 @@ func AdHocSubProcessJobResult(r JobResultAdHocSubProcess) *JobResult {
 // inside an ad-hoc sub-process, creating variables (which may be nil) in the
 // scope of the activated element.
 func ActivateAdHocElement(elementID ElementId, variables map[string]any) JobResultActivateElement {
-	e := camundaapi.NewJobResultActivateElement()
+	// Built without the generated constructor, whose arguments change as upstream
+	// makes fields required: SetElementId exists either way.
+	var e camundaapi.JobResultActivateElement
 	e.SetElementId(elementID)
 	if variables != nil {
 		e.SetVariables(variables)
 	}
-	return *e
+	return e
 }
 
 func ptrTo[T any](v T) *T { return &v }
