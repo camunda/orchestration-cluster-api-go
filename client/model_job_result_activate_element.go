@@ -11,7 +11,9 @@ API version: 0.1
 package camundaapi
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 )
 
 // checks if the JobResultActivateElement type satisfies the MappedNullable interface at compile time
@@ -20,17 +22,20 @@ var _ MappedNullable = &JobResultActivateElement{}
 // JobResultActivateElement Instruction to activate a single BPMN element within an ad‑hoc sub‑process, optionally providing variables scoped to that element.
 type JobResultActivateElement struct {
 	// The element ID to activate.
-	ElementId *ElementId `json:"elementId,omitempty"`
+	ElementId ElementId `json:"elementId"`
 	// Variables for the element.
 	Variables map[string]interface{} `json:"variables,omitempty"`
 }
+
+type _JobResultActivateElement JobResultActivateElement
 
 // NewJobResultActivateElement instantiates a new JobResultActivateElement object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewJobResultActivateElement() *JobResultActivateElement {
+func NewJobResultActivateElement(elementId ElementId) *JobResultActivateElement {
 	this := JobResultActivateElement{}
+	this.ElementId = elementId
 	return &this
 }
 
@@ -42,36 +47,28 @@ func NewJobResultActivateElementWithDefaults() *JobResultActivateElement {
 	return &this
 }
 
-// GetElementId returns the ElementId field value if set, zero value otherwise.
+// GetElementId returns the ElementId field value
 func (o *JobResultActivateElement) GetElementId() ElementId {
-	if o == nil || IsNil(o.ElementId) {
+	if o == nil {
 		var ret ElementId
 		return ret
 	}
-	return *o.ElementId
+
+	return o.ElementId
 }
 
-// GetElementIdOk returns a tuple with the ElementId field value if set, nil otherwise
+// GetElementIdOk returns a tuple with the ElementId field value
 // and a boolean to check if the value has been set.
 func (o *JobResultActivateElement) GetElementIdOk() (*ElementId, bool) {
-	if o == nil || IsNil(o.ElementId) {
+	if o == nil {
 		return nil, false
 	}
-	return o.ElementId, true
+	return &o.ElementId, true
 }
 
-// HasElementId returns a boolean if a field has been set.
-func (o *JobResultActivateElement) HasElementId() bool {
-	if o != nil && !IsNil(o.ElementId) {
-		return true
-	}
-
-	return false
-}
-
-// SetElementId gets a reference to the given ElementId and assigns it to the ElementId field.
+// SetElementId sets field value
 func (o *JobResultActivateElement) SetElementId(v ElementId) {
-	o.ElementId = &v
+	o.ElementId = v
 }
 
 // GetVariables returns the Variables field value if set, zero value otherwise (both if not set or set to explicit null).
@@ -117,13 +114,48 @@ func (o JobResultActivateElement) MarshalJSON() ([]byte, error) {
 
 func (o JobResultActivateElement) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.ElementId) {
-		toSerialize["elementId"] = o.ElementId
-	}
+	toSerialize["elementId"] = o.ElementId
 	if o.Variables != nil {
 		toSerialize["variables"] = o.Variables
 	}
 	return toSerialize, nil
+}
+
+func (o *JobResultActivateElement) UnmarshalJSON(data []byte) (err error) {
+	// This validates that all required properties are included in the JSON object
+	// by unmarshalling the object into a generic map with string keys and checking
+	// that every required field exists as a key in the generic map.
+	requiredProperties := []string{
+		"elementId",
+	}
+
+	allProperties := make(map[string]interface{})
+
+	err = json.Unmarshal(data, &allProperties)
+
+	if err != nil {
+		return err
+	}
+
+	for _, requiredProperty := range requiredProperties {
+		if _, exists := allProperties[requiredProperty]; !exists {
+			return fmt.Errorf("no value given for required property %v", requiredProperty)
+		}
+	}
+
+	varJobResultActivateElement := _JobResultActivateElement{}
+
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	err = decoder.Decode(&varJobResultActivateElement)
+
+	if err != nil {
+		return err
+	}
+
+	*o = JobResultActivateElement(varJobResultActivateElement)
+
+	return err
 }
 
 type NullableJobResultActivateElement struct {

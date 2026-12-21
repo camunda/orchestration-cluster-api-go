@@ -38,6 +38,8 @@ const (
 	Gateway_ModifyProcessInstance_FullMethodName           = "/gateway_protocol.Gateway/ModifyProcessInstance"
 	Gateway_MigrateProcessInstance_FullMethodName          = "/gateway_protocol.Gateway/MigrateProcessInstance"
 	Gateway_AssignProcessInstanceBusinessId_FullMethodName = "/gateway_protocol.Gateway/AssignProcessInstanceBusinessId"
+	Gateway_SuspendProcessDefinition_FullMethodName        = "/gateway_protocol.Gateway/SuspendProcessDefinition"
+	Gateway_ResumeProcessDefinition_FullMethodName         = "/gateway_protocol.Gateway/ResumeProcessDefinition"
 	Gateway_UpdateJobTimeout_FullMethodName                = "/gateway_protocol.Gateway/UpdateJobTimeout"
 	Gateway_UpdateJobPriority_FullMethodName               = "/gateway_protocol.Gateway/UpdateJobPriority"
 	Gateway_DeleteResource_FullMethodName                  = "/gateway_protocol.Gateway/DeleteResource"
@@ -282,6 +284,48 @@ type GatewayClient interface {
 	// INVALID_ARGUMENT:
 	// - the business id is empty or exceeds the allowed length
 	AssignProcessInstanceBusinessId(ctx context.Context, in *AssignProcessInstanceBusinessIdRequest, opts ...grpc.CallOption) (*AssignProcessInstanceBusinessIdResponse, error)
+	// Suspends process definitions, so that no new process instances can be created from them.
+	// The process definitions are selected either by their key, which identifies exactly one
+	// version, or by their BPMN process id with an optional version. Without a version, all
+	// versions of the process definition are suspended.
+	//
+	// Errors:
+	// INVALID_ARGUMENT:
+	// - neither a process definition key nor a BPMN process id is given, or both are given
+	// - a version or a tenant id is given together with a process definition key
+	// - the version is not positive
+	// - the tenant id is invalid, or missing while multi-tenancy is enabled
+	//
+	// NOT_FOUND:
+	// - no process definition matches the request
+	//
+	// FAILED_PRECONDITION:
+	// - a matching process definition is not in a state that can be suspended
+	//
+	// PERMISSION_DENIED:
+	// - the user is not authorized to suspend the process definition
+	SuspendProcessDefinition(ctx context.Context, in *SuspendProcessDefinitionRequest, opts ...grpc.CallOption) (*SuspendProcessDefinitionResponse, error)
+	// Resumes suspended process definitions, so that process instances can be created from them
+	// again. The process definitions are selected either by their key, which identifies exactly one
+	// version, or by their BPMN process id with an optional version. Without a version, all
+	// versions of the process definition are resumed.
+	//
+	// Errors:
+	// INVALID_ARGUMENT:
+	// - neither a process definition key nor a BPMN process id is given, or both are given
+	// - a version or a tenant id is given together with a process definition key
+	// - the version is not positive
+	// - the tenant id is invalid, or missing while multi-tenancy is enabled
+	//
+	// NOT_FOUND:
+	// - no process definition matches the request
+	//
+	// FAILED_PRECONDITION:
+	// - a matching process definition is not in a state that can be resumed
+	//
+	// PERMISSION_DENIED:
+	// - the user is not authorized to resume the process definition
+	ResumeProcessDefinition(ctx context.Context, in *ResumeProcessDefinitionRequest, opts ...grpc.CallOption) (*ResumeProcessDefinitionResponse, error)
 	// Updates the deadline of a job using the timeout (in ms) provided. This can be used
 	// for extending or shortening the job deadline.
 	//
@@ -552,6 +596,26 @@ func (c *gatewayClient) AssignProcessInstanceBusinessId(ctx context.Context, in 
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(AssignProcessInstanceBusinessIdResponse)
 	err := c.cc.Invoke(ctx, Gateway_AssignProcessInstanceBusinessId_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *gatewayClient) SuspendProcessDefinition(ctx context.Context, in *SuspendProcessDefinitionRequest, opts ...grpc.CallOption) (*SuspendProcessDefinitionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SuspendProcessDefinitionResponse)
+	err := c.cc.Invoke(ctx, Gateway_SuspendProcessDefinition_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *gatewayClient) ResumeProcessDefinition(ctx context.Context, in *ResumeProcessDefinitionRequest, opts ...grpc.CallOption) (*ResumeProcessDefinitionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ResumeProcessDefinitionResponse)
+	err := c.cc.Invoke(ctx, Gateway_ResumeProcessDefinition_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -845,6 +909,48 @@ type GatewayServer interface {
 	// INVALID_ARGUMENT:
 	// - the business id is empty or exceeds the allowed length
 	AssignProcessInstanceBusinessId(context.Context, *AssignProcessInstanceBusinessIdRequest) (*AssignProcessInstanceBusinessIdResponse, error)
+	// Suspends process definitions, so that no new process instances can be created from them.
+	// The process definitions are selected either by their key, which identifies exactly one
+	// version, or by their BPMN process id with an optional version. Without a version, all
+	// versions of the process definition are suspended.
+	//
+	// Errors:
+	// INVALID_ARGUMENT:
+	// - neither a process definition key nor a BPMN process id is given, or both are given
+	// - a version or a tenant id is given together with a process definition key
+	// - the version is not positive
+	// - the tenant id is invalid, or missing while multi-tenancy is enabled
+	//
+	// NOT_FOUND:
+	// - no process definition matches the request
+	//
+	// FAILED_PRECONDITION:
+	// - a matching process definition is not in a state that can be suspended
+	//
+	// PERMISSION_DENIED:
+	// - the user is not authorized to suspend the process definition
+	SuspendProcessDefinition(context.Context, *SuspendProcessDefinitionRequest) (*SuspendProcessDefinitionResponse, error)
+	// Resumes suspended process definitions, so that process instances can be created from them
+	// again. The process definitions are selected either by their key, which identifies exactly one
+	// version, or by their BPMN process id with an optional version. Without a version, all
+	// versions of the process definition are resumed.
+	//
+	// Errors:
+	// INVALID_ARGUMENT:
+	// - neither a process definition key nor a BPMN process id is given, or both are given
+	// - a version or a tenant id is given together with a process definition key
+	// - the version is not positive
+	// - the tenant id is invalid, or missing while multi-tenancy is enabled
+	//
+	// NOT_FOUND:
+	// - no process definition matches the request
+	//
+	// FAILED_PRECONDITION:
+	// - a matching process definition is not in a state that can be resumed
+	//
+	// PERMISSION_DENIED:
+	// - the user is not authorized to resume the process definition
+	ResumeProcessDefinition(context.Context, *ResumeProcessDefinitionRequest) (*ResumeProcessDefinitionResponse, error)
 	// Updates the deadline of a job using the timeout (in ms) provided. This can be used
 	// for extending or shortening the job deadline.
 	//
@@ -968,6 +1074,12 @@ func (UnimplementedGatewayServer) MigrateProcessInstance(context.Context, *Migra
 }
 func (UnimplementedGatewayServer) AssignProcessInstanceBusinessId(context.Context, *AssignProcessInstanceBusinessIdRequest) (*AssignProcessInstanceBusinessIdResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AssignProcessInstanceBusinessId not implemented")
+}
+func (UnimplementedGatewayServer) SuspendProcessDefinition(context.Context, *SuspendProcessDefinitionRequest) (*SuspendProcessDefinitionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SuspendProcessDefinition not implemented")
+}
+func (UnimplementedGatewayServer) ResumeProcessDefinition(context.Context, *ResumeProcessDefinitionRequest) (*ResumeProcessDefinitionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ResumeProcessDefinition not implemented")
 }
 func (UnimplementedGatewayServer) UpdateJobTimeout(context.Context, *UpdateJobTimeoutRequest) (*UpdateJobTimeoutResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method UpdateJobTimeout not implemented")
@@ -1333,6 +1445,42 @@ func _Gateway_AssignProcessInstanceBusinessId_Handler(srv interface{}, ctx conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Gateway_SuspendProcessDefinition_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SuspendProcessDefinitionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GatewayServer).SuspendProcessDefinition(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Gateway_SuspendProcessDefinition_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GatewayServer).SuspendProcessDefinition(ctx, req.(*SuspendProcessDefinitionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Gateway_ResumeProcessDefinition_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResumeProcessDefinitionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GatewayServer).ResumeProcessDefinition(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Gateway_ResumeProcessDefinition_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GatewayServer).ResumeProcessDefinition(ctx, req.(*ResumeProcessDefinitionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Gateway_UpdateJobTimeout_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(UpdateJobTimeoutRequest)
 	if err := dec(in); err != nil {
@@ -1497,6 +1645,14 @@ var Gateway_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AssignProcessInstanceBusinessId",
 			Handler:    _Gateway_AssignProcessInstanceBusinessId_Handler,
+		},
+		{
+			MethodName: "SuspendProcessDefinition",
+			Handler:    _Gateway_SuspendProcessDefinition_Handler,
+		},
+		{
+			MethodName: "ResumeProcessDefinition",
+			Handler:    _Gateway_ResumeProcessDefinition_Handler,
 		},
 		{
 			MethodName: "UpdateJobTimeout",

@@ -9256,8 +9256,8 @@ type ElementInstanceWaitStateResult = camundaapi.ElementInstanceWaitStateResult
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewElementInstanceWaitStateResult(rootProcessInstanceKey NullableProcessInstanceKey, processInstanceKey ProcessInstanceKey, elementInstanceKey ElementInstanceKey, elementId ElementId, elementType WaitStateElementTypeEnum, tenantId TenantId, bpmnProcessId string, details WaitStateDetails) *ElementInstanceWaitStateResult {
-	return camundaapi.NewElementInstanceWaitStateResult(rootProcessInstanceKey, processInstanceKey, elementInstanceKey, elementId, elementType, tenantId, bpmnProcessId, details)
+func NewElementInstanceWaitStateResult(rootProcessInstanceKey NullableProcessInstanceKey, processInstanceKey ProcessInstanceKey, elementInstanceKey ElementInstanceKey, elementId ElementId, elementType WaitStateElementTypeEnum, tenantId TenantId, bpmnProcessId string, details WaitStateDetails, startDate NullableTime) *ElementInstanceWaitStateResult {
+	return camundaapi.NewElementInstanceWaitStateResult(rootProcessInstanceKey, processInstanceKey, elementInstanceKey, elementId, elementType, tenantId, bpmnProcessId, details, startDate)
 }
 
 // NewElementInstanceWaitStateResultWithDefaults instantiates a new ElementInstanceWaitStateResult object
@@ -11685,8 +11685,8 @@ type JobResultActivateElement = camundaapi.JobResultActivateElement
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewJobResultActivateElement() *JobResultActivateElement {
-	return camundaapi.NewJobResultActivateElement()
+func NewJobResultActivateElement(elementId ElementId) *JobResultActivateElement {
+	return camundaapi.NewJobResultActivateElement(elementId)
 }
 
 // NewJobResultActivateElementWithDefaults instantiates a new JobResultActivateElement object

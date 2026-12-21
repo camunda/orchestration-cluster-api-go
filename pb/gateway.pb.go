@@ -78,6 +78,7 @@ const (
 	ActivatedJob_EXECUTION_LISTENER ActivatedJob_JobKind = 1
 	ActivatedJob_TASK_LISTENER      ActivatedJob_JobKind = 2
 	ActivatedJob_AD_HOC_SUB_PROCESS ActivatedJob_JobKind = 3
+	ActivatedJob_CALL_ACTIVITY_STUB ActivatedJob_JobKind = 4
 )
 
 // Enum value maps for ActivatedJob_JobKind.
@@ -87,12 +88,14 @@ var (
 		1: "EXECUTION_LISTENER",
 		2: "TASK_LISTENER",
 		3: "AD_HOC_SUB_PROCESS",
+		4: "CALL_ACTIVITY_STUB",
 	}
 	ActivatedJob_JobKind_value = map[string]int32{
 		"BPMN_ELEMENT":       0,
 		"EXECUTION_LISTENER": 1,
 		"TASK_LISTENER":      2,
 		"AD_HOC_SUB_PROCESS": 3,
+		"CALL_ACTIVITY_STUB": 4,
 	}
 )
 
@@ -194,51 +197,6 @@ func (ActivatedJob_ListenerEventType) EnumDescriptor() ([]byte, []int) {
 	return file_gateway_proto_rawDescGZIP(), []int{3, 1}
 }
 
-// The kind of protection applied to a variable value.
-type VariableMetadata_ProtectionMode int32
-
-const (
-	// irrecoverably replaces the value before it reaches secondary storage
-	VariableMetadata_REDACT VariableMetadata_ProtectionMode = 0
-)
-
-// Enum value maps for VariableMetadata_ProtectionMode.
-var (
-	VariableMetadata_ProtectionMode_name = map[int32]string{
-		0: "REDACT",
-	}
-	VariableMetadata_ProtectionMode_value = map[string]int32{
-		"REDACT": 0,
-	}
-)
-
-func (x VariableMetadata_ProtectionMode) Enum() *VariableMetadata_ProtectionMode {
-	p := new(VariableMetadata_ProtectionMode)
-	*p = x
-	return p
-}
-
-func (x VariableMetadata_ProtectionMode) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (VariableMetadata_ProtectionMode) Descriptor() protoreflect.EnumDescriptor {
-	return file_gateway_proto_enumTypes[3].Descriptor()
-}
-
-func (VariableMetadata_ProtectionMode) Type() protoreflect.EnumType {
-	return &file_gateway_proto_enumTypes[3]
-}
-
-func (x VariableMetadata_ProtectionMode) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use VariableMetadata_ProtectionMode.Descriptor instead.
-func (VariableMetadata_ProtectionMode) EnumDescriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{14, 0}
-}
-
 // Describes the Raft role of the broker for a given partition
 type Partition_PartitionBrokerRole int32
 
@@ -273,11 +231,11 @@ func (x Partition_PartitionBrokerRole) String() string {
 }
 
 func (Partition_PartitionBrokerRole) Descriptor() protoreflect.EnumDescriptor {
-	return file_gateway_proto_enumTypes[4].Descriptor()
+	return file_gateway_proto_enumTypes[3].Descriptor()
 }
 
 func (Partition_PartitionBrokerRole) Type() protoreflect.EnumType {
-	return &file_gateway_proto_enumTypes[4]
+	return &file_gateway_proto_enumTypes[3]
 }
 
 func (x Partition_PartitionBrokerRole) Number() protoreflect.EnumNumber {
@@ -286,7 +244,7 @@ func (x Partition_PartitionBrokerRole) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Partition_PartitionBrokerRole.Descriptor instead.
 func (Partition_PartitionBrokerRole) EnumDescriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{49, 0}
+	return file_gateway_proto_rawDescGZIP(), []int{48, 0}
 }
 
 // Describes the current health of the partition
@@ -323,11 +281,11 @@ func (x Partition_PartitionBrokerHealth) String() string {
 }
 
 func (Partition_PartitionBrokerHealth) Descriptor() protoreflect.EnumDescriptor {
-	return file_gateway_proto_enumTypes[5].Descriptor()
+	return file_gateway_proto_enumTypes[4].Descriptor()
 }
 
 func (Partition_PartitionBrokerHealth) Type() protoreflect.EnumType {
-	return &file_gateway_proto_enumTypes[5]
+	return &file_gateway_proto_enumTypes[4]
 }
 
 func (x Partition_PartitionBrokerHealth) Number() protoreflect.EnumNumber {
@@ -336,7 +294,129 @@ func (x Partition_PartitionBrokerHealth) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Partition_PartitionBrokerHealth.Descriptor instead.
 func (Partition_PartitionBrokerHealth) EnumDescriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{49, 1}
+	return file_gateway_proto_rawDescGZIP(), []int{48, 1}
+}
+
+type SuspendProcessDefinitionResponse_ProcessDefinitionVersion_Outcome int32
+
+const (
+	// the outcome is not set, for example because the field is missing or the outcome is newer
+	// than the client.
+	SuspendProcessDefinitionResponse_ProcessDefinitionVersion_OUTCOME_UNSPECIFIED SuspendProcessDefinitionResponse_ProcessDefinitionVersion_Outcome = 0
+	// the version was active and is now suspended. The suspension applies to all partitions
+	// shortly after the response.
+	SuspendProcessDefinitionResponse_ProcessDefinitionVersion_SUSPENDED SuspendProcessDefinitionResponse_ProcessDefinitionVersion_Outcome = 1
+	// the version was already suspended, so its state is unchanged. With
+	// includeProcessInstances, its process instances are still suspended by the batch operation.
+	SuspendProcessDefinitionResponse_ProcessDefinitionVersion_ALREADY_SUSPENDED SuspendProcessDefinitionResponse_ProcessDefinitionVersion_Outcome = 2
+	// the version is being deleted and is left unchanged. This only occurs when the request
+	// selects by bpmnProcessId without a version; selecting a single draining version is
+	// rejected with FAILED_PRECONDITION.
+	SuspendProcessDefinitionResponse_ProcessDefinitionVersion_DRAINING SuspendProcessDefinitionResponse_ProcessDefinitionVersion_Outcome = 3
+)
+
+// Enum value maps for SuspendProcessDefinitionResponse_ProcessDefinitionVersion_Outcome.
+var (
+	SuspendProcessDefinitionResponse_ProcessDefinitionVersion_Outcome_name = map[int32]string{
+		0: "OUTCOME_UNSPECIFIED",
+		1: "SUSPENDED",
+		2: "ALREADY_SUSPENDED",
+		3: "DRAINING",
+	}
+	SuspendProcessDefinitionResponse_ProcessDefinitionVersion_Outcome_value = map[string]int32{
+		"OUTCOME_UNSPECIFIED": 0,
+		"SUSPENDED":           1,
+		"ALREADY_SUSPENDED":   2,
+		"DRAINING":            3,
+	}
+)
+
+func (x SuspendProcessDefinitionResponse_ProcessDefinitionVersion_Outcome) Enum() *SuspendProcessDefinitionResponse_ProcessDefinitionVersion_Outcome {
+	p := new(SuspendProcessDefinitionResponse_ProcessDefinitionVersion_Outcome)
+	*p = x
+	return p
+}
+
+func (x SuspendProcessDefinitionResponse_ProcessDefinitionVersion_Outcome) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SuspendProcessDefinitionResponse_ProcessDefinitionVersion_Outcome) Descriptor() protoreflect.EnumDescriptor {
+	return file_gateway_proto_enumTypes[5].Descriptor()
+}
+
+func (SuspendProcessDefinitionResponse_ProcessDefinitionVersion_Outcome) Type() protoreflect.EnumType {
+	return &file_gateway_proto_enumTypes[5]
+}
+
+func (x SuspendProcessDefinitionResponse_ProcessDefinitionVersion_Outcome) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SuspendProcessDefinitionResponse_ProcessDefinitionVersion_Outcome.Descriptor instead.
+func (SuspendProcessDefinitionResponse_ProcessDefinitionVersion_Outcome) EnumDescriptor() ([]byte, []int) {
+	return file_gateway_proto_rawDescGZIP(), []int{64, 0, 0}
+}
+
+type ResumeProcessDefinitionResponse_ProcessDefinitionVersion_Outcome int32
+
+const (
+	// the outcome is not set, for example because the field is missing or the outcome is newer
+	// than the client.
+	ResumeProcessDefinitionResponse_ProcessDefinitionVersion_OUTCOME_UNSPECIFIED ResumeProcessDefinitionResponse_ProcessDefinitionVersion_Outcome = 0
+	// the version was suspended and is now active again. The resumption applies to all
+	// partitions shortly after the response.
+	ResumeProcessDefinitionResponse_ProcessDefinitionVersion_RESUMED ResumeProcessDefinitionResponse_ProcessDefinitionVersion_Outcome = 1
+	// the version was already active, so its state is unchanged. With includeProcessInstances,
+	// its suspended process instances are still resumed by the batch operation.
+	ResumeProcessDefinitionResponse_ProcessDefinitionVersion_ALREADY_RESUMED ResumeProcessDefinitionResponse_ProcessDefinitionVersion_Outcome = 2
+	// the version is being deleted and is left unchanged. This only occurs when the request
+	// selects by bpmnProcessId without a version; selecting a single draining version is
+	// rejected with FAILED_PRECONDITION.
+	ResumeProcessDefinitionResponse_ProcessDefinitionVersion_DRAINING ResumeProcessDefinitionResponse_ProcessDefinitionVersion_Outcome = 3
+)
+
+// Enum value maps for ResumeProcessDefinitionResponse_ProcessDefinitionVersion_Outcome.
+var (
+	ResumeProcessDefinitionResponse_ProcessDefinitionVersion_Outcome_name = map[int32]string{
+		0: "OUTCOME_UNSPECIFIED",
+		1: "RESUMED",
+		2: "ALREADY_RESUMED",
+		3: "DRAINING",
+	}
+	ResumeProcessDefinitionResponse_ProcessDefinitionVersion_Outcome_value = map[string]int32{
+		"OUTCOME_UNSPECIFIED": 0,
+		"RESUMED":             1,
+		"ALREADY_RESUMED":     2,
+		"DRAINING":            3,
+	}
+)
+
+func (x ResumeProcessDefinitionResponse_ProcessDefinitionVersion_Outcome) Enum() *ResumeProcessDefinitionResponse_ProcessDefinitionVersion_Outcome {
+	p := new(ResumeProcessDefinitionResponse_ProcessDefinitionVersion_Outcome)
+	*p = x
+	return p
+}
+
+func (x ResumeProcessDefinitionResponse_ProcessDefinitionVersion_Outcome) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ResumeProcessDefinitionResponse_ProcessDefinitionVersion_Outcome) Descriptor() protoreflect.EnumDescriptor {
+	return file_gateway_proto_enumTypes[6].Descriptor()
+}
+
+func (ResumeProcessDefinitionResponse_ProcessDefinitionVersion_Outcome) Type() protoreflect.EnumType {
+	return &file_gateway_proto_enumTypes[6]
+}
+
+func (x ResumeProcessDefinitionResponse_ProcessDefinitionVersion_Outcome) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ResumeProcessDefinitionResponse_ProcessDefinitionVersion_Outcome.Descriptor instead.
+func (ResumeProcessDefinitionResponse_ProcessDefinitionVersion_Outcome) EnumDescriptor() ([]byte, []int) {
+	return file_gateway_proto_rawDescGZIP(), []int{66, 0, 0}
 }
 
 // The batch operation type
@@ -397,11 +477,11 @@ func (x BatchOperationCreatedResult_BatchOperationTypeEnum) String() string {
 }
 
 func (BatchOperationCreatedResult_BatchOperationTypeEnum) Descriptor() protoreflect.EnumDescriptor {
-	return file_gateway_proto_enumTypes[6].Descriptor()
+	return file_gateway_proto_enumTypes[7].Descriptor()
 }
 
 func (BatchOperationCreatedResult_BatchOperationTypeEnum) Type() protoreflect.EnumType {
-	return &file_gateway_proto_enumTypes[6]
+	return &file_gateway_proto_enumTypes[7]
 }
 
 func (x BatchOperationCreatedResult_BatchOperationTypeEnum) Number() protoreflect.EnumNumber {
@@ -410,7 +490,7 @@ func (x BatchOperationCreatedResult_BatchOperationTypeEnum) Number() protoreflec
 
 // Deprecated: Use BatchOperationCreatedResult_BatchOperationTypeEnum.Descriptor instead.
 func (BatchOperationCreatedResult_BatchOperationTypeEnum) EnumDescriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{66, 0}
+	return file_gateway_proto_rawDescGZIP(), []int{69, 0}
 }
 
 type StreamActivatedJobsRequest struct {
@@ -1622,13 +1702,9 @@ type CreateProcessInstanceRequest struct {
 	// creates an instance of the latest deployed version of the process (identified by bpmnProcessId)
 	// that carries this version tag. Cannot be combined with version or processDefinitionKey.
 	// Requires 8.11 or later; not supported by older gateways or brokers.
-	VersionTag *string `protobuf:"bytes,11,opt,name=versionTag,proto3,oneof" json:"versionTag,omitempty"`
-	// metadata of the variables, keyed by variable name. Use it to set how a variable is treated,
-	// for example to protect its value. A variable without an entry has no metadata.
-	// Requires 8.11 or later; not supported by older gateways or brokers.
-	VariablesMetadata map[string]*VariableMetadata `protobuf:"bytes,12,rep,name=variablesMetadata,proto3" json:"variablesMetadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	VersionTag    *string `protobuf:"bytes,11,opt,name=versionTag,proto3,oneof" json:"versionTag,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateProcessInstanceRequest) Reset() {
@@ -1738,59 +1814,6 @@ func (x *CreateProcessInstanceRequest) GetVersionTag() string {
 	return ""
 }
 
-func (x *CreateProcessInstanceRequest) GetVariablesMetadata() map[string]*VariableMetadata {
-	if x != nil {
-		return x.VariablesMetadata
-	}
-	return nil
-}
-
-// Describes how a variable is treated.
-type VariableMetadata struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// the protections applied to the variable
-	ProtectionModes []VariableMetadata_ProtectionMode `protobuf:"varint,1,rep,packed,name=protectionModes,proto3,enum=gateway_protocol.VariableMetadata_ProtectionMode" json:"protectionModes,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
-}
-
-func (x *VariableMetadata) Reset() {
-	*x = VariableMetadata{}
-	mi := &file_gateway_proto_msgTypes[14]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *VariableMetadata) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*VariableMetadata) ProtoMessage() {}
-
-func (x *VariableMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[14]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use VariableMetadata.ProtoReflect.Descriptor instead.
-func (*VariableMetadata) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{14}
-}
-
-func (x *VariableMetadata) GetProtectionModes() []VariableMetadata_ProtectionMode {
-	if x != nil {
-		return x.ProtectionModes
-	}
-	return nil
-}
-
 type ProcessInstanceCreationStartInstruction struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// element ID
@@ -1801,7 +1824,7 @@ type ProcessInstanceCreationStartInstruction struct {
 
 func (x *ProcessInstanceCreationStartInstruction) Reset() {
 	*x = ProcessInstanceCreationStartInstruction{}
-	mi := &file_gateway_proto_msgTypes[15]
+	mi := &file_gateway_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1813,7 +1836,7 @@ func (x *ProcessInstanceCreationStartInstruction) String() string {
 func (*ProcessInstanceCreationStartInstruction) ProtoMessage() {}
 
 func (x *ProcessInstanceCreationStartInstruction) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[15]
+	mi := &file_gateway_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1826,7 +1849,7 @@ func (x *ProcessInstanceCreationStartInstruction) ProtoReflect() protoreflect.Me
 
 // Deprecated: Use ProcessInstanceCreationStartInstruction.ProtoReflect.Descriptor instead.
 func (*ProcessInstanceCreationStartInstruction) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{15}
+	return file_gateway_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ProcessInstanceCreationStartInstruction) GetElementId() string {
@@ -1848,7 +1871,7 @@ type ProcessInstanceCreationRuntimeInstruction struct {
 
 func (x *ProcessInstanceCreationRuntimeInstruction) Reset() {
 	*x = ProcessInstanceCreationRuntimeInstruction{}
-	mi := &file_gateway_proto_msgTypes[16]
+	mi := &file_gateway_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1860,7 +1883,7 @@ func (x *ProcessInstanceCreationRuntimeInstruction) String() string {
 func (*ProcessInstanceCreationRuntimeInstruction) ProtoMessage() {}
 
 func (x *ProcessInstanceCreationRuntimeInstruction) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[16]
+	mi := &file_gateway_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1873,7 +1896,7 @@ func (x *ProcessInstanceCreationRuntimeInstruction) ProtoReflect() protoreflect.
 
 // Deprecated: Use ProcessInstanceCreationRuntimeInstruction.ProtoReflect.Descriptor instead.
 func (*ProcessInstanceCreationRuntimeInstruction) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{16}
+	return file_gateway_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ProcessInstanceCreationRuntimeInstruction) GetInstruction() isProcessInstanceCreationRuntimeInstruction_Instruction {
@@ -1914,7 +1937,7 @@ type TerminateProcessInstanceInstruction struct {
 
 func (x *TerminateProcessInstanceInstruction) Reset() {
 	*x = TerminateProcessInstanceInstruction{}
-	mi := &file_gateway_proto_msgTypes[17]
+	mi := &file_gateway_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1926,7 +1949,7 @@ func (x *TerminateProcessInstanceInstruction) String() string {
 func (*TerminateProcessInstanceInstruction) ProtoMessage() {}
 
 func (x *TerminateProcessInstanceInstruction) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[17]
+	mi := &file_gateway_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1939,7 +1962,7 @@ func (x *TerminateProcessInstanceInstruction) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use TerminateProcessInstanceInstruction.ProtoReflect.Descriptor instead.
 func (*TerminateProcessInstanceInstruction) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{17}
+	return file_gateway_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *TerminateProcessInstanceInstruction) GetAfterElementId() string {
@@ -1966,14 +1989,17 @@ type CreateProcessInstanceResponse struct {
 	// tags attached to a process instance
 	Tags []string `protobuf:"bytes,6,rep,name=tags,proto3" json:"tags,omitempty"`
 	// the business id of the created process instance
-	BusinessId    *string `protobuf:"bytes,7,opt,name=businessId,proto3,oneof" json:"businessId,omitempty"`
+	BusinessId *string `protobuf:"bytes,7,opt,name=businessId,proto3,oneof" json:"businessId,omitempty"`
+	// the name of the process which this instance was created for, as defined in the BPMN;
+	// empty if not defined
+	ProcessName   *string `protobuf:"bytes,8,opt,name=process_name,json=processName,proto3,oneof" json:"process_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateProcessInstanceResponse) Reset() {
 	*x = CreateProcessInstanceResponse{}
-	mi := &file_gateway_proto_msgTypes[18]
+	mi := &file_gateway_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1985,7 +2011,7 @@ func (x *CreateProcessInstanceResponse) String() string {
 func (*CreateProcessInstanceResponse) ProtoMessage() {}
 
 func (x *CreateProcessInstanceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[18]
+	mi := &file_gateway_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1998,7 +2024,7 @@ func (x *CreateProcessInstanceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateProcessInstanceResponse.ProtoReflect.Descriptor instead.
 func (*CreateProcessInstanceResponse) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{18}
+	return file_gateway_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *CreateProcessInstanceResponse) GetProcessDefinitionKey() int64 {
@@ -2050,6 +2076,13 @@ func (x *CreateProcessInstanceResponse) GetBusinessId() string {
 	return ""
 }
 
+func (x *CreateProcessInstanceResponse) GetProcessName() string {
+	if x != nil && x.ProcessName != nil {
+		return *x.ProcessName
+	}
+	return ""
+}
+
 type CreateProcessInstanceWithResultRequest struct {
 	state   protoimpl.MessageState        `protogen:"open.v1"`
 	Request *CreateProcessInstanceRequest `protobuf:"bytes,1,opt,name=request,proto3" json:"request,omitempty"`
@@ -2066,7 +2099,7 @@ type CreateProcessInstanceWithResultRequest struct {
 
 func (x *CreateProcessInstanceWithResultRequest) Reset() {
 	*x = CreateProcessInstanceWithResultRequest{}
-	mi := &file_gateway_proto_msgTypes[19]
+	mi := &file_gateway_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2078,7 +2111,7 @@ func (x *CreateProcessInstanceWithResultRequest) String() string {
 func (*CreateProcessInstanceWithResultRequest) ProtoMessage() {}
 
 func (x *CreateProcessInstanceWithResultRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[19]
+	mi := &file_gateway_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2091,7 +2124,7 @@ func (x *CreateProcessInstanceWithResultRequest) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use CreateProcessInstanceWithResultRequest.ProtoReflect.Descriptor instead.
 func (*CreateProcessInstanceWithResultRequest) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{19}
+	return file_gateway_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *CreateProcessInstanceWithResultRequest) GetRequest() *CreateProcessInstanceRequest {
@@ -2135,14 +2168,17 @@ type CreateProcessInstanceWithResultResponse struct {
 	// tags attached to a process instance
 	Tags []string `protobuf:"bytes,7,rep,name=tags,proto3" json:"tags,omitempty"`
 	// the business id of the created process instance
-	BusinessId    *string `protobuf:"bytes,8,opt,name=businessId,proto3,oneof" json:"businessId,omitempty"`
+	BusinessId *string `protobuf:"bytes,8,opt,name=businessId,proto3,oneof" json:"businessId,omitempty"`
+	// the name of the process which this instance was created for, as defined in the BPMN;
+	// empty if not defined
+	ProcessName   *string `protobuf:"bytes,9,opt,name=process_name,json=processName,proto3,oneof" json:"process_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateProcessInstanceWithResultResponse) Reset() {
 	*x = CreateProcessInstanceWithResultResponse{}
-	mi := &file_gateway_proto_msgTypes[20]
+	mi := &file_gateway_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2154,7 +2190,7 @@ func (x *CreateProcessInstanceWithResultResponse) String() string {
 func (*CreateProcessInstanceWithResultResponse) ProtoMessage() {}
 
 func (x *CreateProcessInstanceWithResultResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[20]
+	mi := &file_gateway_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2167,7 +2203,7 @@ func (x *CreateProcessInstanceWithResultResponse) ProtoReflect() protoreflect.Me
 
 // Deprecated: Use CreateProcessInstanceWithResultResponse.ProtoReflect.Descriptor instead.
 func (*CreateProcessInstanceWithResultResponse) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{20}
+	return file_gateway_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *CreateProcessInstanceWithResultResponse) GetProcessDefinitionKey() int64 {
@@ -2226,6 +2262,13 @@ func (x *CreateProcessInstanceWithResultResponse) GetBusinessId() string {
 	return ""
 }
 
+func (x *CreateProcessInstanceWithResultResponse) GetProcessName() string {
+	if x != nil && x.ProcessName != nil {
+		return *x.ProcessName
+	}
+	return ""
+}
+
 type EvaluateDecisionRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// the unique key identifying the decision to be evaluated (e.g. returned
@@ -2248,7 +2291,7 @@ type EvaluateDecisionRequest struct {
 
 func (x *EvaluateDecisionRequest) Reset() {
 	*x = EvaluateDecisionRequest{}
-	mi := &file_gateway_proto_msgTypes[21]
+	mi := &file_gateway_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2260,7 +2303,7 @@ func (x *EvaluateDecisionRequest) String() string {
 func (*EvaluateDecisionRequest) ProtoMessage() {}
 
 func (x *EvaluateDecisionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[21]
+	mi := &file_gateway_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2273,7 +2316,7 @@ func (x *EvaluateDecisionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvaluateDecisionRequest.ProtoReflect.Descriptor instead.
 func (*EvaluateDecisionRequest) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{21}
+	return file_gateway_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *EvaluateDecisionRequest) GetDecisionKey() int64 {
@@ -2344,7 +2387,7 @@ type EvaluateDecisionResponse struct {
 
 func (x *EvaluateDecisionResponse) Reset() {
 	*x = EvaluateDecisionResponse{}
-	mi := &file_gateway_proto_msgTypes[22]
+	mi := &file_gateway_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2356,7 +2399,7 @@ func (x *EvaluateDecisionResponse) String() string {
 func (*EvaluateDecisionResponse) ProtoMessage() {}
 
 func (x *EvaluateDecisionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[22]
+	mi := &file_gateway_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2369,7 +2412,7 @@ func (x *EvaluateDecisionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvaluateDecisionResponse.ProtoReflect.Descriptor instead.
 func (*EvaluateDecisionResponse) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{22}
+	return file_gateway_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *EvaluateDecisionResponse) GetDecisionKey() int64 {
@@ -2494,7 +2537,7 @@ type EvaluatedDecision struct {
 
 func (x *EvaluatedDecision) Reset() {
 	*x = EvaluatedDecision{}
-	mi := &file_gateway_proto_msgTypes[23]
+	mi := &file_gateway_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2506,7 +2549,7 @@ func (x *EvaluatedDecision) String() string {
 func (*EvaluatedDecision) ProtoMessage() {}
 
 func (x *EvaluatedDecision) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[23]
+	mi := &file_gateway_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2519,7 +2562,7 @@ func (x *EvaluatedDecision) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvaluatedDecision.ProtoReflect.Descriptor instead.
 func (*EvaluatedDecision) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{23}
+	return file_gateway_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *EvaluatedDecision) GetDecisionKey() int64 {
@@ -2606,7 +2649,7 @@ type EvaluatedDecisionInput struct {
 
 func (x *EvaluatedDecisionInput) Reset() {
 	*x = EvaluatedDecisionInput{}
-	mi := &file_gateway_proto_msgTypes[24]
+	mi := &file_gateway_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2618,7 +2661,7 @@ func (x *EvaluatedDecisionInput) String() string {
 func (*EvaluatedDecisionInput) ProtoMessage() {}
 
 func (x *EvaluatedDecisionInput) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[24]
+	mi := &file_gateway_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2631,7 +2674,7 @@ func (x *EvaluatedDecisionInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvaluatedDecisionInput.ProtoReflect.Descriptor instead.
 func (*EvaluatedDecisionInput) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{24}
+	return file_gateway_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *EvaluatedDecisionInput) GetInputId() string {
@@ -2669,7 +2712,7 @@ type EvaluatedDecisionOutput struct {
 
 func (x *EvaluatedDecisionOutput) Reset() {
 	*x = EvaluatedDecisionOutput{}
-	mi := &file_gateway_proto_msgTypes[25]
+	mi := &file_gateway_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2681,7 +2724,7 @@ func (x *EvaluatedDecisionOutput) String() string {
 func (*EvaluatedDecisionOutput) ProtoMessage() {}
 
 func (x *EvaluatedDecisionOutput) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[25]
+	mi := &file_gateway_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2694,7 +2737,7 @@ func (x *EvaluatedDecisionOutput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvaluatedDecisionOutput.ProtoReflect.Descriptor instead.
 func (*EvaluatedDecisionOutput) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{25}
+	return file_gateway_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *EvaluatedDecisionOutput) GetOutputId() string {
@@ -2732,7 +2775,7 @@ type MatchedDecisionRule struct {
 
 func (x *MatchedDecisionRule) Reset() {
 	*x = MatchedDecisionRule{}
-	mi := &file_gateway_proto_msgTypes[26]
+	mi := &file_gateway_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2744,7 +2787,7 @@ func (x *MatchedDecisionRule) String() string {
 func (*MatchedDecisionRule) ProtoMessage() {}
 
 func (x *MatchedDecisionRule) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[26]
+	mi := &file_gateway_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2757,7 +2800,7 @@ func (x *MatchedDecisionRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MatchedDecisionRule.ProtoReflect.Descriptor instead.
 func (*MatchedDecisionRule) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{26}
+	return file_gateway_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *MatchedDecisionRule) GetRuleId() string {
@@ -2792,7 +2835,7 @@ type DeployProcessRequest struct {
 
 func (x *DeployProcessRequest) Reset() {
 	*x = DeployProcessRequest{}
-	mi := &file_gateway_proto_msgTypes[27]
+	mi := &file_gateway_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2804,7 +2847,7 @@ func (x *DeployProcessRequest) String() string {
 func (*DeployProcessRequest) ProtoMessage() {}
 
 func (x *DeployProcessRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[27]
+	mi := &file_gateway_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2817,7 +2860,7 @@ func (x *DeployProcessRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeployProcessRequest.ProtoReflect.Descriptor instead.
 func (*DeployProcessRequest) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{27}
+	return file_gateway_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *DeployProcessRequest) GetProcesses() []*ProcessRequestObject {
@@ -2840,7 +2883,7 @@ type ProcessRequestObject struct {
 
 func (x *ProcessRequestObject) Reset() {
 	*x = ProcessRequestObject{}
-	mi := &file_gateway_proto_msgTypes[28]
+	mi := &file_gateway_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2852,7 +2895,7 @@ func (x *ProcessRequestObject) String() string {
 func (*ProcessRequestObject) ProtoMessage() {}
 
 func (x *ProcessRequestObject) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[28]
+	mi := &file_gateway_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2865,7 +2908,7 @@ func (x *ProcessRequestObject) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProcessRequestObject.ProtoReflect.Descriptor instead.
 func (*ProcessRequestObject) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{28}
+	return file_gateway_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ProcessRequestObject) GetName() string {
@@ -2895,7 +2938,7 @@ type DeployProcessResponse struct {
 
 func (x *DeployProcessResponse) Reset() {
 	*x = DeployProcessResponse{}
-	mi := &file_gateway_proto_msgTypes[29]
+	mi := &file_gateway_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2907,7 +2950,7 @@ func (x *DeployProcessResponse) String() string {
 func (*DeployProcessResponse) ProtoMessage() {}
 
 func (x *DeployProcessResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[29]
+	mi := &file_gateway_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2920,7 +2963,7 @@ func (x *DeployProcessResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeployProcessResponse.ProtoReflect.Descriptor instead.
 func (*DeployProcessResponse) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{29}
+	return file_gateway_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *DeployProcessResponse) GetKey() int64 {
@@ -2949,7 +2992,7 @@ type DeployResourceRequest struct {
 
 func (x *DeployResourceRequest) Reset() {
 	*x = DeployResourceRequest{}
-	mi := &file_gateway_proto_msgTypes[30]
+	mi := &file_gateway_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2961,7 +3004,7 @@ func (x *DeployResourceRequest) String() string {
 func (*DeployResourceRequest) ProtoMessage() {}
 
 func (x *DeployResourceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[30]
+	mi := &file_gateway_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2974,7 +3017,7 @@ func (x *DeployResourceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeployResourceRequest.ProtoReflect.Descriptor instead.
 func (*DeployResourceRequest) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{30}
+	return file_gateway_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *DeployResourceRequest) GetResources() []*Resource {
@@ -3003,7 +3046,7 @@ type Resource struct {
 
 func (x *Resource) Reset() {
 	*x = Resource{}
-	mi := &file_gateway_proto_msgTypes[31]
+	mi := &file_gateway_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3015,7 +3058,7 @@ func (x *Resource) String() string {
 func (*Resource) ProtoMessage() {}
 
 func (x *Resource) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[31]
+	mi := &file_gateway_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3028,7 +3071,7 @@ func (x *Resource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Resource.ProtoReflect.Descriptor instead.
 func (*Resource) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{31}
+	return file_gateway_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *Resource) GetName() string {
@@ -3059,7 +3102,7 @@ type DeployResourceResponse struct {
 
 func (x *DeployResourceResponse) Reset() {
 	*x = DeployResourceResponse{}
-	mi := &file_gateway_proto_msgTypes[32]
+	mi := &file_gateway_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3071,7 +3114,7 @@ func (x *DeployResourceResponse) String() string {
 func (*DeployResourceResponse) ProtoMessage() {}
 
 func (x *DeployResourceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[32]
+	mi := &file_gateway_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3084,7 +3127,7 @@ func (x *DeployResourceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeployResourceResponse.ProtoReflect.Descriptor instead.
 func (*DeployResourceResponse) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{32}
+	return file_gateway_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *DeployResourceResponse) GetKey() int64 {
@@ -3125,7 +3168,7 @@ type Deployment struct {
 
 func (x *Deployment) Reset() {
 	*x = Deployment{}
-	mi := &file_gateway_proto_msgTypes[33]
+	mi := &file_gateway_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3137,7 +3180,7 @@ func (x *Deployment) String() string {
 func (*Deployment) ProtoMessage() {}
 
 func (x *Deployment) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[33]
+	mi := &file_gateway_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3150,7 +3193,7 @@ func (x *Deployment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Deployment.ProtoReflect.Descriptor instead.
 func (*Deployment) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{33}
+	return file_gateway_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *Deployment) GetMetadata() isDeployment_Metadata {
@@ -3241,14 +3284,16 @@ type ProcessMetadata struct {
 	// parsed
 	ResourceName string `protobuf:"bytes,4,opt,name=resourceName,proto3" json:"resourceName,omitempty"`
 	// the tenant id of the deployed process
-	TenantId      string `protobuf:"bytes,5,opt,name=tenantId,proto3" json:"tenantId,omitempty"`
+	TenantId string `protobuf:"bytes,5,opt,name=tenantId,proto3" json:"tenantId,omitempty"`
+	// the process name as defined in BPMN; not set if not defined
+	ProcessName   *string `protobuf:"bytes,6,opt,name=process_name,json=processName,proto3,oneof" json:"process_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ProcessMetadata) Reset() {
 	*x = ProcessMetadata{}
-	mi := &file_gateway_proto_msgTypes[34]
+	mi := &file_gateway_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3260,7 +3305,7 @@ func (x *ProcessMetadata) String() string {
 func (*ProcessMetadata) ProtoMessage() {}
 
 func (x *ProcessMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[34]
+	mi := &file_gateway_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3273,7 +3318,7 @@ func (x *ProcessMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProcessMetadata.ProtoReflect.Descriptor instead.
 func (*ProcessMetadata) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{34}
+	return file_gateway_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ProcessMetadata) GetBpmnProcessId() string {
@@ -3311,6 +3356,13 @@ func (x *ProcessMetadata) GetTenantId() string {
 	return ""
 }
 
+func (x *ProcessMetadata) GetProcessName() string {
+	if x != nil && x.ProcessName != nil {
+		return *x.ProcessName
+	}
+	return ""
+}
+
 type DecisionMetadata struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// the dmn decision ID, as parsed during deployment; together with the
@@ -3337,7 +3389,7 @@ type DecisionMetadata struct {
 
 func (x *DecisionMetadata) Reset() {
 	*x = DecisionMetadata{}
-	mi := &file_gateway_proto_msgTypes[35]
+	mi := &file_gateway_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3349,7 +3401,7 @@ func (x *DecisionMetadata) String() string {
 func (*DecisionMetadata) ProtoMessage() {}
 
 func (x *DecisionMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[35]
+	mi := &file_gateway_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3362,7 +3414,7 @@ func (x *DecisionMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecisionMetadata.ProtoReflect.Descriptor instead.
 func (*DecisionMetadata) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{35}
+	return file_gateway_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *DecisionMetadata) GetDmnDecisionId() string {
@@ -3437,7 +3489,7 @@ type DecisionRequirementsMetadata struct {
 
 func (x *DecisionRequirementsMetadata) Reset() {
 	*x = DecisionRequirementsMetadata{}
-	mi := &file_gateway_proto_msgTypes[36]
+	mi := &file_gateway_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3449,7 +3501,7 @@ func (x *DecisionRequirementsMetadata) String() string {
 func (*DecisionRequirementsMetadata) ProtoMessage() {}
 
 func (x *DecisionRequirementsMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[36]
+	mi := &file_gateway_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3462,7 +3514,7 @@ func (x *DecisionRequirementsMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecisionRequirementsMetadata.ProtoReflect.Descriptor instead.
 func (*DecisionRequirementsMetadata) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{36}
+	return file_gateway_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *DecisionRequirementsMetadata) GetDmnDecisionRequirementsId() string {
@@ -3526,7 +3578,7 @@ type FormMetadata struct {
 
 func (x *FormMetadata) Reset() {
 	*x = FormMetadata{}
-	mi := &file_gateway_proto_msgTypes[37]
+	mi := &file_gateway_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3538,7 +3590,7 @@ func (x *FormMetadata) String() string {
 func (*FormMetadata) ProtoMessage() {}
 
 func (x *FormMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[37]
+	mi := &file_gateway_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3551,7 +3603,7 @@ func (x *FormMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FormMetadata.ProtoReflect.Descriptor instead.
 func (*FormMetadata) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{37}
+	return file_gateway_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *FormMetadata) GetFormId() string {
@@ -3620,7 +3672,7 @@ type FailJobRequest struct {
 
 func (x *FailJobRequest) Reset() {
 	*x = FailJobRequest{}
-	mi := &file_gateway_proto_msgTypes[38]
+	mi := &file_gateway_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3632,7 +3684,7 @@ func (x *FailJobRequest) String() string {
 func (*FailJobRequest) ProtoMessage() {}
 
 func (x *FailJobRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[38]
+	mi := &file_gateway_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3645,7 +3697,7 @@ func (x *FailJobRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FailJobRequest.ProtoReflect.Descriptor instead.
 func (*FailJobRequest) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{38}
+	return file_gateway_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *FailJobRequest) GetJobKey() int64 {
@@ -3698,7 +3750,7 @@ type FailJobResponse struct {
 
 func (x *FailJobResponse) Reset() {
 	*x = FailJobResponse{}
-	mi := &file_gateway_proto_msgTypes[39]
+	mi := &file_gateway_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3710,7 +3762,7 @@ func (x *FailJobResponse) String() string {
 func (*FailJobResponse) ProtoMessage() {}
 
 func (x *FailJobResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[39]
+	mi := &file_gateway_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3723,7 +3775,7 @@ func (x *FailJobResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FailJobResponse.ProtoReflect.Descriptor instead.
 func (*FailJobResponse) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{39}
+	return file_gateway_proto_rawDescGZIP(), []int{38}
 }
 
 type ThrowErrorRequest struct {
@@ -3753,7 +3805,7 @@ type ThrowErrorRequest struct {
 
 func (x *ThrowErrorRequest) Reset() {
 	*x = ThrowErrorRequest{}
-	mi := &file_gateway_proto_msgTypes[40]
+	mi := &file_gateway_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3765,7 +3817,7 @@ func (x *ThrowErrorRequest) String() string {
 func (*ThrowErrorRequest) ProtoMessage() {}
 
 func (x *ThrowErrorRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[40]
+	mi := &file_gateway_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3778,7 +3830,7 @@ func (x *ThrowErrorRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ThrowErrorRequest.ProtoReflect.Descriptor instead.
 func (*ThrowErrorRequest) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{40}
+	return file_gateway_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ThrowErrorRequest) GetJobKey() int64 {
@@ -3824,7 +3876,7 @@ type ThrowErrorResponse struct {
 
 func (x *ThrowErrorResponse) Reset() {
 	*x = ThrowErrorResponse{}
-	mi := &file_gateway_proto_msgTypes[41]
+	mi := &file_gateway_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3836,7 +3888,7 @@ func (x *ThrowErrorResponse) String() string {
 func (*ThrowErrorResponse) ProtoMessage() {}
 
 func (x *ThrowErrorResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[41]
+	mi := &file_gateway_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3849,7 +3901,7 @@ func (x *ThrowErrorResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ThrowErrorResponse.ProtoReflect.Descriptor instead.
 func (*ThrowErrorResponse) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{41}
+	return file_gateway_proto_rawDescGZIP(), []int{40}
 }
 
 type PublishMessageRequest struct {
@@ -3879,7 +3931,7 @@ type PublishMessageRequest struct {
 
 func (x *PublishMessageRequest) Reset() {
 	*x = PublishMessageRequest{}
-	mi := &file_gateway_proto_msgTypes[42]
+	mi := &file_gateway_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3891,7 +3943,7 @@ func (x *PublishMessageRequest) String() string {
 func (*PublishMessageRequest) ProtoMessage() {}
 
 func (x *PublishMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[42]
+	mi := &file_gateway_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3904,7 +3956,7 @@ func (x *PublishMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishMessageRequest.ProtoReflect.Descriptor instead.
 func (*PublishMessageRequest) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{42}
+	return file_gateway_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *PublishMessageRequest) GetName() string {
@@ -3968,7 +4020,7 @@ type PublishMessageResponse struct {
 
 func (x *PublishMessageResponse) Reset() {
 	*x = PublishMessageResponse{}
-	mi := &file_gateway_proto_msgTypes[43]
+	mi := &file_gateway_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3980,7 +4032,7 @@ func (x *PublishMessageResponse) String() string {
 func (*PublishMessageResponse) ProtoMessage() {}
 
 func (x *PublishMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[43]
+	mi := &file_gateway_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3993,7 +4045,7 @@ func (x *PublishMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishMessageResponse.ProtoReflect.Descriptor instead.
 func (*PublishMessageResponse) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{43}
+	return file_gateway_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *PublishMessageResponse) GetKey() int64 {
@@ -4022,7 +4074,7 @@ type ResolveIncidentRequest struct {
 
 func (x *ResolveIncidentRequest) Reset() {
 	*x = ResolveIncidentRequest{}
-	mi := &file_gateway_proto_msgTypes[44]
+	mi := &file_gateway_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4034,7 +4086,7 @@ func (x *ResolveIncidentRequest) String() string {
 func (*ResolveIncidentRequest) ProtoMessage() {}
 
 func (x *ResolveIncidentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[44]
+	mi := &file_gateway_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4047,7 +4099,7 @@ func (x *ResolveIncidentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveIncidentRequest.ProtoReflect.Descriptor instead.
 func (*ResolveIncidentRequest) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{44}
+	return file_gateway_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *ResolveIncidentRequest) GetIncidentKey() int64 {
@@ -4072,7 +4124,7 @@ type ResolveIncidentResponse struct {
 
 func (x *ResolveIncidentResponse) Reset() {
 	*x = ResolveIncidentResponse{}
-	mi := &file_gateway_proto_msgTypes[45]
+	mi := &file_gateway_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4084,7 +4136,7 @@ func (x *ResolveIncidentResponse) String() string {
 func (*ResolveIncidentResponse) ProtoMessage() {}
 
 func (x *ResolveIncidentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[45]
+	mi := &file_gateway_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4097,7 +4149,7 @@ func (x *ResolveIncidentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveIncidentResponse.ProtoReflect.Descriptor instead.
 func (*ResolveIncidentResponse) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{45}
+	return file_gateway_proto_rawDescGZIP(), []int{44}
 }
 
 type TopologyRequest struct {
@@ -4108,7 +4160,7 @@ type TopologyRequest struct {
 
 func (x *TopologyRequest) Reset() {
 	*x = TopologyRequest{}
-	mi := &file_gateway_proto_msgTypes[46]
+	mi := &file_gateway_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4120,7 +4172,7 @@ func (x *TopologyRequest) String() string {
 func (*TopologyRequest) ProtoMessage() {}
 
 func (x *TopologyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[46]
+	mi := &file_gateway_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4133,7 +4185,7 @@ func (x *TopologyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TopologyRequest.ProtoReflect.Descriptor instead.
 func (*TopologyRequest) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{46}
+	return file_gateway_proto_rawDescGZIP(), []int{45}
 }
 
 type TopologyResponse struct {
@@ -4156,7 +4208,7 @@ type TopologyResponse struct {
 
 func (x *TopologyResponse) Reset() {
 	*x = TopologyResponse{}
-	mi := &file_gateway_proto_msgTypes[47]
+	mi := &file_gateway_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4168,7 +4220,7 @@ func (x *TopologyResponse) String() string {
 func (*TopologyResponse) ProtoMessage() {}
 
 func (x *TopologyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[47]
+	mi := &file_gateway_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4181,7 +4233,7 @@ func (x *TopologyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TopologyResponse.ProtoReflect.Descriptor instead.
 func (*TopologyResponse) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{47}
+	return file_gateway_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *TopologyResponse) GetBrokers() []*BrokerInfo {
@@ -4253,7 +4305,7 @@ type BrokerInfo struct {
 
 func (x *BrokerInfo) Reset() {
 	*x = BrokerInfo{}
-	mi := &file_gateway_proto_msgTypes[48]
+	mi := &file_gateway_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4265,7 +4317,7 @@ func (x *BrokerInfo) String() string {
 func (*BrokerInfo) ProtoMessage() {}
 
 func (x *BrokerInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[48]
+	mi := &file_gateway_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4278,7 +4330,7 @@ func (x *BrokerInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrokerInfo.ProtoReflect.Descriptor instead.
 func (*BrokerInfo) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{48}
+	return file_gateway_proto_rawDescGZIP(), []int{47}
 }
 
 // Deprecated: Marked as deprecated in gateway.proto.
@@ -4345,7 +4397,7 @@ type Partition struct {
 
 func (x *Partition) Reset() {
 	*x = Partition{}
-	mi := &file_gateway_proto_msgTypes[49]
+	mi := &file_gateway_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4357,7 +4409,7 @@ func (x *Partition) String() string {
 func (*Partition) ProtoMessage() {}
 
 func (x *Partition) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[49]
+	mi := &file_gateway_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4370,7 +4422,7 @@ func (x *Partition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Partition.ProtoReflect.Descriptor instead.
 func (*Partition) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{49}
+	return file_gateway_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *Partition) GetPartitionId() int32 {
@@ -4417,7 +4469,7 @@ type UpdateJobRetriesRequest struct {
 
 func (x *UpdateJobRetriesRequest) Reset() {
 	*x = UpdateJobRetriesRequest{}
-	mi := &file_gateway_proto_msgTypes[50]
+	mi := &file_gateway_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4429,7 +4481,7 @@ func (x *UpdateJobRetriesRequest) String() string {
 func (*UpdateJobRetriesRequest) ProtoMessage() {}
 
 func (x *UpdateJobRetriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[50]
+	mi := &file_gateway_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4442,7 +4494,7 @@ func (x *UpdateJobRetriesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateJobRetriesRequest.ProtoReflect.Descriptor instead.
 func (*UpdateJobRetriesRequest) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{50}
+	return file_gateway_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *UpdateJobRetriesRequest) GetJobKey() int64 {
@@ -4481,7 +4533,7 @@ type UpdateJobRetriesResponse struct {
 
 func (x *UpdateJobRetriesResponse) Reset() {
 	*x = UpdateJobRetriesResponse{}
-	mi := &file_gateway_proto_msgTypes[51]
+	mi := &file_gateway_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4493,7 +4545,7 @@ func (x *UpdateJobRetriesResponse) String() string {
 func (*UpdateJobRetriesResponse) ProtoMessage() {}
 
 func (x *UpdateJobRetriesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[51]
+	mi := &file_gateway_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4506,7 +4558,7 @@ func (x *UpdateJobRetriesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateJobRetriesResponse.ProtoReflect.Descriptor instead.
 func (*UpdateJobRetriesResponse) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{51}
+	return file_gateway_proto_rawDescGZIP(), []int{50}
 }
 
 type UpdateJobTimeoutRequest struct {
@@ -4532,7 +4584,7 @@ type UpdateJobTimeoutRequest struct {
 
 func (x *UpdateJobTimeoutRequest) Reset() {
 	*x = UpdateJobTimeoutRequest{}
-	mi := &file_gateway_proto_msgTypes[52]
+	mi := &file_gateway_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4544,7 +4596,7 @@ func (x *UpdateJobTimeoutRequest) String() string {
 func (*UpdateJobTimeoutRequest) ProtoMessage() {}
 
 func (x *UpdateJobTimeoutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[52]
+	mi := &file_gateway_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4557,7 +4609,7 @@ func (x *UpdateJobTimeoutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateJobTimeoutRequest.ProtoReflect.Descriptor instead.
 func (*UpdateJobTimeoutRequest) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{52}
+	return file_gateway_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *UpdateJobTimeoutRequest) GetJobKey() int64 {
@@ -4596,7 +4648,7 @@ type UpdateJobTimeoutResponse struct {
 
 func (x *UpdateJobTimeoutResponse) Reset() {
 	*x = UpdateJobTimeoutResponse{}
-	mi := &file_gateway_proto_msgTypes[53]
+	mi := &file_gateway_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4608,7 +4660,7 @@ func (x *UpdateJobTimeoutResponse) String() string {
 func (*UpdateJobTimeoutResponse) ProtoMessage() {}
 
 func (x *UpdateJobTimeoutResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[53]
+	mi := &file_gateway_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4621,7 +4673,7 @@ func (x *UpdateJobTimeoutResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateJobTimeoutResponse.ProtoReflect.Descriptor instead.
 func (*UpdateJobTimeoutResponse) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{53}
+	return file_gateway_proto_rawDescGZIP(), []int{52}
 }
 
 type UpdateJobPriorityRequest struct {
@@ -4647,7 +4699,7 @@ type UpdateJobPriorityRequest struct {
 
 func (x *UpdateJobPriorityRequest) Reset() {
 	*x = UpdateJobPriorityRequest{}
-	mi := &file_gateway_proto_msgTypes[54]
+	mi := &file_gateway_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4659,7 +4711,7 @@ func (x *UpdateJobPriorityRequest) String() string {
 func (*UpdateJobPriorityRequest) ProtoMessage() {}
 
 func (x *UpdateJobPriorityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[54]
+	mi := &file_gateway_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4672,7 +4724,7 @@ func (x *UpdateJobPriorityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateJobPriorityRequest.ProtoReflect.Descriptor instead.
 func (*UpdateJobPriorityRequest) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{54}
+	return file_gateway_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *UpdateJobPriorityRequest) GetJobKey() int64 {
@@ -4711,7 +4763,7 @@ type UpdateJobPriorityResponse struct {
 
 func (x *UpdateJobPriorityResponse) Reset() {
 	*x = UpdateJobPriorityResponse{}
-	mi := &file_gateway_proto_msgTypes[55]
+	mi := &file_gateway_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4723,7 +4775,7 @@ func (x *UpdateJobPriorityResponse) String() string {
 func (*UpdateJobPriorityResponse) ProtoMessage() {}
 
 func (x *UpdateJobPriorityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[55]
+	mi := &file_gateway_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4736,7 +4788,7 @@ func (x *UpdateJobPriorityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateJobPriorityResponse.ProtoReflect.Descriptor instead.
 func (*UpdateJobPriorityResponse) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{55}
+	return file_gateway_proto_rawDescGZIP(), []int{54}
 }
 
 type SetVariablesRequest struct {
@@ -4758,17 +4810,13 @@ type SetVariablesRequest struct {
 	Local bool `protobuf:"varint,3,opt,name=local,proto3" json:"local,omitempty"`
 	// a reference key chosen by the user and will be part of all records resulted from this operation
 	OperationReference *uint64 `protobuf:"varint,4,opt,name=operationReference,proto3,oneof" json:"operationReference,omitempty"`
-	// metadata of the variables, keyed by variable name. Use it to set how a variable is treated,
-	// for example to protect its value. A variable without an entry has no metadata.
-	// Requires 8.11 or later; not supported by older gateways or brokers.
-	VariablesMetadata map[string]*VariableMetadata `protobuf:"bytes,5,rep,name=variablesMetadata,proto3" json:"variablesMetadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *SetVariablesRequest) Reset() {
 	*x = SetVariablesRequest{}
-	mi := &file_gateway_proto_msgTypes[56]
+	mi := &file_gateway_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4780,7 +4828,7 @@ func (x *SetVariablesRequest) String() string {
 func (*SetVariablesRequest) ProtoMessage() {}
 
 func (x *SetVariablesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[56]
+	mi := &file_gateway_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4793,7 +4841,7 @@ func (x *SetVariablesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetVariablesRequest.ProtoReflect.Descriptor instead.
 func (*SetVariablesRequest) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{56}
+	return file_gateway_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *SetVariablesRequest) GetElementInstanceKey() int64 {
@@ -4824,13 +4872,6 @@ func (x *SetVariablesRequest) GetOperationReference() uint64 {
 	return 0
 }
 
-func (x *SetVariablesRequest) GetVariablesMetadata() map[string]*VariableMetadata {
-	if x != nil {
-		return x.VariablesMetadata
-	}
-	return nil
-}
-
 type SetVariablesResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// the unique key of the set variables command
@@ -4841,7 +4882,7 @@ type SetVariablesResponse struct {
 
 func (x *SetVariablesResponse) Reset() {
 	*x = SetVariablesResponse{}
-	mi := &file_gateway_proto_msgTypes[57]
+	mi := &file_gateway_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4853,7 +4894,7 @@ func (x *SetVariablesResponse) String() string {
 func (*SetVariablesResponse) ProtoMessage() {}
 
 func (x *SetVariablesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[57]
+	mi := &file_gateway_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4866,7 +4907,7 @@ func (x *SetVariablesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetVariablesResponse.ProtoReflect.Descriptor instead.
 func (*SetVariablesResponse) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{57}
+	return file_gateway_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *SetVariablesResponse) GetKey() int64 {
@@ -4895,7 +4936,7 @@ type ModifyProcessInstanceRequest struct {
 
 func (x *ModifyProcessInstanceRequest) Reset() {
 	*x = ModifyProcessInstanceRequest{}
-	mi := &file_gateway_proto_msgTypes[58]
+	mi := &file_gateway_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4907,7 +4948,7 @@ func (x *ModifyProcessInstanceRequest) String() string {
 func (*ModifyProcessInstanceRequest) ProtoMessage() {}
 
 func (x *ModifyProcessInstanceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[58]
+	mi := &file_gateway_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4920,7 +4961,7 @@ func (x *ModifyProcessInstanceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModifyProcessInstanceRequest.ProtoReflect.Descriptor instead.
 func (*ModifyProcessInstanceRequest) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{58}
+	return file_gateway_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *ModifyProcessInstanceRequest) GetProcessInstanceKey() int64 {
@@ -4966,7 +5007,7 @@ type ModifyProcessInstanceResponse struct {
 
 func (x *ModifyProcessInstanceResponse) Reset() {
 	*x = ModifyProcessInstanceResponse{}
-	mi := &file_gateway_proto_msgTypes[59]
+	mi := &file_gateway_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4978,7 +5019,7 @@ func (x *ModifyProcessInstanceResponse) String() string {
 func (*ModifyProcessInstanceResponse) ProtoMessage() {}
 
 func (x *ModifyProcessInstanceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[59]
+	mi := &file_gateway_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4991,7 +5032,7 @@ func (x *ModifyProcessInstanceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModifyProcessInstanceResponse.ProtoReflect.Descriptor instead.
 func (*ModifyProcessInstanceResponse) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{59}
+	return file_gateway_proto_rawDescGZIP(), []int{58}
 }
 
 type MigrateProcessInstanceRequest struct {
@@ -5008,7 +5049,7 @@ type MigrateProcessInstanceRequest struct {
 
 func (x *MigrateProcessInstanceRequest) Reset() {
 	*x = MigrateProcessInstanceRequest{}
-	mi := &file_gateway_proto_msgTypes[60]
+	mi := &file_gateway_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5020,7 +5061,7 @@ func (x *MigrateProcessInstanceRequest) String() string {
 func (*MigrateProcessInstanceRequest) ProtoMessage() {}
 
 func (x *MigrateProcessInstanceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[60]
+	mi := &file_gateway_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5033,7 +5074,7 @@ func (x *MigrateProcessInstanceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MigrateProcessInstanceRequest.ProtoReflect.Descriptor instead.
 func (*MigrateProcessInstanceRequest) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{60}
+	return file_gateway_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *MigrateProcessInstanceRequest) GetProcessInstanceKey() int64 {
@@ -5065,7 +5106,7 @@ type MigrateProcessInstanceResponse struct {
 
 func (x *MigrateProcessInstanceResponse) Reset() {
 	*x = MigrateProcessInstanceResponse{}
-	mi := &file_gateway_proto_msgTypes[61]
+	mi := &file_gateway_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5077,7 +5118,7 @@ func (x *MigrateProcessInstanceResponse) String() string {
 func (*MigrateProcessInstanceResponse) ProtoMessage() {}
 
 func (x *MigrateProcessInstanceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[61]
+	mi := &file_gateway_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5090,7 +5131,7 @@ func (x *MigrateProcessInstanceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MigrateProcessInstanceResponse.ProtoReflect.Descriptor instead.
 func (*MigrateProcessInstanceResponse) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{61}
+	return file_gateway_proto_rawDescGZIP(), []int{60}
 }
 
 type AssignProcessInstanceBusinessIdRequest struct {
@@ -5105,7 +5146,7 @@ type AssignProcessInstanceBusinessIdRequest struct {
 
 func (x *AssignProcessInstanceBusinessIdRequest) Reset() {
 	*x = AssignProcessInstanceBusinessIdRequest{}
-	mi := &file_gateway_proto_msgTypes[62]
+	mi := &file_gateway_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5117,7 +5158,7 @@ func (x *AssignProcessInstanceBusinessIdRequest) String() string {
 func (*AssignProcessInstanceBusinessIdRequest) ProtoMessage() {}
 
 func (x *AssignProcessInstanceBusinessIdRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[62]
+	mi := &file_gateway_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5130,7 +5171,7 @@ func (x *AssignProcessInstanceBusinessIdRequest) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use AssignProcessInstanceBusinessIdRequest.ProtoReflect.Descriptor instead.
 func (*AssignProcessInstanceBusinessIdRequest) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{62}
+	return file_gateway_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *AssignProcessInstanceBusinessIdRequest) GetProcessInstanceKey() int64 {
@@ -5155,7 +5196,7 @@ type AssignProcessInstanceBusinessIdResponse struct {
 
 func (x *AssignProcessInstanceBusinessIdResponse) Reset() {
 	*x = AssignProcessInstanceBusinessIdResponse{}
-	mi := &file_gateway_proto_msgTypes[63]
+	mi := &file_gateway_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5167,7 +5208,7 @@ func (x *AssignProcessInstanceBusinessIdResponse) String() string {
 func (*AssignProcessInstanceBusinessIdResponse) ProtoMessage() {}
 
 func (x *AssignProcessInstanceBusinessIdResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[63]
+	mi := &file_gateway_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5180,7 +5221,289 @@ func (x *AssignProcessInstanceBusinessIdResponse) ProtoReflect() protoreflect.Me
 
 // Deprecated: Use AssignProcessInstanceBusinessIdResponse.ProtoReflect.Descriptor instead.
 func (*AssignProcessInstanceBusinessIdResponse) Descriptor() ([]byte, []int) {
+	return file_gateway_proto_rawDescGZIP(), []int{62}
+}
+
+type SuspendProcessDefinitionRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The key of the process definition version to suspend. Set either this or the
+	// bpmnProcessId, not both.
+	ProcessDefinitionKey int64 `protobuf:"varint,1,opt,name=processDefinitionKey,proto3" json:"processDefinitionKey,omitempty"`
+	// The BPMN process id of the process definition to suspend. Set either this or the
+	// processDefinitionKey, not both.
+	BpmnProcessId string `protobuf:"bytes,2,opt,name=bpmnProcessId,proto3" json:"bpmnProcessId,omitempty"`
+	// The version of the process definition to suspend. If omitted, all versions of the
+	// bpmnProcessId are suspended. Can only be set together with the bpmnProcessId.
+	Version *int32 `protobuf:"varint,3,opt,name=version,proto3,oneof" json:"version,omitempty"`
+	// The tenant of the process definition. Can only be set together with the bpmnProcessId.
+	// If omitted, the default tenant is used, unless multi-tenancy is enabled.
+	TenantId string `protobuf:"bytes,4,opt,name=tenantId,proto3" json:"tenantId,omitempty"`
+	// Whether to also suspend the running process instances of the affected process definition
+	// versions. The instances are suspended by a batch operation.
+	IncludeProcessInstances bool `protobuf:"varint,5,opt,name=includeProcessInstances,proto3" json:"includeProcessInstances,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
+}
+
+func (x *SuspendProcessDefinitionRequest) Reset() {
+	*x = SuspendProcessDefinitionRequest{}
+	mi := &file_gateway_proto_msgTypes[63]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SuspendProcessDefinitionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SuspendProcessDefinitionRequest) ProtoMessage() {}
+
+func (x *SuspendProcessDefinitionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_gateway_proto_msgTypes[63]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SuspendProcessDefinitionRequest.ProtoReflect.Descriptor instead.
+func (*SuspendProcessDefinitionRequest) Descriptor() ([]byte, []int) {
 	return file_gateway_proto_rawDescGZIP(), []int{63}
+}
+
+func (x *SuspendProcessDefinitionRequest) GetProcessDefinitionKey() int64 {
+	if x != nil {
+		return x.ProcessDefinitionKey
+	}
+	return 0
+}
+
+func (x *SuspendProcessDefinitionRequest) GetBpmnProcessId() string {
+	if x != nil {
+		return x.BpmnProcessId
+	}
+	return ""
+}
+
+func (x *SuspendProcessDefinitionRequest) GetVersion() int32 {
+	if x != nil && x.Version != nil {
+		return *x.Version
+	}
+	return 0
+}
+
+func (x *SuspendProcessDefinitionRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *SuspendProcessDefinitionRequest) GetIncludeProcessInstances() bool {
+	if x != nil {
+		return x.IncludeProcessInstances
+	}
+	return false
+}
+
+type SuspendProcessDefinitionResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The affected process definition versions.
+	ProcessDefinitions []*SuspendProcessDefinitionResponse_ProcessDefinitionVersion `protobuf:"bytes,1,rep,name=processDefinitions,proto3" json:"processDefinitions,omitempty"`
+	// The key of the batch operation that suspends the running process instances. Only set when
+	// includeProcessInstances is set in the request.
+	BatchOperationKey *string `protobuf:"bytes,2,opt,name=batchOperationKey,proto3,oneof" json:"batchOperationKey,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *SuspendProcessDefinitionResponse) Reset() {
+	*x = SuspendProcessDefinitionResponse{}
+	mi := &file_gateway_proto_msgTypes[64]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SuspendProcessDefinitionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SuspendProcessDefinitionResponse) ProtoMessage() {}
+
+func (x *SuspendProcessDefinitionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_gateway_proto_msgTypes[64]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SuspendProcessDefinitionResponse.ProtoReflect.Descriptor instead.
+func (*SuspendProcessDefinitionResponse) Descriptor() ([]byte, []int) {
+	return file_gateway_proto_rawDescGZIP(), []int{64}
+}
+
+func (x *SuspendProcessDefinitionResponse) GetProcessDefinitions() []*SuspendProcessDefinitionResponse_ProcessDefinitionVersion {
+	if x != nil {
+		return x.ProcessDefinitions
+	}
+	return nil
+}
+
+func (x *SuspendProcessDefinitionResponse) GetBatchOperationKey() string {
+	if x != nil && x.BatchOperationKey != nil {
+		return *x.BatchOperationKey
+	}
+	return ""
+}
+
+type ResumeProcessDefinitionRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The key of the process definition version to resume. Set either this or the
+	// bpmnProcessId, not both.
+	ProcessDefinitionKey int64 `protobuf:"varint,1,opt,name=processDefinitionKey,proto3" json:"processDefinitionKey,omitempty"`
+	// The BPMN process id of the process definition to resume. Set either this or the
+	// processDefinitionKey, not both.
+	BpmnProcessId string `protobuf:"bytes,2,opt,name=bpmnProcessId,proto3" json:"bpmnProcessId,omitempty"`
+	// The version of the process definition to resume. If omitted, all versions of the
+	// bpmnProcessId are resumed. Can only be set together with the bpmnProcessId.
+	Version *int32 `protobuf:"varint,3,opt,name=version,proto3,oneof" json:"version,omitempty"`
+	// The tenant of the process definition. Can only be set together with the bpmnProcessId.
+	// If omitted, the default tenant is used, unless multi-tenancy is enabled.
+	TenantId string `protobuf:"bytes,4,opt,name=tenantId,proto3" json:"tenantId,omitempty"`
+	// Whether to also resume the suspended process instances of the affected process definition
+	// versions. The instances are resumed by a batch operation.
+	IncludeProcessInstances bool `protobuf:"varint,5,opt,name=includeProcessInstances,proto3" json:"includeProcessInstances,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
+}
+
+func (x *ResumeProcessDefinitionRequest) Reset() {
+	*x = ResumeProcessDefinitionRequest{}
+	mi := &file_gateway_proto_msgTypes[65]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResumeProcessDefinitionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResumeProcessDefinitionRequest) ProtoMessage() {}
+
+func (x *ResumeProcessDefinitionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_gateway_proto_msgTypes[65]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResumeProcessDefinitionRequest.ProtoReflect.Descriptor instead.
+func (*ResumeProcessDefinitionRequest) Descriptor() ([]byte, []int) {
+	return file_gateway_proto_rawDescGZIP(), []int{65}
+}
+
+func (x *ResumeProcessDefinitionRequest) GetProcessDefinitionKey() int64 {
+	if x != nil {
+		return x.ProcessDefinitionKey
+	}
+	return 0
+}
+
+func (x *ResumeProcessDefinitionRequest) GetBpmnProcessId() string {
+	if x != nil {
+		return x.BpmnProcessId
+	}
+	return ""
+}
+
+func (x *ResumeProcessDefinitionRequest) GetVersion() int32 {
+	if x != nil && x.Version != nil {
+		return *x.Version
+	}
+	return 0
+}
+
+func (x *ResumeProcessDefinitionRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *ResumeProcessDefinitionRequest) GetIncludeProcessInstances() bool {
+	if x != nil {
+		return x.IncludeProcessInstances
+	}
+	return false
+}
+
+type ResumeProcessDefinitionResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The affected process definition versions.
+	ProcessDefinitions []*ResumeProcessDefinitionResponse_ProcessDefinitionVersion `protobuf:"bytes,1,rep,name=processDefinitions,proto3" json:"processDefinitions,omitempty"`
+	// The key of the batch operation that resumes the suspended process instances. Only set when
+	// includeProcessInstances is set in the request.
+	BatchOperationKey *string `protobuf:"bytes,2,opt,name=batchOperationKey,proto3,oneof" json:"batchOperationKey,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *ResumeProcessDefinitionResponse) Reset() {
+	*x = ResumeProcessDefinitionResponse{}
+	mi := &file_gateway_proto_msgTypes[66]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResumeProcessDefinitionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResumeProcessDefinitionResponse) ProtoMessage() {}
+
+func (x *ResumeProcessDefinitionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_gateway_proto_msgTypes[66]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResumeProcessDefinitionResponse.ProtoReflect.Descriptor instead.
+func (*ResumeProcessDefinitionResponse) Descriptor() ([]byte, []int) {
+	return file_gateway_proto_rawDescGZIP(), []int{66}
+}
+
+func (x *ResumeProcessDefinitionResponse) GetProcessDefinitions() []*ResumeProcessDefinitionResponse_ProcessDefinitionVersion {
+	if x != nil {
+		return x.ProcessDefinitions
+	}
+	return nil
+}
+
+func (x *ResumeProcessDefinitionResponse) GetBatchOperationKey() string {
+	if x != nil && x.BatchOperationKey != nil {
+		return *x.BatchOperationKey
+	}
+	return ""
 }
 
 type DeleteResourceRequest struct {
@@ -5204,7 +5527,7 @@ type DeleteResourceRequest struct {
 
 func (x *DeleteResourceRequest) Reset() {
 	*x = DeleteResourceRequest{}
-	mi := &file_gateway_proto_msgTypes[64]
+	mi := &file_gateway_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5216,7 +5539,7 @@ func (x *DeleteResourceRequest) String() string {
 func (*DeleteResourceRequest) ProtoMessage() {}
 
 func (x *DeleteResourceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[64]
+	mi := &file_gateway_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5229,7 +5552,7 @@ func (x *DeleteResourceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteResourceRequest.ProtoReflect.Descriptor instead.
 func (*DeleteResourceRequest) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{64}
+	return file_gateway_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *DeleteResourceRequest) GetResourceKey() int64 {
@@ -5269,7 +5592,7 @@ type DeleteResourceResponse struct {
 
 func (x *DeleteResourceResponse) Reset() {
 	*x = DeleteResourceResponse{}
-	mi := &file_gateway_proto_msgTypes[65]
+	mi := &file_gateway_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5281,7 +5604,7 @@ func (x *DeleteResourceResponse) String() string {
 func (*DeleteResourceResponse) ProtoMessage() {}
 
 func (x *DeleteResourceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[65]
+	mi := &file_gateway_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5294,7 +5617,7 @@ func (x *DeleteResourceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteResourceResponse.ProtoReflect.Descriptor instead.
 func (*DeleteResourceResponse) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{65}
+	return file_gateway_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *DeleteResourceResponse) GetResourceKey() string {
@@ -5322,7 +5645,7 @@ type BatchOperationCreatedResult struct {
 
 func (x *BatchOperationCreatedResult) Reset() {
 	*x = BatchOperationCreatedResult{}
-	mi := &file_gateway_proto_msgTypes[66]
+	mi := &file_gateway_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5334,7 +5657,7 @@ func (x *BatchOperationCreatedResult) String() string {
 func (*BatchOperationCreatedResult) ProtoMessage() {}
 
 func (x *BatchOperationCreatedResult) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[66]
+	mi := &file_gateway_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5347,7 +5670,7 @@ func (x *BatchOperationCreatedResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BatchOperationCreatedResult.ProtoReflect.Descriptor instead.
 func (*BatchOperationCreatedResult) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{66}
+	return file_gateway_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *BatchOperationCreatedResult) GetBatchOperationKey() string {
@@ -5379,7 +5702,7 @@ type BroadcastSignalRequest struct {
 
 func (x *BroadcastSignalRequest) Reset() {
 	*x = BroadcastSignalRequest{}
-	mi := &file_gateway_proto_msgTypes[67]
+	mi := &file_gateway_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5391,7 +5714,7 @@ func (x *BroadcastSignalRequest) String() string {
 func (*BroadcastSignalRequest) ProtoMessage() {}
 
 func (x *BroadcastSignalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[67]
+	mi := &file_gateway_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5404,7 +5727,7 @@ func (x *BroadcastSignalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BroadcastSignalRequest.ProtoReflect.Descriptor instead.
 func (*BroadcastSignalRequest) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{67}
+	return file_gateway_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *BroadcastSignalRequest) GetSignalName() string {
@@ -5440,7 +5763,7 @@ type BroadcastSignalResponse struct {
 
 func (x *BroadcastSignalResponse) Reset() {
 	*x = BroadcastSignalResponse{}
-	mi := &file_gateway_proto_msgTypes[68]
+	mi := &file_gateway_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5452,7 +5775,7 @@ func (x *BroadcastSignalResponse) String() string {
 func (*BroadcastSignalResponse) ProtoMessage() {}
 
 func (x *BroadcastSignalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[68]
+	mi := &file_gateway_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5465,7 +5788,7 @@ func (x *BroadcastSignalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BroadcastSignalResponse.ProtoReflect.Descriptor instead.
 func (*BroadcastSignalResponse) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{68}
+	return file_gateway_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *BroadcastSignalResponse) GetKey() int64 {
@@ -5497,7 +5820,7 @@ type EvaluateConditionalRequest struct {
 
 func (x *EvaluateConditionalRequest) Reset() {
 	*x = EvaluateConditionalRequest{}
-	mi := &file_gateway_proto_msgTypes[69]
+	mi := &file_gateway_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5509,7 +5832,7 @@ func (x *EvaluateConditionalRequest) String() string {
 func (*EvaluateConditionalRequest) ProtoMessage() {}
 
 func (x *EvaluateConditionalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[69]
+	mi := &file_gateway_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5522,7 +5845,7 @@ func (x *EvaluateConditionalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvaluateConditionalRequest.ProtoReflect.Descriptor instead.
 func (*EvaluateConditionalRequest) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{69}
+	return file_gateway_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *EvaluateConditionalRequest) GetTenantId() string {
@@ -5558,7 +5881,7 @@ type ProcessInstanceReference struct {
 
 func (x *ProcessInstanceReference) Reset() {
 	*x = ProcessInstanceReference{}
-	mi := &file_gateway_proto_msgTypes[70]
+	mi := &file_gateway_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5570,7 +5893,7 @@ func (x *ProcessInstanceReference) String() string {
 func (*ProcessInstanceReference) ProtoMessage() {}
 
 func (x *ProcessInstanceReference) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[70]
+	mi := &file_gateway_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5583,7 +5906,7 @@ func (x *ProcessInstanceReference) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProcessInstanceReference.ProtoReflect.Descriptor instead.
 func (*ProcessInstanceReference) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{70}
+	return file_gateway_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *ProcessInstanceReference) GetProcessDefinitionKey() int64 {
@@ -5614,7 +5937,7 @@ type EvaluateConditionalResponse struct {
 
 func (x *EvaluateConditionalResponse) Reset() {
 	*x = EvaluateConditionalResponse{}
-	mi := &file_gateway_proto_msgTypes[71]
+	mi := &file_gateway_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5626,7 +5949,7 @@ func (x *EvaluateConditionalResponse) String() string {
 func (*EvaluateConditionalResponse) ProtoMessage() {}
 
 func (x *EvaluateConditionalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[71]
+	mi := &file_gateway_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5639,7 +5962,7 @@ func (x *EvaluateConditionalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvaluateConditionalResponse.ProtoReflect.Descriptor instead.
 func (*EvaluateConditionalResponse) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{71}
+	return file_gateway_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *EvaluateConditionalResponse) GetProcessInstances() []*ProcessInstanceReference {
@@ -5679,7 +6002,7 @@ type ModifyProcessInstanceRequest_ActivateInstruction struct {
 
 func (x *ModifyProcessInstanceRequest_ActivateInstruction) Reset() {
 	*x = ModifyProcessInstanceRequest_ActivateInstruction{}
-	mi := &file_gateway_proto_msgTypes[74]
+	mi := &file_gateway_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5691,7 +6014,7 @@ func (x *ModifyProcessInstanceRequest_ActivateInstruction) String() string {
 func (*ModifyProcessInstanceRequest_ActivateInstruction) ProtoMessage() {}
 
 func (x *ModifyProcessInstanceRequest_ActivateInstruction) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[74]
+	mi := &file_gateway_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5704,7 +6027,7 @@ func (x *ModifyProcessInstanceRequest_ActivateInstruction) ProtoReflect() protor
 
 // Deprecated: Use ModifyProcessInstanceRequest_ActivateInstruction.ProtoReflect.Descriptor instead.
 func (*ModifyProcessInstanceRequest_ActivateInstruction) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{58, 0}
+	return file_gateway_proto_rawDescGZIP(), []int{57, 0}
 }
 
 func (x *ModifyProcessInstanceRequest_ActivateInstruction) GetElementId() string {
@@ -5745,7 +6068,7 @@ type ModifyProcessInstanceRequest_VariableInstruction struct {
 
 func (x *ModifyProcessInstanceRequest_VariableInstruction) Reset() {
 	*x = ModifyProcessInstanceRequest_VariableInstruction{}
-	mi := &file_gateway_proto_msgTypes[75]
+	mi := &file_gateway_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5757,7 +6080,7 @@ func (x *ModifyProcessInstanceRequest_VariableInstruction) String() string {
 func (*ModifyProcessInstanceRequest_VariableInstruction) ProtoMessage() {}
 
 func (x *ModifyProcessInstanceRequest_VariableInstruction) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[75]
+	mi := &file_gateway_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5770,7 +6093,7 @@ func (x *ModifyProcessInstanceRequest_VariableInstruction) ProtoReflect() protor
 
 // Deprecated: Use ModifyProcessInstanceRequest_VariableInstruction.ProtoReflect.Descriptor instead.
 func (*ModifyProcessInstanceRequest_VariableInstruction) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{58, 1}
+	return file_gateway_proto_rawDescGZIP(), []int{57, 1}
 }
 
 func (x *ModifyProcessInstanceRequest_VariableInstruction) GetVariables() string {
@@ -5799,7 +6122,7 @@ type ModifyProcessInstanceRequest_TerminateInstruction struct {
 
 func (x *ModifyProcessInstanceRequest_TerminateInstruction) Reset() {
 	*x = ModifyProcessInstanceRequest_TerminateInstruction{}
-	mi := &file_gateway_proto_msgTypes[76]
+	mi := &file_gateway_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5811,7 +6134,7 @@ func (x *ModifyProcessInstanceRequest_TerminateInstruction) String() string {
 func (*ModifyProcessInstanceRequest_TerminateInstruction) ProtoMessage() {}
 
 func (x *ModifyProcessInstanceRequest_TerminateInstruction) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[76]
+	mi := &file_gateway_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5824,7 +6147,7 @@ func (x *ModifyProcessInstanceRequest_TerminateInstruction) ProtoReflect() proto
 
 // Deprecated: Use ModifyProcessInstanceRequest_TerminateInstruction.ProtoReflect.Descriptor instead.
 func (*ModifyProcessInstanceRequest_TerminateInstruction) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{58, 2}
+	return file_gateway_proto_rawDescGZIP(), []int{57, 2}
 }
 
 func (x *ModifyProcessInstanceRequest_TerminateInstruction) GetElementInstanceKey() int64 {
@@ -5868,7 +6191,7 @@ type ModifyProcessInstanceRequest_MoveInstruction struct {
 
 func (x *ModifyProcessInstanceRequest_MoveInstruction) Reset() {
 	*x = ModifyProcessInstanceRequest_MoveInstruction{}
-	mi := &file_gateway_proto_msgTypes[77]
+	mi := &file_gateway_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5880,7 +6203,7 @@ func (x *ModifyProcessInstanceRequest_MoveInstruction) String() string {
 func (*ModifyProcessInstanceRequest_MoveInstruction) ProtoMessage() {}
 
 func (x *ModifyProcessInstanceRequest_MoveInstruction) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[77]
+	mi := &file_gateway_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5893,7 +6216,7 @@ func (x *ModifyProcessInstanceRequest_MoveInstruction) ProtoReflect() protorefle
 
 // Deprecated: Use ModifyProcessInstanceRequest_MoveInstruction.ProtoReflect.Descriptor instead.
 func (*ModifyProcessInstanceRequest_MoveInstruction) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{58, 3}
+	return file_gateway_proto_rawDescGZIP(), []int{57, 3}
 }
 
 func (x *ModifyProcessInstanceRequest_MoveInstruction) GetSourceElementInstanceKey() int64 {
@@ -5957,7 +6280,7 @@ type MigrateProcessInstanceRequest_MigrationPlan struct {
 
 func (x *MigrateProcessInstanceRequest_MigrationPlan) Reset() {
 	*x = MigrateProcessInstanceRequest_MigrationPlan{}
-	mi := &file_gateway_proto_msgTypes[78]
+	mi := &file_gateway_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5969,7 +6292,7 @@ func (x *MigrateProcessInstanceRequest_MigrationPlan) String() string {
 func (*MigrateProcessInstanceRequest_MigrationPlan) ProtoMessage() {}
 
 func (x *MigrateProcessInstanceRequest_MigrationPlan) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[78]
+	mi := &file_gateway_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5982,7 +6305,7 @@ func (x *MigrateProcessInstanceRequest_MigrationPlan) ProtoReflect() protoreflec
 
 // Deprecated: Use MigrateProcessInstanceRequest_MigrationPlan.ProtoReflect.Descriptor instead.
 func (*MigrateProcessInstanceRequest_MigrationPlan) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{60, 0}
+	return file_gateway_proto_rawDescGZIP(), []int{59, 0}
 }
 
 func (x *MigrateProcessInstanceRequest_MigrationPlan) GetTargetProcessDefinitionKey() int64 {
@@ -6011,7 +6334,7 @@ type MigrateProcessInstanceRequest_MappingInstruction struct {
 
 func (x *MigrateProcessInstanceRequest_MappingInstruction) Reset() {
 	*x = MigrateProcessInstanceRequest_MappingInstruction{}
-	mi := &file_gateway_proto_msgTypes[79]
+	mi := &file_gateway_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6023,7 +6346,7 @@ func (x *MigrateProcessInstanceRequest_MappingInstruction) String() string {
 func (*MigrateProcessInstanceRequest_MappingInstruction) ProtoMessage() {}
 
 func (x *MigrateProcessInstanceRequest_MappingInstruction) ProtoReflect() protoreflect.Message {
-	mi := &file_gateway_proto_msgTypes[79]
+	mi := &file_gateway_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6036,7 +6359,7 @@ func (x *MigrateProcessInstanceRequest_MappingInstruction) ProtoReflect() protor
 
 // Deprecated: Use MigrateProcessInstanceRequest_MappingInstruction.ProtoReflect.Descriptor instead.
 func (*MigrateProcessInstanceRequest_MappingInstruction) Descriptor() ([]byte, []int) {
-	return file_gateway_proto_rawDescGZIP(), []int{60, 1}
+	return file_gateway_proto_rawDescGZIP(), []int{59, 1}
 }
 
 func (x *MigrateProcessInstanceRequest_MappingInstruction) GetSourceElementId() string {
@@ -6051,6 +6374,134 @@ func (x *MigrateProcessInstanceRequest_MappingInstruction) GetTargetElementId() 
 		return x.TargetElementId
 	}
 	return ""
+}
+
+// What the suspension did to one process definition version.
+type SuspendProcessDefinitionResponse_ProcessDefinitionVersion struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The key of the process definition version.
+	ProcessDefinitionKey int64 `protobuf:"varint,1,opt,name=processDefinitionKey,proto3" json:"processDefinitionKey,omitempty"`
+	// The version of the process definition.
+	Version int32 `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	// What the suspension did to this version.
+	Outcome       SuspendProcessDefinitionResponse_ProcessDefinitionVersion_Outcome `protobuf:"varint,3,opt,name=outcome,proto3,enum=gateway_protocol.SuspendProcessDefinitionResponse_ProcessDefinitionVersion_Outcome" json:"outcome,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SuspendProcessDefinitionResponse_ProcessDefinitionVersion) Reset() {
+	*x = SuspendProcessDefinitionResponse_ProcessDefinitionVersion{}
+	mi := &file_gateway_proto_msgTypes[81]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SuspendProcessDefinitionResponse_ProcessDefinitionVersion) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SuspendProcessDefinitionResponse_ProcessDefinitionVersion) ProtoMessage() {}
+
+func (x *SuspendProcessDefinitionResponse_ProcessDefinitionVersion) ProtoReflect() protoreflect.Message {
+	mi := &file_gateway_proto_msgTypes[81]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SuspendProcessDefinitionResponse_ProcessDefinitionVersion.ProtoReflect.Descriptor instead.
+func (*SuspendProcessDefinitionResponse_ProcessDefinitionVersion) Descriptor() ([]byte, []int) {
+	return file_gateway_proto_rawDescGZIP(), []int{64, 0}
+}
+
+func (x *SuspendProcessDefinitionResponse_ProcessDefinitionVersion) GetProcessDefinitionKey() int64 {
+	if x != nil {
+		return x.ProcessDefinitionKey
+	}
+	return 0
+}
+
+func (x *SuspendProcessDefinitionResponse_ProcessDefinitionVersion) GetVersion() int32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *SuspendProcessDefinitionResponse_ProcessDefinitionVersion) GetOutcome() SuspendProcessDefinitionResponse_ProcessDefinitionVersion_Outcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return SuspendProcessDefinitionResponse_ProcessDefinitionVersion_OUTCOME_UNSPECIFIED
+}
+
+// What the resumption did to one process definition version.
+type ResumeProcessDefinitionResponse_ProcessDefinitionVersion struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The key of the process definition version.
+	ProcessDefinitionKey int64 `protobuf:"varint,1,opt,name=processDefinitionKey,proto3" json:"processDefinitionKey,omitempty"`
+	// The version of the process definition.
+	Version int32 `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	// What the resumption did to this version.
+	Outcome       ResumeProcessDefinitionResponse_ProcessDefinitionVersion_Outcome `protobuf:"varint,3,opt,name=outcome,proto3,enum=gateway_protocol.ResumeProcessDefinitionResponse_ProcessDefinitionVersion_Outcome" json:"outcome,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResumeProcessDefinitionResponse_ProcessDefinitionVersion) Reset() {
+	*x = ResumeProcessDefinitionResponse_ProcessDefinitionVersion{}
+	mi := &file_gateway_proto_msgTypes[82]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResumeProcessDefinitionResponse_ProcessDefinitionVersion) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResumeProcessDefinitionResponse_ProcessDefinitionVersion) ProtoMessage() {}
+
+func (x *ResumeProcessDefinitionResponse_ProcessDefinitionVersion) ProtoReflect() protoreflect.Message {
+	mi := &file_gateway_proto_msgTypes[82]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResumeProcessDefinitionResponse_ProcessDefinitionVersion.ProtoReflect.Descriptor instead.
+func (*ResumeProcessDefinitionResponse_ProcessDefinitionVersion) Descriptor() ([]byte, []int) {
+	return file_gateway_proto_rawDescGZIP(), []int{66, 0}
+}
+
+func (x *ResumeProcessDefinitionResponse_ProcessDefinitionVersion) GetProcessDefinitionKey() int64 {
+	if x != nil {
+		return x.ProcessDefinitionKey
+	}
+	return 0
+}
+
+func (x *ResumeProcessDefinitionResponse_ProcessDefinitionVersion) GetVersion() int32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *ResumeProcessDefinitionResponse_ProcessDefinitionVersion) GetOutcome() ResumeProcessDefinitionResponse_ProcessDefinitionVersion_Outcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return ResumeProcessDefinitionResponse_ProcessDefinitionVersion_OUTCOME_UNSPECIFIED
 }
 
 var File_gateway_proto protoreflect.FileDescriptor
@@ -6077,7 +6528,7 @@ const file_gateway_proto_rawDesc = "" +
 	"\ftenantFilter\x18\b \x01(\x0e2\x1e.gateway_protocol.TenantFilterR\ftenantFilter\x12\x1c\n" +
 	"\twithLease\x18\t \x01(\bR\twithLease\"J\n" +
 	"\x14ActivateJobsResponse\x122\n" +
-	"\x04jobs\x18\x01 \x03(\v2\x1e.gateway_protocol.ActivatedJobR\x04jobs\"\xa0\t\n" +
+	"\x04jobs\x18\x01 \x03(\v2\x1e.gateway_protocol.ActivatedJobR\x04jobs\"\xb8\t\n" +
 	"\fActivatedJob\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\x03R\x03key\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12.\n" +
@@ -6103,12 +6554,13 @@ const file_gateway_proto_rawDesc = "" +
 	"businessId\x18\x14 \x01(\tR\n" +
 	"businessId\x12)\n" +
 	"\rjobLeaseToken\x18\x15 \x01(\tH\x01R\rjobLeaseToken\x88\x01\x01\x12*\n" +
-	"\x10physicalTenantId\x18\x16 \x01(\tR\x10physicalTenantId\"^\n" +
+	"\x10physicalTenantId\x18\x16 \x01(\tR\x10physicalTenantId\"v\n" +
 	"\aJobKind\x12\x10\n" +
 	"\fBPMN_ELEMENT\x10\x00\x12\x16\n" +
 	"\x12EXECUTION_LISTENER\x10\x01\x12\x11\n" +
 	"\rTASK_LISTENER\x10\x02\x12\x16\n" +
-	"\x12AD_HOC_SUB_PROCESS\x10\x03\"\x9e\x01\n" +
+	"\x12AD_HOC_SUB_PROCESS\x10\x03\x12\x16\n" +
+	"\x12CALL_ACTIVITY_STUB\x10\x04\"\x9e\x01\n" +
 	"\x11ListenerEventType\x12\r\n" +
 	"\tASSIGNING\x10\x00\x12\r\n" +
 	"\tCANCELING\x10\x01\x12\x0e\n" +
@@ -6196,7 +6648,7 @@ const file_gateway_proto_rawDesc = "" +
 	"\n" +
 	"StringList\x12\x16\n" +
 	"\x06values\x18\x01 \x03(\tR\x06values\"\x15\n" +
-	"\x13CompleteJobResponse\"\xcb\x06\n" +
+	"\x13CompleteJobResponse\"\xec\x04\n" +
 	"\x1cCreateProcessInstanceRequest\x122\n" +
 	"\x14processDefinitionKey\x18\x01 \x01(\x03R\x14processDefinitionKey\x12$\n" +
 	"\rbpmnProcessId\x18\x02 \x01(\tR\rbpmnProcessId\x12\x18\n" +
@@ -6213,26 +6665,17 @@ const file_gateway_proto_rawDesc = "" +
 	"businessId\x88\x01\x01\x12#\n" +
 	"\n" +
 	"versionTag\x18\v \x01(\tH\x02R\n" +
-	"versionTag\x88\x01\x01\x12s\n" +
-	"\x11variablesMetadata\x18\f \x03(\v2E.gateway_protocol.CreateProcessInstanceRequest.VariablesMetadataEntryR\x11variablesMetadata\x1ah\n" +
-	"\x16VariablesMetadataEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x128\n" +
-	"\x05value\x18\x02 \x01(\v2\".gateway_protocol.VariableMetadataR\x05value:\x028\x01B\x15\n" +
+	"versionTag\x88\x01\x01B\x15\n" +
 	"\x13_operationReferenceB\r\n" +
 	"\v_businessIdB\r\n" +
-	"\v_versionTag\"\x8d\x01\n" +
-	"\x10VariableMetadata\x12[\n" +
-	"\x0fprotectionModes\x18\x01 \x03(\x0e21.gateway_protocol.VariableMetadata.ProtectionModeR\x0fprotectionModes\"\x1c\n" +
-	"\x0eProtectionMode\x12\n" +
-	"\n" +
-	"\x06REDACT\x10\x00\"G\n" +
+	"\v_versionTag\"G\n" +
 	"'ProcessInstanceCreationStartInstruction\x12\x1c\n" +
 	"\telementId\x18\x01 \x01(\tR\telementId\"\x91\x01\n" +
 	")ProcessInstanceCreationRuntimeInstruction\x12U\n" +
 	"\tterminate\x18\x01 \x01(\v25.gateway_protocol.TerminateProcessInstanceInstructionH\x00R\tterminateB\r\n" +
 	"\vinstruction\"M\n" +
 	"#TerminateProcessInstanceInstruction\x12&\n" +
-	"\x0eafterElementId\x18\x01 \x01(\tR\x0eafterElementId\"\xa7\x02\n" +
+	"\x0eafterElementId\x18\x01 \x01(\tR\x0eafterElementId\"\xe0\x02\n" +
 	"\x1dCreateProcessInstanceResponse\x122\n" +
 	"\x14processDefinitionKey\x18\x01 \x01(\x03R\x14processDefinitionKey\x12$\n" +
 	"\rbpmnProcessId\x18\x02 \x01(\tR\rbpmnProcessId\x12\x18\n" +
@@ -6242,12 +6685,14 @@ const file_gateway_proto_rawDesc = "" +
 	"\x04tags\x18\x06 \x03(\tR\x04tags\x12#\n" +
 	"\n" +
 	"businessId\x18\a \x01(\tH\x00R\n" +
-	"businessId\x88\x01\x01B\r\n" +
-	"\v_businessId\"\xc2\x01\n" +
+	"businessId\x88\x01\x01\x12&\n" +
+	"\fprocess_name\x18\b \x01(\tH\x01R\vprocessName\x88\x01\x01B\r\n" +
+	"\v_businessIdB\x0f\n" +
+	"\r_process_name\"\xc2\x01\n" +
 	"&CreateProcessInstanceWithResultRequest\x12H\n" +
 	"\arequest\x18\x01 \x01(\v2..gateway_protocol.CreateProcessInstanceRequestR\arequest\x12&\n" +
 	"\x0erequestTimeout\x18\x02 \x01(\x03R\x0erequestTimeout\x12&\n" +
-	"\x0efetchVariables\x18\x03 \x03(\tR\x0efetchVariables\"\xcf\x02\n" +
+	"\x0efetchVariables\x18\x03 \x03(\tR\x0efetchVariables\"\x88\x03\n" +
 	"'CreateProcessInstanceWithResultResponse\x122\n" +
 	"\x14processDefinitionKey\x18\x01 \x01(\x03R\x14processDefinitionKey\x12$\n" +
 	"\rbpmnProcessId\x18\x02 \x01(\tR\rbpmnProcessId\x12\x18\n" +
@@ -6258,8 +6703,10 @@ const file_gateway_proto_rawDesc = "" +
 	"\x04tags\x18\a \x03(\tR\x04tags\x12#\n" +
 	"\n" +
 	"businessId\x18\b \x01(\tH\x00R\n" +
-	"businessId\x88\x01\x01B\r\n" +
-	"\v_businessId\"\x95\x01\n" +
+	"businessId\x88\x01\x01\x12&\n" +
+	"\fprocess_name\x18\t \x01(\tH\x01R\vprocessName\x88\x01\x01B\r\n" +
+	"\v_businessIdB\x0f\n" +
+	"\r_process_name\"\x95\x01\n" +
 	"\x17EvaluateDecisionRequest\x12 \n" +
 	"\vdecisionKey\x18\x01 \x01(\x03R\vdecisionKey\x12\x1e\n" +
 	"\n" +
@@ -6341,13 +6788,15 @@ const file_gateway_proto_rawDesc = "" +
 	"\x14decisionRequirements\x18\x03 \x01(\v2..gateway_protocol.DecisionRequirementsMetadataH\x00R\x14decisionRequirements\x124\n" +
 	"\x04form\x18\x04 \x01(\v2\x1e.gateway_protocol.FormMetadataH\x00R\x04formB\n" +
 	"\n" +
-	"\bMetadata\"\xc5\x01\n" +
+	"\bMetadata\"\xfe\x01\n" +
 	"\x0fProcessMetadata\x12$\n" +
 	"\rbpmnProcessId\x18\x01 \x01(\tR\rbpmnProcessId\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\x05R\aversion\x122\n" +
 	"\x14processDefinitionKey\x18\x03 \x01(\x03R\x14processDefinitionKey\x12\"\n" +
 	"\fresourceName\x18\x04 \x01(\tR\fresourceName\x12\x1a\n" +
-	"\btenantId\x18\x05 \x01(\tR\btenantId\"\xb2\x02\n" +
+	"\btenantId\x18\x05 \x01(\tR\btenantId\x12&\n" +
+	"\fprocess_name\x18\x06 \x01(\tH\x00R\vprocessName\x88\x01\x01B\x0f\n" +
+	"\r_process_name\"\xb2\x02\n" +
 	"\x10DecisionMetadata\x12$\n" +
 	"\rdmnDecisionId\x18\x01 \x01(\tR\rdmnDecisionId\x12(\n" +
 	"\x0fdmnDecisionName\x18\x02 \x01(\tR\x0fdmnDecisionName\x12\x18\n" +
@@ -6463,16 +6912,12 @@ const file_gateway_proto_rawDesc = "" +
 	"\t_priorityB\x15\n" +
 	"\x13_operationReferenceB\x10\n" +
 	"\x0e_jobLeaseToken\"\x1b\n" +
-	"\x19UpdateJobPriorityResponse\"\x9b\x03\n" +
+	"\x19UpdateJobPriorityResponse\"\xc5\x01\n" +
 	"\x13SetVariablesRequest\x12.\n" +
 	"\x12elementInstanceKey\x18\x01 \x01(\x03R\x12elementInstanceKey\x12\x1c\n" +
 	"\tvariables\x18\x02 \x01(\tR\tvariables\x12\x14\n" +
 	"\x05local\x18\x03 \x01(\bR\x05local\x123\n" +
-	"\x12operationReference\x18\x04 \x01(\x04H\x00R\x12operationReference\x88\x01\x01\x12j\n" +
-	"\x11variablesMetadata\x18\x05 \x03(\v2<.gateway_protocol.SetVariablesRequest.VariablesMetadataEntryR\x11variablesMetadata\x1ah\n" +
-	"\x16VariablesMetadataEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x128\n" +
-	"\x05value\x18\x02 \x01(\v2\".gateway_protocol.VariableMetadataR\x05value:\x028\x01B\x15\n" +
+	"\x12operationReference\x18\x04 \x01(\x04H\x00R\x12operationReference\x88\x01\x01B\x15\n" +
 	"\x13_operationReference\"(\n" +
 	"\x14SetVariablesResponse\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\x03R\x03key\"\xa2\v\n" +
@@ -6519,7 +6964,49 @@ const file_gateway_proto_rawDesc = "" +
 	"\n" +
 	"businessId\x18\x02 \x01(\tR\n" +
 	"businessId\")\n" +
-	"'AssignProcessInstanceBusinessIdResponse\"\xc2\x01\n" +
+	"'AssignProcessInstanceBusinessIdResponse\"\xfc\x01\n" +
+	"\x1fSuspendProcessDefinitionRequest\x122\n" +
+	"\x14processDefinitionKey\x18\x01 \x01(\x03R\x14processDefinitionKey\x12$\n" +
+	"\rbpmnProcessId\x18\x02 \x01(\tR\rbpmnProcessId\x12\x1d\n" +
+	"\aversion\x18\x03 \x01(\x05H\x00R\aversion\x88\x01\x01\x12\x1a\n" +
+	"\btenantId\x18\x04 \x01(\tR\btenantId\x128\n" +
+	"\x17includeProcessInstances\x18\x05 \x01(\bR\x17includeProcessInstancesB\n" +
+	"\n" +
+	"\b_version\"\x9a\x04\n" +
+	" SuspendProcessDefinitionResponse\x12{\n" +
+	"\x12processDefinitions\x18\x01 \x03(\v2K.gateway_protocol.SuspendProcessDefinitionResponse.ProcessDefinitionVersionR\x12processDefinitions\x121\n" +
+	"\x11batchOperationKey\x18\x02 \x01(\tH\x00R\x11batchOperationKey\x88\x01\x01\x1a\xaf\x02\n" +
+	"\x18ProcessDefinitionVersion\x122\n" +
+	"\x14processDefinitionKey\x18\x01 \x01(\x03R\x14processDefinitionKey\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\x05R\aversion\x12m\n" +
+	"\aoutcome\x18\x03 \x01(\x0e2S.gateway_protocol.SuspendProcessDefinitionResponse.ProcessDefinitionVersion.OutcomeR\aoutcome\"V\n" +
+	"\aOutcome\x12\x17\n" +
+	"\x13OUTCOME_UNSPECIFIED\x10\x00\x12\r\n" +
+	"\tSUSPENDED\x10\x01\x12\x15\n" +
+	"\x11ALREADY_SUSPENDED\x10\x02\x12\f\n" +
+	"\bDRAINING\x10\x03B\x14\n" +
+	"\x12_batchOperationKey\"\xfb\x01\n" +
+	"\x1eResumeProcessDefinitionRequest\x122\n" +
+	"\x14processDefinitionKey\x18\x01 \x01(\x03R\x14processDefinitionKey\x12$\n" +
+	"\rbpmnProcessId\x18\x02 \x01(\tR\rbpmnProcessId\x12\x1d\n" +
+	"\aversion\x18\x03 \x01(\x05H\x00R\aversion\x88\x01\x01\x12\x1a\n" +
+	"\btenantId\x18\x04 \x01(\tR\btenantId\x128\n" +
+	"\x17includeProcessInstances\x18\x05 \x01(\bR\x17includeProcessInstancesB\n" +
+	"\n" +
+	"\b_version\"\x93\x04\n" +
+	"\x1fResumeProcessDefinitionResponse\x12z\n" +
+	"\x12processDefinitions\x18\x01 \x03(\v2J.gateway_protocol.ResumeProcessDefinitionResponse.ProcessDefinitionVersionR\x12processDefinitions\x121\n" +
+	"\x11batchOperationKey\x18\x02 \x01(\tH\x00R\x11batchOperationKey\x88\x01\x01\x1a\xaa\x02\n" +
+	"\x18ProcessDefinitionVersion\x122\n" +
+	"\x14processDefinitionKey\x18\x01 \x01(\x03R\x14processDefinitionKey\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\x05R\aversion\x12l\n" +
+	"\aoutcome\x18\x03 \x01(\x0e2R.gateway_protocol.ResumeProcessDefinitionResponse.ProcessDefinitionVersion.OutcomeR\aoutcome\"R\n" +
+	"\aOutcome\x12\x17\n" +
+	"\x13OUTCOME_UNSPECIFIED\x10\x00\x12\v\n" +
+	"\aRESUMED\x10\x01\x12\x13\n" +
+	"\x0fALREADY_RESUMED\x10\x02\x12\f\n" +
+	"\bDRAINING\x10\x03B\x14\n" +
+	"\x12_batchOperationKey\"\xc2\x01\n" +
 	"\x15DeleteResourceRequest\x12 \n" +
 	"\vresourceKey\x18\x01 \x01(\x03R\vresourceKey\x123\n" +
 	"\x12operationReference\x18\x02 \x01(\x04H\x00R\x12operationReference\x88\x01\x01\x12)\n" +
@@ -6569,7 +7056,7 @@ const file_gateway_proto_rawDesc = "" +
 	"\btenantId\x18\x03 \x01(\tR\btenantId**\n" +
 	"\fTenantFilter\x12\f\n" +
 	"\bPROVIDED\x10\x00\x12\f\n" +
-	"\bASSIGNED\x10\x012\xdc\x14\n" +
+	"\bASSIGNED\x10\x012\xe5\x16\n" +
 	"\aGateway\x12a\n" +
 	"\fActivateJobs\x12%.gateway_protocol.ActivateJobsRequest\x1a&.gateway_protocol.ActivateJobsResponse\"\x000\x01\x12g\n" +
 	"\x13StreamActivatedJobs\x12,.gateway_protocol.StreamActivatedJobsRequest\x1a\x1e.gateway_protocol.ActivatedJob\"\x000\x01\x12z\n" +
@@ -6590,7 +7077,9 @@ const file_gateway_proto_rawDesc = "" +
 	"\x10UpdateJobRetries\x12).gateway_protocol.UpdateJobRetriesRequest\x1a*.gateway_protocol.UpdateJobRetriesResponse\"\x00\x12z\n" +
 	"\x15ModifyProcessInstance\x12..gateway_protocol.ModifyProcessInstanceRequest\x1a/.gateway_protocol.ModifyProcessInstanceResponse\"\x00\x12}\n" +
 	"\x16MigrateProcessInstance\x12/.gateway_protocol.MigrateProcessInstanceRequest\x1a0.gateway_protocol.MigrateProcessInstanceResponse\"\x00\x12\x98\x01\n" +
-	"\x1fAssignProcessInstanceBusinessId\x128.gateway_protocol.AssignProcessInstanceBusinessIdRequest\x1a9.gateway_protocol.AssignProcessInstanceBusinessIdResponse\"\x00\x12k\n" +
+	"\x1fAssignProcessInstanceBusinessId\x128.gateway_protocol.AssignProcessInstanceBusinessIdRequest\x1a9.gateway_protocol.AssignProcessInstanceBusinessIdResponse\"\x00\x12\x83\x01\n" +
+	"\x18SuspendProcessDefinition\x121.gateway_protocol.SuspendProcessDefinitionRequest\x1a2.gateway_protocol.SuspendProcessDefinitionResponse\"\x00\x12\x80\x01\n" +
+	"\x17ResumeProcessDefinition\x120.gateway_protocol.ResumeProcessDefinitionRequest\x1a1.gateway_protocol.ResumeProcessDefinitionResponse\"\x00\x12k\n" +
 	"\x10UpdateJobTimeout\x12).gateway_protocol.UpdateJobTimeoutRequest\x1a*.gateway_protocol.UpdateJobTimeoutResponse\"\x00\x12n\n" +
 	"\x11UpdateJobPriority\x12*.gateway_protocol.UpdateJobPriorityRequest\x1a+.gateway_protocol.UpdateJobPriorityResponse\"\x00\x12e\n" +
 	"\x0eDeleteResource\x12'.gateway_protocol.DeleteResourceRequest\x1a(.gateway_protocol.DeleteResourceResponse\"\x00\x12h\n" +
@@ -6610,197 +7099,204 @@ func file_gateway_proto_rawDescGZIP() []byte {
 	return file_gateway_proto_rawDescData
 }
 
-var file_gateway_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_gateway_proto_msgTypes = make([]protoimpl.MessageInfo, 80)
+var file_gateway_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
+var file_gateway_proto_msgTypes = make([]protoimpl.MessageInfo, 83)
 var file_gateway_proto_goTypes = []any{
-	(TenantFilter)(0),                                         // 0: gateway_protocol.TenantFilter
-	(ActivatedJob_JobKind)(0),                                 // 1: gateway_protocol.ActivatedJob.JobKind
-	(ActivatedJob_ListenerEventType)(0),                       // 2: gateway_protocol.ActivatedJob.ListenerEventType
-	(VariableMetadata_ProtectionMode)(0),                      // 3: gateway_protocol.VariableMetadata.ProtectionMode
-	(Partition_PartitionBrokerRole)(0),                        // 4: gateway_protocol.Partition.PartitionBrokerRole
-	(Partition_PartitionBrokerHealth)(0),                      // 5: gateway_protocol.Partition.PartitionBrokerHealth
-	(BatchOperationCreatedResult_BatchOperationTypeEnum)(0),   // 6: gateway_protocol.BatchOperationCreatedResult.BatchOperationTypeEnum
-	(*StreamActivatedJobsRequest)(nil),                        // 7: gateway_protocol.StreamActivatedJobsRequest
-	(*ActivateJobsRequest)(nil),                               // 8: gateway_protocol.ActivateJobsRequest
-	(*ActivateJobsResponse)(nil),                              // 9: gateway_protocol.ActivateJobsResponse
-	(*ActivatedJob)(nil),                                      // 10: gateway_protocol.ActivatedJob
-	(*UserTaskProperties)(nil),                                // 11: gateway_protocol.UserTaskProperties
-	(*CancelProcessInstanceRequest)(nil),                      // 12: gateway_protocol.CancelProcessInstanceRequest
-	(*CancelProcessInstanceResponse)(nil),                     // 13: gateway_protocol.CancelProcessInstanceResponse
-	(*CompleteJobRequest)(nil),                                // 14: gateway_protocol.CompleteJobRequest
-	(*JobResult)(nil),                                         // 15: gateway_protocol.JobResult
-	(*JobResultCorrections)(nil),                              // 16: gateway_protocol.JobResultCorrections
-	(*JobResultActivateElement)(nil),                          // 17: gateway_protocol.JobResultActivateElement
-	(*StringList)(nil),                                        // 18: gateway_protocol.StringList
-	(*CompleteJobResponse)(nil),                               // 19: gateway_protocol.CompleteJobResponse
-	(*CreateProcessInstanceRequest)(nil),                      // 20: gateway_protocol.CreateProcessInstanceRequest
-	(*VariableMetadata)(nil),                                  // 21: gateway_protocol.VariableMetadata
-	(*ProcessInstanceCreationStartInstruction)(nil),           // 22: gateway_protocol.ProcessInstanceCreationStartInstruction
-	(*ProcessInstanceCreationRuntimeInstruction)(nil),         // 23: gateway_protocol.ProcessInstanceCreationRuntimeInstruction
-	(*TerminateProcessInstanceInstruction)(nil),               // 24: gateway_protocol.TerminateProcessInstanceInstruction
-	(*CreateProcessInstanceResponse)(nil),                     // 25: gateway_protocol.CreateProcessInstanceResponse
-	(*CreateProcessInstanceWithResultRequest)(nil),            // 26: gateway_protocol.CreateProcessInstanceWithResultRequest
-	(*CreateProcessInstanceWithResultResponse)(nil),           // 27: gateway_protocol.CreateProcessInstanceWithResultResponse
-	(*EvaluateDecisionRequest)(nil),                           // 28: gateway_protocol.EvaluateDecisionRequest
-	(*EvaluateDecisionResponse)(nil),                          // 29: gateway_protocol.EvaluateDecisionResponse
-	(*EvaluatedDecision)(nil),                                 // 30: gateway_protocol.EvaluatedDecision
-	(*EvaluatedDecisionInput)(nil),                            // 31: gateway_protocol.EvaluatedDecisionInput
-	(*EvaluatedDecisionOutput)(nil),                           // 32: gateway_protocol.EvaluatedDecisionOutput
-	(*MatchedDecisionRule)(nil),                               // 33: gateway_protocol.MatchedDecisionRule
-	(*DeployProcessRequest)(nil),                              // 34: gateway_protocol.DeployProcessRequest
-	(*ProcessRequestObject)(nil),                              // 35: gateway_protocol.ProcessRequestObject
-	(*DeployProcessResponse)(nil),                             // 36: gateway_protocol.DeployProcessResponse
-	(*DeployResourceRequest)(nil),                             // 37: gateway_protocol.DeployResourceRequest
-	(*Resource)(nil),                                          // 38: gateway_protocol.Resource
-	(*DeployResourceResponse)(nil),                            // 39: gateway_protocol.DeployResourceResponse
-	(*Deployment)(nil),                                        // 40: gateway_protocol.Deployment
-	(*ProcessMetadata)(nil),                                   // 41: gateway_protocol.ProcessMetadata
-	(*DecisionMetadata)(nil),                                  // 42: gateway_protocol.DecisionMetadata
-	(*DecisionRequirementsMetadata)(nil),                      // 43: gateway_protocol.DecisionRequirementsMetadata
-	(*FormMetadata)(nil),                                      // 44: gateway_protocol.FormMetadata
-	(*FailJobRequest)(nil),                                    // 45: gateway_protocol.FailJobRequest
-	(*FailJobResponse)(nil),                                   // 46: gateway_protocol.FailJobResponse
-	(*ThrowErrorRequest)(nil),                                 // 47: gateway_protocol.ThrowErrorRequest
-	(*ThrowErrorResponse)(nil),                                // 48: gateway_protocol.ThrowErrorResponse
-	(*PublishMessageRequest)(nil),                             // 49: gateway_protocol.PublishMessageRequest
-	(*PublishMessageResponse)(nil),                            // 50: gateway_protocol.PublishMessageResponse
-	(*ResolveIncidentRequest)(nil),                            // 51: gateway_protocol.ResolveIncidentRequest
-	(*ResolveIncidentResponse)(nil),                           // 52: gateway_protocol.ResolveIncidentResponse
-	(*TopologyRequest)(nil),                                   // 53: gateway_protocol.TopologyRequest
-	(*TopologyResponse)(nil),                                  // 54: gateway_protocol.TopologyResponse
-	(*BrokerInfo)(nil),                                        // 55: gateway_protocol.BrokerInfo
-	(*Partition)(nil),                                         // 56: gateway_protocol.Partition
-	(*UpdateJobRetriesRequest)(nil),                           // 57: gateway_protocol.UpdateJobRetriesRequest
-	(*UpdateJobRetriesResponse)(nil),                          // 58: gateway_protocol.UpdateJobRetriesResponse
-	(*UpdateJobTimeoutRequest)(nil),                           // 59: gateway_protocol.UpdateJobTimeoutRequest
-	(*UpdateJobTimeoutResponse)(nil),                          // 60: gateway_protocol.UpdateJobTimeoutResponse
-	(*UpdateJobPriorityRequest)(nil),                          // 61: gateway_protocol.UpdateJobPriorityRequest
-	(*UpdateJobPriorityResponse)(nil),                         // 62: gateway_protocol.UpdateJobPriorityResponse
-	(*SetVariablesRequest)(nil),                               // 63: gateway_protocol.SetVariablesRequest
-	(*SetVariablesResponse)(nil),                              // 64: gateway_protocol.SetVariablesResponse
-	(*ModifyProcessInstanceRequest)(nil),                      // 65: gateway_protocol.ModifyProcessInstanceRequest
-	(*ModifyProcessInstanceResponse)(nil),                     // 66: gateway_protocol.ModifyProcessInstanceResponse
-	(*MigrateProcessInstanceRequest)(nil),                     // 67: gateway_protocol.MigrateProcessInstanceRequest
-	(*MigrateProcessInstanceResponse)(nil),                    // 68: gateway_protocol.MigrateProcessInstanceResponse
-	(*AssignProcessInstanceBusinessIdRequest)(nil),            // 69: gateway_protocol.AssignProcessInstanceBusinessIdRequest
-	(*AssignProcessInstanceBusinessIdResponse)(nil),           // 70: gateway_protocol.AssignProcessInstanceBusinessIdResponse
-	(*DeleteResourceRequest)(nil),                             // 71: gateway_protocol.DeleteResourceRequest
-	(*DeleteResourceResponse)(nil),                            // 72: gateway_protocol.DeleteResourceResponse
-	(*BatchOperationCreatedResult)(nil),                       // 73: gateway_protocol.BatchOperationCreatedResult
-	(*BroadcastSignalRequest)(nil),                            // 74: gateway_protocol.BroadcastSignalRequest
-	(*BroadcastSignalResponse)(nil),                           // 75: gateway_protocol.BroadcastSignalResponse
-	(*EvaluateConditionalRequest)(nil),                        // 76: gateway_protocol.EvaluateConditionalRequest
-	(*ProcessInstanceReference)(nil),                          // 77: gateway_protocol.ProcessInstanceReference
-	(*EvaluateConditionalResponse)(nil),                       // 78: gateway_protocol.EvaluateConditionalResponse
-	nil,                                                       // 79: gateway_protocol.CreateProcessInstanceRequest.VariablesMetadataEntry
-	nil,                                                       // 80: gateway_protocol.SetVariablesRequest.VariablesMetadataEntry
-	(*ModifyProcessInstanceRequest_ActivateInstruction)(nil),  // 81: gateway_protocol.ModifyProcessInstanceRequest.ActivateInstruction
-	(*ModifyProcessInstanceRequest_VariableInstruction)(nil),  // 82: gateway_protocol.ModifyProcessInstanceRequest.VariableInstruction
-	(*ModifyProcessInstanceRequest_TerminateInstruction)(nil), // 83: gateway_protocol.ModifyProcessInstanceRequest.TerminateInstruction
-	(*ModifyProcessInstanceRequest_MoveInstruction)(nil),      // 84: gateway_protocol.ModifyProcessInstanceRequest.MoveInstruction
-	(*MigrateProcessInstanceRequest_MigrationPlan)(nil),       // 85: gateway_protocol.MigrateProcessInstanceRequest.MigrationPlan
-	(*MigrateProcessInstanceRequest_MappingInstruction)(nil),  // 86: gateway_protocol.MigrateProcessInstanceRequest.MappingInstruction
+	(TenantFilter)(0),                                                      // 0: gateway_protocol.TenantFilter
+	(ActivatedJob_JobKind)(0),                                              // 1: gateway_protocol.ActivatedJob.JobKind
+	(ActivatedJob_ListenerEventType)(0),                                    // 2: gateway_protocol.ActivatedJob.ListenerEventType
+	(Partition_PartitionBrokerRole)(0),                                     // 3: gateway_protocol.Partition.PartitionBrokerRole
+	(Partition_PartitionBrokerHealth)(0),                                   // 4: gateway_protocol.Partition.PartitionBrokerHealth
+	(SuspendProcessDefinitionResponse_ProcessDefinitionVersion_Outcome)(0), // 5: gateway_protocol.SuspendProcessDefinitionResponse.ProcessDefinitionVersion.Outcome
+	(ResumeProcessDefinitionResponse_ProcessDefinitionVersion_Outcome)(0),  // 6: gateway_protocol.ResumeProcessDefinitionResponse.ProcessDefinitionVersion.Outcome
+	(BatchOperationCreatedResult_BatchOperationTypeEnum)(0),                // 7: gateway_protocol.BatchOperationCreatedResult.BatchOperationTypeEnum
+	(*StreamActivatedJobsRequest)(nil),                                     // 8: gateway_protocol.StreamActivatedJobsRequest
+	(*ActivateJobsRequest)(nil),                                            // 9: gateway_protocol.ActivateJobsRequest
+	(*ActivateJobsResponse)(nil),                                           // 10: gateway_protocol.ActivateJobsResponse
+	(*ActivatedJob)(nil),                                                   // 11: gateway_protocol.ActivatedJob
+	(*UserTaskProperties)(nil),                                             // 12: gateway_protocol.UserTaskProperties
+	(*CancelProcessInstanceRequest)(nil),                                   // 13: gateway_protocol.CancelProcessInstanceRequest
+	(*CancelProcessInstanceResponse)(nil),                                  // 14: gateway_protocol.CancelProcessInstanceResponse
+	(*CompleteJobRequest)(nil),                                             // 15: gateway_protocol.CompleteJobRequest
+	(*JobResult)(nil),                                                      // 16: gateway_protocol.JobResult
+	(*JobResultCorrections)(nil),                                           // 17: gateway_protocol.JobResultCorrections
+	(*JobResultActivateElement)(nil),                                       // 18: gateway_protocol.JobResultActivateElement
+	(*StringList)(nil),                                                     // 19: gateway_protocol.StringList
+	(*CompleteJobResponse)(nil),                                            // 20: gateway_protocol.CompleteJobResponse
+	(*CreateProcessInstanceRequest)(nil),                                   // 21: gateway_protocol.CreateProcessInstanceRequest
+	(*ProcessInstanceCreationStartInstruction)(nil),                        // 22: gateway_protocol.ProcessInstanceCreationStartInstruction
+	(*ProcessInstanceCreationRuntimeInstruction)(nil),                      // 23: gateway_protocol.ProcessInstanceCreationRuntimeInstruction
+	(*TerminateProcessInstanceInstruction)(nil),                            // 24: gateway_protocol.TerminateProcessInstanceInstruction
+	(*CreateProcessInstanceResponse)(nil),                                  // 25: gateway_protocol.CreateProcessInstanceResponse
+	(*CreateProcessInstanceWithResultRequest)(nil),                         // 26: gateway_protocol.CreateProcessInstanceWithResultRequest
+	(*CreateProcessInstanceWithResultResponse)(nil),                        // 27: gateway_protocol.CreateProcessInstanceWithResultResponse
+	(*EvaluateDecisionRequest)(nil),                                        // 28: gateway_protocol.EvaluateDecisionRequest
+	(*EvaluateDecisionResponse)(nil),                                       // 29: gateway_protocol.EvaluateDecisionResponse
+	(*EvaluatedDecision)(nil),                                              // 30: gateway_protocol.EvaluatedDecision
+	(*EvaluatedDecisionInput)(nil),                                         // 31: gateway_protocol.EvaluatedDecisionInput
+	(*EvaluatedDecisionOutput)(nil),                                        // 32: gateway_protocol.EvaluatedDecisionOutput
+	(*MatchedDecisionRule)(nil),                                            // 33: gateway_protocol.MatchedDecisionRule
+	(*DeployProcessRequest)(nil),                                           // 34: gateway_protocol.DeployProcessRequest
+	(*ProcessRequestObject)(nil),                                           // 35: gateway_protocol.ProcessRequestObject
+	(*DeployProcessResponse)(nil),                                          // 36: gateway_protocol.DeployProcessResponse
+	(*DeployResourceRequest)(nil),                                          // 37: gateway_protocol.DeployResourceRequest
+	(*Resource)(nil),                                                       // 38: gateway_protocol.Resource
+	(*DeployResourceResponse)(nil),                                         // 39: gateway_protocol.DeployResourceResponse
+	(*Deployment)(nil),                                                     // 40: gateway_protocol.Deployment
+	(*ProcessMetadata)(nil),                                                // 41: gateway_protocol.ProcessMetadata
+	(*DecisionMetadata)(nil),                                               // 42: gateway_protocol.DecisionMetadata
+	(*DecisionRequirementsMetadata)(nil),                                   // 43: gateway_protocol.DecisionRequirementsMetadata
+	(*FormMetadata)(nil),                                                   // 44: gateway_protocol.FormMetadata
+	(*FailJobRequest)(nil),                                                 // 45: gateway_protocol.FailJobRequest
+	(*FailJobResponse)(nil),                                                // 46: gateway_protocol.FailJobResponse
+	(*ThrowErrorRequest)(nil),                                              // 47: gateway_protocol.ThrowErrorRequest
+	(*ThrowErrorResponse)(nil),                                             // 48: gateway_protocol.ThrowErrorResponse
+	(*PublishMessageRequest)(nil),                                          // 49: gateway_protocol.PublishMessageRequest
+	(*PublishMessageResponse)(nil),                                         // 50: gateway_protocol.PublishMessageResponse
+	(*ResolveIncidentRequest)(nil),                                         // 51: gateway_protocol.ResolveIncidentRequest
+	(*ResolveIncidentResponse)(nil),                                        // 52: gateway_protocol.ResolveIncidentResponse
+	(*TopologyRequest)(nil),                                                // 53: gateway_protocol.TopologyRequest
+	(*TopologyResponse)(nil),                                               // 54: gateway_protocol.TopologyResponse
+	(*BrokerInfo)(nil),                                                     // 55: gateway_protocol.BrokerInfo
+	(*Partition)(nil),                                                      // 56: gateway_protocol.Partition
+	(*UpdateJobRetriesRequest)(nil),                                        // 57: gateway_protocol.UpdateJobRetriesRequest
+	(*UpdateJobRetriesResponse)(nil),                                       // 58: gateway_protocol.UpdateJobRetriesResponse
+	(*UpdateJobTimeoutRequest)(nil),                                        // 59: gateway_protocol.UpdateJobTimeoutRequest
+	(*UpdateJobTimeoutResponse)(nil),                                       // 60: gateway_protocol.UpdateJobTimeoutResponse
+	(*UpdateJobPriorityRequest)(nil),                                       // 61: gateway_protocol.UpdateJobPriorityRequest
+	(*UpdateJobPriorityResponse)(nil),                                      // 62: gateway_protocol.UpdateJobPriorityResponse
+	(*SetVariablesRequest)(nil),                                            // 63: gateway_protocol.SetVariablesRequest
+	(*SetVariablesResponse)(nil),                                           // 64: gateway_protocol.SetVariablesResponse
+	(*ModifyProcessInstanceRequest)(nil),                                   // 65: gateway_protocol.ModifyProcessInstanceRequest
+	(*ModifyProcessInstanceResponse)(nil),                                  // 66: gateway_protocol.ModifyProcessInstanceResponse
+	(*MigrateProcessInstanceRequest)(nil),                                  // 67: gateway_protocol.MigrateProcessInstanceRequest
+	(*MigrateProcessInstanceResponse)(nil),                                 // 68: gateway_protocol.MigrateProcessInstanceResponse
+	(*AssignProcessInstanceBusinessIdRequest)(nil),                         // 69: gateway_protocol.AssignProcessInstanceBusinessIdRequest
+	(*AssignProcessInstanceBusinessIdResponse)(nil),                        // 70: gateway_protocol.AssignProcessInstanceBusinessIdResponse
+	(*SuspendProcessDefinitionRequest)(nil),                                // 71: gateway_protocol.SuspendProcessDefinitionRequest
+	(*SuspendProcessDefinitionResponse)(nil),                               // 72: gateway_protocol.SuspendProcessDefinitionResponse
+	(*ResumeProcessDefinitionRequest)(nil),                                 // 73: gateway_protocol.ResumeProcessDefinitionRequest
+	(*ResumeProcessDefinitionResponse)(nil),                                // 74: gateway_protocol.ResumeProcessDefinitionResponse
+	(*DeleteResourceRequest)(nil),                                          // 75: gateway_protocol.DeleteResourceRequest
+	(*DeleteResourceResponse)(nil),                                         // 76: gateway_protocol.DeleteResourceResponse
+	(*BatchOperationCreatedResult)(nil),                                    // 77: gateway_protocol.BatchOperationCreatedResult
+	(*BroadcastSignalRequest)(nil),                                         // 78: gateway_protocol.BroadcastSignalRequest
+	(*BroadcastSignalResponse)(nil),                                        // 79: gateway_protocol.BroadcastSignalResponse
+	(*EvaluateConditionalRequest)(nil),                                     // 80: gateway_protocol.EvaluateConditionalRequest
+	(*ProcessInstanceReference)(nil),                                       // 81: gateway_protocol.ProcessInstanceReference
+	(*EvaluateConditionalResponse)(nil),                                    // 82: gateway_protocol.EvaluateConditionalResponse
+	(*ModifyProcessInstanceRequest_ActivateInstruction)(nil),               // 83: gateway_protocol.ModifyProcessInstanceRequest.ActivateInstruction
+	(*ModifyProcessInstanceRequest_VariableInstruction)(nil),               // 84: gateway_protocol.ModifyProcessInstanceRequest.VariableInstruction
+	(*ModifyProcessInstanceRequest_TerminateInstruction)(nil),              // 85: gateway_protocol.ModifyProcessInstanceRequest.TerminateInstruction
+	(*ModifyProcessInstanceRequest_MoveInstruction)(nil),                   // 86: gateway_protocol.ModifyProcessInstanceRequest.MoveInstruction
+	(*MigrateProcessInstanceRequest_MigrationPlan)(nil),                    // 87: gateway_protocol.MigrateProcessInstanceRequest.MigrationPlan
+	(*MigrateProcessInstanceRequest_MappingInstruction)(nil),               // 88: gateway_protocol.MigrateProcessInstanceRequest.MappingInstruction
+	(*SuspendProcessDefinitionResponse_ProcessDefinitionVersion)(nil),      // 89: gateway_protocol.SuspendProcessDefinitionResponse.ProcessDefinitionVersion
+	(*ResumeProcessDefinitionResponse_ProcessDefinitionVersion)(nil),       // 90: gateway_protocol.ResumeProcessDefinitionResponse.ProcessDefinitionVersion
 }
 var file_gateway_proto_depIdxs = []int32{
 	0,  // 0: gateway_protocol.StreamActivatedJobsRequest.tenantFilter:type_name -> gateway_protocol.TenantFilter
 	0,  // 1: gateway_protocol.ActivateJobsRequest.tenantFilter:type_name -> gateway_protocol.TenantFilter
-	10, // 2: gateway_protocol.ActivateJobsResponse.jobs:type_name -> gateway_protocol.ActivatedJob
-	11, // 3: gateway_protocol.ActivatedJob.userTask:type_name -> gateway_protocol.UserTaskProperties
+	11, // 2: gateway_protocol.ActivateJobsResponse.jobs:type_name -> gateway_protocol.ActivatedJob
+	12, // 3: gateway_protocol.ActivatedJob.userTask:type_name -> gateway_protocol.UserTaskProperties
 	1,  // 4: gateway_protocol.ActivatedJob.kind:type_name -> gateway_protocol.ActivatedJob.JobKind
 	2,  // 5: gateway_protocol.ActivatedJob.listenerEventType:type_name -> gateway_protocol.ActivatedJob.ListenerEventType
-	15, // 6: gateway_protocol.CompleteJobRequest.result:type_name -> gateway_protocol.JobResult
-	16, // 7: gateway_protocol.JobResult.corrections:type_name -> gateway_protocol.JobResultCorrections
-	17, // 8: gateway_protocol.JobResult.activateElements:type_name -> gateway_protocol.JobResultActivateElement
-	18, // 9: gateway_protocol.JobResultCorrections.candidateUsers:type_name -> gateway_protocol.StringList
-	18, // 10: gateway_protocol.JobResultCorrections.candidateGroups:type_name -> gateway_protocol.StringList
+	16, // 6: gateway_protocol.CompleteJobRequest.result:type_name -> gateway_protocol.JobResult
+	17, // 7: gateway_protocol.JobResult.corrections:type_name -> gateway_protocol.JobResultCorrections
+	18, // 8: gateway_protocol.JobResult.activateElements:type_name -> gateway_protocol.JobResultActivateElement
+	19, // 9: gateway_protocol.JobResultCorrections.candidateUsers:type_name -> gateway_protocol.StringList
+	19, // 10: gateway_protocol.JobResultCorrections.candidateGroups:type_name -> gateway_protocol.StringList
 	22, // 11: gateway_protocol.CreateProcessInstanceRequest.startInstructions:type_name -> gateway_protocol.ProcessInstanceCreationStartInstruction
 	23, // 12: gateway_protocol.CreateProcessInstanceRequest.runtimeInstructions:type_name -> gateway_protocol.ProcessInstanceCreationRuntimeInstruction
-	79, // 13: gateway_protocol.CreateProcessInstanceRequest.variablesMetadata:type_name -> gateway_protocol.CreateProcessInstanceRequest.VariablesMetadataEntry
-	3,  // 14: gateway_protocol.VariableMetadata.protectionModes:type_name -> gateway_protocol.VariableMetadata.ProtectionMode
-	24, // 15: gateway_protocol.ProcessInstanceCreationRuntimeInstruction.terminate:type_name -> gateway_protocol.TerminateProcessInstanceInstruction
-	20, // 16: gateway_protocol.CreateProcessInstanceWithResultRequest.request:type_name -> gateway_protocol.CreateProcessInstanceRequest
-	30, // 17: gateway_protocol.EvaluateDecisionResponse.evaluatedDecisions:type_name -> gateway_protocol.EvaluatedDecision
-	33, // 18: gateway_protocol.EvaluatedDecision.matchedRules:type_name -> gateway_protocol.MatchedDecisionRule
-	31, // 19: gateway_protocol.EvaluatedDecision.evaluatedInputs:type_name -> gateway_protocol.EvaluatedDecisionInput
-	32, // 20: gateway_protocol.MatchedDecisionRule.evaluatedOutputs:type_name -> gateway_protocol.EvaluatedDecisionOutput
-	35, // 21: gateway_protocol.DeployProcessRequest.processes:type_name -> gateway_protocol.ProcessRequestObject
-	41, // 22: gateway_protocol.DeployProcessResponse.processes:type_name -> gateway_protocol.ProcessMetadata
-	38, // 23: gateway_protocol.DeployResourceRequest.resources:type_name -> gateway_protocol.Resource
-	40, // 24: gateway_protocol.DeployResourceResponse.deployments:type_name -> gateway_protocol.Deployment
-	41, // 25: gateway_protocol.Deployment.process:type_name -> gateway_protocol.ProcessMetadata
-	42, // 26: gateway_protocol.Deployment.decision:type_name -> gateway_protocol.DecisionMetadata
-	43, // 27: gateway_protocol.Deployment.decisionRequirements:type_name -> gateway_protocol.DecisionRequirementsMetadata
-	44, // 28: gateway_protocol.Deployment.form:type_name -> gateway_protocol.FormMetadata
-	55, // 29: gateway_protocol.TopologyResponse.brokers:type_name -> gateway_protocol.BrokerInfo
-	56, // 30: gateway_protocol.BrokerInfo.partitions:type_name -> gateway_protocol.Partition
-	4,  // 31: gateway_protocol.Partition.role:type_name -> gateway_protocol.Partition.PartitionBrokerRole
-	5,  // 32: gateway_protocol.Partition.health:type_name -> gateway_protocol.Partition.PartitionBrokerHealth
-	80, // 33: gateway_protocol.SetVariablesRequest.variablesMetadata:type_name -> gateway_protocol.SetVariablesRequest.VariablesMetadataEntry
-	81, // 34: gateway_protocol.ModifyProcessInstanceRequest.activateInstructions:type_name -> gateway_protocol.ModifyProcessInstanceRequest.ActivateInstruction
-	83, // 35: gateway_protocol.ModifyProcessInstanceRequest.terminateInstructions:type_name -> gateway_protocol.ModifyProcessInstanceRequest.TerminateInstruction
-	84, // 36: gateway_protocol.ModifyProcessInstanceRequest.moveInstructions:type_name -> gateway_protocol.ModifyProcessInstanceRequest.MoveInstruction
-	85, // 37: gateway_protocol.MigrateProcessInstanceRequest.migrationPlan:type_name -> gateway_protocol.MigrateProcessInstanceRequest.MigrationPlan
-	73, // 38: gateway_protocol.DeleteResourceResponse.batchOperation:type_name -> gateway_protocol.BatchOperationCreatedResult
-	6,  // 39: gateway_protocol.BatchOperationCreatedResult.batchOperationType:type_name -> gateway_protocol.BatchOperationCreatedResult.BatchOperationTypeEnum
-	77, // 40: gateway_protocol.EvaluateConditionalResponse.processInstances:type_name -> gateway_protocol.ProcessInstanceReference
-	21, // 41: gateway_protocol.CreateProcessInstanceRequest.VariablesMetadataEntry.value:type_name -> gateway_protocol.VariableMetadata
-	21, // 42: gateway_protocol.SetVariablesRequest.VariablesMetadataEntry.value:type_name -> gateway_protocol.VariableMetadata
-	82, // 43: gateway_protocol.ModifyProcessInstanceRequest.ActivateInstruction.variableInstructions:type_name -> gateway_protocol.ModifyProcessInstanceRequest.VariableInstruction
-	82, // 44: gateway_protocol.ModifyProcessInstanceRequest.MoveInstruction.variableInstructions:type_name -> gateway_protocol.ModifyProcessInstanceRequest.VariableInstruction
-	86, // 45: gateway_protocol.MigrateProcessInstanceRequest.MigrationPlan.mappingInstructions:type_name -> gateway_protocol.MigrateProcessInstanceRequest.MappingInstruction
-	8,  // 46: gateway_protocol.Gateway.ActivateJobs:input_type -> gateway_protocol.ActivateJobsRequest
-	7,  // 47: gateway_protocol.Gateway.StreamActivatedJobs:input_type -> gateway_protocol.StreamActivatedJobsRequest
-	12, // 48: gateway_protocol.Gateway.CancelProcessInstance:input_type -> gateway_protocol.CancelProcessInstanceRequest
-	14, // 49: gateway_protocol.Gateway.CompleteJob:input_type -> gateway_protocol.CompleteJobRequest
-	20, // 50: gateway_protocol.Gateway.CreateProcessInstance:input_type -> gateway_protocol.CreateProcessInstanceRequest
-	26, // 51: gateway_protocol.Gateway.CreateProcessInstanceWithResult:input_type -> gateway_protocol.CreateProcessInstanceWithResultRequest
-	28, // 52: gateway_protocol.Gateway.EvaluateDecision:input_type -> gateway_protocol.EvaluateDecisionRequest
-	34, // 53: gateway_protocol.Gateway.DeployProcess:input_type -> gateway_protocol.DeployProcessRequest
-	37, // 54: gateway_protocol.Gateway.DeployResource:input_type -> gateway_protocol.DeployResourceRequest
-	45, // 55: gateway_protocol.Gateway.FailJob:input_type -> gateway_protocol.FailJobRequest
-	47, // 56: gateway_protocol.Gateway.ThrowError:input_type -> gateway_protocol.ThrowErrorRequest
-	49, // 57: gateway_protocol.Gateway.PublishMessage:input_type -> gateway_protocol.PublishMessageRequest
-	51, // 58: gateway_protocol.Gateway.ResolveIncident:input_type -> gateway_protocol.ResolveIncidentRequest
-	63, // 59: gateway_protocol.Gateway.SetVariables:input_type -> gateway_protocol.SetVariablesRequest
-	53, // 60: gateway_protocol.Gateway.Topology:input_type -> gateway_protocol.TopologyRequest
-	57, // 61: gateway_protocol.Gateway.UpdateJobRetries:input_type -> gateway_protocol.UpdateJobRetriesRequest
-	65, // 62: gateway_protocol.Gateway.ModifyProcessInstance:input_type -> gateway_protocol.ModifyProcessInstanceRequest
-	67, // 63: gateway_protocol.Gateway.MigrateProcessInstance:input_type -> gateway_protocol.MigrateProcessInstanceRequest
-	69, // 64: gateway_protocol.Gateway.AssignProcessInstanceBusinessId:input_type -> gateway_protocol.AssignProcessInstanceBusinessIdRequest
-	59, // 65: gateway_protocol.Gateway.UpdateJobTimeout:input_type -> gateway_protocol.UpdateJobTimeoutRequest
-	61, // 66: gateway_protocol.Gateway.UpdateJobPriority:input_type -> gateway_protocol.UpdateJobPriorityRequest
-	71, // 67: gateway_protocol.Gateway.DeleteResource:input_type -> gateway_protocol.DeleteResourceRequest
-	74, // 68: gateway_protocol.Gateway.BroadcastSignal:input_type -> gateway_protocol.BroadcastSignalRequest
-	76, // 69: gateway_protocol.Gateway.EvaluateConditional:input_type -> gateway_protocol.EvaluateConditionalRequest
-	9,  // 70: gateway_protocol.Gateway.ActivateJobs:output_type -> gateway_protocol.ActivateJobsResponse
-	10, // 71: gateway_protocol.Gateway.StreamActivatedJobs:output_type -> gateway_protocol.ActivatedJob
-	13, // 72: gateway_protocol.Gateway.CancelProcessInstance:output_type -> gateway_protocol.CancelProcessInstanceResponse
-	19, // 73: gateway_protocol.Gateway.CompleteJob:output_type -> gateway_protocol.CompleteJobResponse
-	25, // 74: gateway_protocol.Gateway.CreateProcessInstance:output_type -> gateway_protocol.CreateProcessInstanceResponse
-	27, // 75: gateway_protocol.Gateway.CreateProcessInstanceWithResult:output_type -> gateway_protocol.CreateProcessInstanceWithResultResponse
-	29, // 76: gateway_protocol.Gateway.EvaluateDecision:output_type -> gateway_protocol.EvaluateDecisionResponse
-	36, // 77: gateway_protocol.Gateway.DeployProcess:output_type -> gateway_protocol.DeployProcessResponse
-	39, // 78: gateway_protocol.Gateway.DeployResource:output_type -> gateway_protocol.DeployResourceResponse
-	46, // 79: gateway_protocol.Gateway.FailJob:output_type -> gateway_protocol.FailJobResponse
-	48, // 80: gateway_protocol.Gateway.ThrowError:output_type -> gateway_protocol.ThrowErrorResponse
-	50, // 81: gateway_protocol.Gateway.PublishMessage:output_type -> gateway_protocol.PublishMessageResponse
-	52, // 82: gateway_protocol.Gateway.ResolveIncident:output_type -> gateway_protocol.ResolveIncidentResponse
-	64, // 83: gateway_protocol.Gateway.SetVariables:output_type -> gateway_protocol.SetVariablesResponse
-	54, // 84: gateway_protocol.Gateway.Topology:output_type -> gateway_protocol.TopologyResponse
-	58, // 85: gateway_protocol.Gateway.UpdateJobRetries:output_type -> gateway_protocol.UpdateJobRetriesResponse
-	66, // 86: gateway_protocol.Gateway.ModifyProcessInstance:output_type -> gateway_protocol.ModifyProcessInstanceResponse
-	68, // 87: gateway_protocol.Gateway.MigrateProcessInstance:output_type -> gateway_protocol.MigrateProcessInstanceResponse
-	70, // 88: gateway_protocol.Gateway.AssignProcessInstanceBusinessId:output_type -> gateway_protocol.AssignProcessInstanceBusinessIdResponse
-	60, // 89: gateway_protocol.Gateway.UpdateJobTimeout:output_type -> gateway_protocol.UpdateJobTimeoutResponse
-	62, // 90: gateway_protocol.Gateway.UpdateJobPriority:output_type -> gateway_protocol.UpdateJobPriorityResponse
-	72, // 91: gateway_protocol.Gateway.DeleteResource:output_type -> gateway_protocol.DeleteResourceResponse
-	75, // 92: gateway_protocol.Gateway.BroadcastSignal:output_type -> gateway_protocol.BroadcastSignalResponse
-	78, // 93: gateway_protocol.Gateway.EvaluateConditional:output_type -> gateway_protocol.EvaluateConditionalResponse
-	70, // [70:94] is the sub-list for method output_type
-	46, // [46:70] is the sub-list for method input_type
-	46, // [46:46] is the sub-list for extension type_name
-	46, // [46:46] is the sub-list for extension extendee
-	0,  // [0:46] is the sub-list for field type_name
+	24, // 13: gateway_protocol.ProcessInstanceCreationRuntimeInstruction.terminate:type_name -> gateway_protocol.TerminateProcessInstanceInstruction
+	21, // 14: gateway_protocol.CreateProcessInstanceWithResultRequest.request:type_name -> gateway_protocol.CreateProcessInstanceRequest
+	30, // 15: gateway_protocol.EvaluateDecisionResponse.evaluatedDecisions:type_name -> gateway_protocol.EvaluatedDecision
+	33, // 16: gateway_protocol.EvaluatedDecision.matchedRules:type_name -> gateway_protocol.MatchedDecisionRule
+	31, // 17: gateway_protocol.EvaluatedDecision.evaluatedInputs:type_name -> gateway_protocol.EvaluatedDecisionInput
+	32, // 18: gateway_protocol.MatchedDecisionRule.evaluatedOutputs:type_name -> gateway_protocol.EvaluatedDecisionOutput
+	35, // 19: gateway_protocol.DeployProcessRequest.processes:type_name -> gateway_protocol.ProcessRequestObject
+	41, // 20: gateway_protocol.DeployProcessResponse.processes:type_name -> gateway_protocol.ProcessMetadata
+	38, // 21: gateway_protocol.DeployResourceRequest.resources:type_name -> gateway_protocol.Resource
+	40, // 22: gateway_protocol.DeployResourceResponse.deployments:type_name -> gateway_protocol.Deployment
+	41, // 23: gateway_protocol.Deployment.process:type_name -> gateway_protocol.ProcessMetadata
+	42, // 24: gateway_protocol.Deployment.decision:type_name -> gateway_protocol.DecisionMetadata
+	43, // 25: gateway_protocol.Deployment.decisionRequirements:type_name -> gateway_protocol.DecisionRequirementsMetadata
+	44, // 26: gateway_protocol.Deployment.form:type_name -> gateway_protocol.FormMetadata
+	55, // 27: gateway_protocol.TopologyResponse.brokers:type_name -> gateway_protocol.BrokerInfo
+	56, // 28: gateway_protocol.BrokerInfo.partitions:type_name -> gateway_protocol.Partition
+	3,  // 29: gateway_protocol.Partition.role:type_name -> gateway_protocol.Partition.PartitionBrokerRole
+	4,  // 30: gateway_protocol.Partition.health:type_name -> gateway_protocol.Partition.PartitionBrokerHealth
+	83, // 31: gateway_protocol.ModifyProcessInstanceRequest.activateInstructions:type_name -> gateway_protocol.ModifyProcessInstanceRequest.ActivateInstruction
+	85, // 32: gateway_protocol.ModifyProcessInstanceRequest.terminateInstructions:type_name -> gateway_protocol.ModifyProcessInstanceRequest.TerminateInstruction
+	86, // 33: gateway_protocol.ModifyProcessInstanceRequest.moveInstructions:type_name -> gateway_protocol.ModifyProcessInstanceRequest.MoveInstruction
+	87, // 34: gateway_protocol.MigrateProcessInstanceRequest.migrationPlan:type_name -> gateway_protocol.MigrateProcessInstanceRequest.MigrationPlan
+	89, // 35: gateway_protocol.SuspendProcessDefinitionResponse.processDefinitions:type_name -> gateway_protocol.SuspendProcessDefinitionResponse.ProcessDefinitionVersion
+	90, // 36: gateway_protocol.ResumeProcessDefinitionResponse.processDefinitions:type_name -> gateway_protocol.ResumeProcessDefinitionResponse.ProcessDefinitionVersion
+	77, // 37: gateway_protocol.DeleteResourceResponse.batchOperation:type_name -> gateway_protocol.BatchOperationCreatedResult
+	7,  // 38: gateway_protocol.BatchOperationCreatedResult.batchOperationType:type_name -> gateway_protocol.BatchOperationCreatedResult.BatchOperationTypeEnum
+	81, // 39: gateway_protocol.EvaluateConditionalResponse.processInstances:type_name -> gateway_protocol.ProcessInstanceReference
+	84, // 40: gateway_protocol.ModifyProcessInstanceRequest.ActivateInstruction.variableInstructions:type_name -> gateway_protocol.ModifyProcessInstanceRequest.VariableInstruction
+	84, // 41: gateway_protocol.ModifyProcessInstanceRequest.MoveInstruction.variableInstructions:type_name -> gateway_protocol.ModifyProcessInstanceRequest.VariableInstruction
+	88, // 42: gateway_protocol.MigrateProcessInstanceRequest.MigrationPlan.mappingInstructions:type_name -> gateway_protocol.MigrateProcessInstanceRequest.MappingInstruction
+	5,  // 43: gateway_protocol.SuspendProcessDefinitionResponse.ProcessDefinitionVersion.outcome:type_name -> gateway_protocol.SuspendProcessDefinitionResponse.ProcessDefinitionVersion.Outcome
+	6,  // 44: gateway_protocol.ResumeProcessDefinitionResponse.ProcessDefinitionVersion.outcome:type_name -> gateway_protocol.ResumeProcessDefinitionResponse.ProcessDefinitionVersion.Outcome
+	9,  // 45: gateway_protocol.Gateway.ActivateJobs:input_type -> gateway_protocol.ActivateJobsRequest
+	8,  // 46: gateway_protocol.Gateway.StreamActivatedJobs:input_type -> gateway_protocol.StreamActivatedJobsRequest
+	13, // 47: gateway_protocol.Gateway.CancelProcessInstance:input_type -> gateway_protocol.CancelProcessInstanceRequest
+	15, // 48: gateway_protocol.Gateway.CompleteJob:input_type -> gateway_protocol.CompleteJobRequest
+	21, // 49: gateway_protocol.Gateway.CreateProcessInstance:input_type -> gateway_protocol.CreateProcessInstanceRequest
+	26, // 50: gateway_protocol.Gateway.CreateProcessInstanceWithResult:input_type -> gateway_protocol.CreateProcessInstanceWithResultRequest
+	28, // 51: gateway_protocol.Gateway.EvaluateDecision:input_type -> gateway_protocol.EvaluateDecisionRequest
+	34, // 52: gateway_protocol.Gateway.DeployProcess:input_type -> gateway_protocol.DeployProcessRequest
+	37, // 53: gateway_protocol.Gateway.DeployResource:input_type -> gateway_protocol.DeployResourceRequest
+	45, // 54: gateway_protocol.Gateway.FailJob:input_type -> gateway_protocol.FailJobRequest
+	47, // 55: gateway_protocol.Gateway.ThrowError:input_type -> gateway_protocol.ThrowErrorRequest
+	49, // 56: gateway_protocol.Gateway.PublishMessage:input_type -> gateway_protocol.PublishMessageRequest
+	51, // 57: gateway_protocol.Gateway.ResolveIncident:input_type -> gateway_protocol.ResolveIncidentRequest
+	63, // 58: gateway_protocol.Gateway.SetVariables:input_type -> gateway_protocol.SetVariablesRequest
+	53, // 59: gateway_protocol.Gateway.Topology:input_type -> gateway_protocol.TopologyRequest
+	57, // 60: gateway_protocol.Gateway.UpdateJobRetries:input_type -> gateway_protocol.UpdateJobRetriesRequest
+	65, // 61: gateway_protocol.Gateway.ModifyProcessInstance:input_type -> gateway_protocol.ModifyProcessInstanceRequest
+	67, // 62: gateway_protocol.Gateway.MigrateProcessInstance:input_type -> gateway_protocol.MigrateProcessInstanceRequest
+	69, // 63: gateway_protocol.Gateway.AssignProcessInstanceBusinessId:input_type -> gateway_protocol.AssignProcessInstanceBusinessIdRequest
+	71, // 64: gateway_protocol.Gateway.SuspendProcessDefinition:input_type -> gateway_protocol.SuspendProcessDefinitionRequest
+	73, // 65: gateway_protocol.Gateway.ResumeProcessDefinition:input_type -> gateway_protocol.ResumeProcessDefinitionRequest
+	59, // 66: gateway_protocol.Gateway.UpdateJobTimeout:input_type -> gateway_protocol.UpdateJobTimeoutRequest
+	61, // 67: gateway_protocol.Gateway.UpdateJobPriority:input_type -> gateway_protocol.UpdateJobPriorityRequest
+	75, // 68: gateway_protocol.Gateway.DeleteResource:input_type -> gateway_protocol.DeleteResourceRequest
+	78, // 69: gateway_protocol.Gateway.BroadcastSignal:input_type -> gateway_protocol.BroadcastSignalRequest
+	80, // 70: gateway_protocol.Gateway.EvaluateConditional:input_type -> gateway_protocol.EvaluateConditionalRequest
+	10, // 71: gateway_protocol.Gateway.ActivateJobs:output_type -> gateway_protocol.ActivateJobsResponse
+	11, // 72: gateway_protocol.Gateway.StreamActivatedJobs:output_type -> gateway_protocol.ActivatedJob
+	14, // 73: gateway_protocol.Gateway.CancelProcessInstance:output_type -> gateway_protocol.CancelProcessInstanceResponse
+	20, // 74: gateway_protocol.Gateway.CompleteJob:output_type -> gateway_protocol.CompleteJobResponse
+	25, // 75: gateway_protocol.Gateway.CreateProcessInstance:output_type -> gateway_protocol.CreateProcessInstanceResponse
+	27, // 76: gateway_protocol.Gateway.CreateProcessInstanceWithResult:output_type -> gateway_protocol.CreateProcessInstanceWithResultResponse
+	29, // 77: gateway_protocol.Gateway.EvaluateDecision:output_type -> gateway_protocol.EvaluateDecisionResponse
+	36, // 78: gateway_protocol.Gateway.DeployProcess:output_type -> gateway_protocol.DeployProcessResponse
+	39, // 79: gateway_protocol.Gateway.DeployResource:output_type -> gateway_protocol.DeployResourceResponse
+	46, // 80: gateway_protocol.Gateway.FailJob:output_type -> gateway_protocol.FailJobResponse
+	48, // 81: gateway_protocol.Gateway.ThrowError:output_type -> gateway_protocol.ThrowErrorResponse
+	50, // 82: gateway_protocol.Gateway.PublishMessage:output_type -> gateway_protocol.PublishMessageResponse
+	52, // 83: gateway_protocol.Gateway.ResolveIncident:output_type -> gateway_protocol.ResolveIncidentResponse
+	64, // 84: gateway_protocol.Gateway.SetVariables:output_type -> gateway_protocol.SetVariablesResponse
+	54, // 85: gateway_protocol.Gateway.Topology:output_type -> gateway_protocol.TopologyResponse
+	58, // 86: gateway_protocol.Gateway.UpdateJobRetries:output_type -> gateway_protocol.UpdateJobRetriesResponse
+	66, // 87: gateway_protocol.Gateway.ModifyProcessInstance:output_type -> gateway_protocol.ModifyProcessInstanceResponse
+	68, // 88: gateway_protocol.Gateway.MigrateProcessInstance:output_type -> gateway_protocol.MigrateProcessInstanceResponse
+	70, // 89: gateway_protocol.Gateway.AssignProcessInstanceBusinessId:output_type -> gateway_protocol.AssignProcessInstanceBusinessIdResponse
+	72, // 90: gateway_protocol.Gateway.SuspendProcessDefinition:output_type -> gateway_protocol.SuspendProcessDefinitionResponse
+	74, // 91: gateway_protocol.Gateway.ResumeProcessDefinition:output_type -> gateway_protocol.ResumeProcessDefinitionResponse
+	60, // 92: gateway_protocol.Gateway.UpdateJobTimeout:output_type -> gateway_protocol.UpdateJobTimeoutResponse
+	62, // 93: gateway_protocol.Gateway.UpdateJobPriority:output_type -> gateway_protocol.UpdateJobPriorityResponse
+	76, // 94: gateway_protocol.Gateway.DeleteResource:output_type -> gateway_protocol.DeleteResourceResponse
+	79, // 95: gateway_protocol.Gateway.BroadcastSignal:output_type -> gateway_protocol.BroadcastSignalResponse
+	82, // 96: gateway_protocol.Gateway.EvaluateConditional:output_type -> gateway_protocol.EvaluateConditionalResponse
+	71, // [71:97] is the sub-list for method output_type
+	45, // [45:71] is the sub-list for method input_type
+	45, // [45:45] is the sub-list for extension type_name
+	45, // [45:45] is the sub-list for extension extendee
+	0,  // [0:45] is the sub-list for field type_name
 }
 
 func init() { file_gateway_proto_init() }
@@ -6815,36 +7311,41 @@ func file_gateway_proto_init() {
 	file_gateway_proto_msgTypes[8].OneofWrappers = []any{}
 	file_gateway_proto_msgTypes[9].OneofWrappers = []any{}
 	file_gateway_proto_msgTypes[13].OneofWrappers = []any{}
-	file_gateway_proto_msgTypes[16].OneofWrappers = []any{
+	file_gateway_proto_msgTypes[15].OneofWrappers = []any{
 		(*ProcessInstanceCreationRuntimeInstruction_Terminate)(nil),
 	}
-	file_gateway_proto_msgTypes[18].OneofWrappers = []any{}
-	file_gateway_proto_msgTypes[20].OneofWrappers = []any{}
-	file_gateway_proto_msgTypes[33].OneofWrappers = []any{
+	file_gateway_proto_msgTypes[17].OneofWrappers = []any{}
+	file_gateway_proto_msgTypes[19].OneofWrappers = []any{}
+	file_gateway_proto_msgTypes[32].OneofWrappers = []any{
 		(*Deployment_Process)(nil),
 		(*Deployment_Decision)(nil),
 		(*Deployment_DecisionRequirements)(nil),
 		(*Deployment_Form)(nil),
 	}
-	file_gateway_proto_msgTypes[38].OneofWrappers = []any{}
-	file_gateway_proto_msgTypes[40].OneofWrappers = []any{}
-	file_gateway_proto_msgTypes[42].OneofWrappers = []any{}
-	file_gateway_proto_msgTypes[44].OneofWrappers = []any{}
-	file_gateway_proto_msgTypes[50].OneofWrappers = []any{}
-	file_gateway_proto_msgTypes[52].OneofWrappers = []any{}
-	file_gateway_proto_msgTypes[54].OneofWrappers = []any{}
-	file_gateway_proto_msgTypes[56].OneofWrappers = []any{}
-	file_gateway_proto_msgTypes[58].OneofWrappers = []any{}
-	file_gateway_proto_msgTypes[60].OneofWrappers = []any{}
+	file_gateway_proto_msgTypes[33].OneofWrappers = []any{}
+	file_gateway_proto_msgTypes[37].OneofWrappers = []any{}
+	file_gateway_proto_msgTypes[39].OneofWrappers = []any{}
+	file_gateway_proto_msgTypes[41].OneofWrappers = []any{}
+	file_gateway_proto_msgTypes[43].OneofWrappers = []any{}
+	file_gateway_proto_msgTypes[49].OneofWrappers = []any{}
+	file_gateway_proto_msgTypes[51].OneofWrappers = []any{}
+	file_gateway_proto_msgTypes[53].OneofWrappers = []any{}
+	file_gateway_proto_msgTypes[55].OneofWrappers = []any{}
+	file_gateway_proto_msgTypes[57].OneofWrappers = []any{}
+	file_gateway_proto_msgTypes[59].OneofWrappers = []any{}
+	file_gateway_proto_msgTypes[63].OneofWrappers = []any{}
 	file_gateway_proto_msgTypes[64].OneofWrappers = []any{}
-	file_gateway_proto_msgTypes[69].OneofWrappers = []any{}
+	file_gateway_proto_msgTypes[65].OneofWrappers = []any{}
+	file_gateway_proto_msgTypes[66].OneofWrappers = []any{}
+	file_gateway_proto_msgTypes[67].OneofWrappers = []any{}
+	file_gateway_proto_msgTypes[72].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_gateway_proto_rawDesc), len(file_gateway_proto_rawDesc)),
-			NumEnums:      7,
-			NumMessages:   80,
+			NumEnums:      8,
+			NumMessages:   83,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
