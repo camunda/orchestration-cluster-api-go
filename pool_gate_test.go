@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -440,3 +441,38 @@ func TestPoolGateGrowPublishesTransportFirst(t *testing.T) {
 type nopConn struct{ net.Conn }
 
 func (nopConn) Close() error { return nil }
+
+// A base transport that already offers "h2" over ALPN must still speak
+// HTTP/1.1 to an HTTP/2-capable TLS server once the gate pins HTTP/1.1.
+func TestPoolGateTLSStripsH2FromALPN(t *testing.T) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, r.Proto)
+	}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	defer srv.Close()
+
+	base := srv.Client().Transport.(*http.Transport).Clone()
+	shared := base.TLSClientConfig
+	if !slices.Contains(shared.NextProtos, "h2") {
+		t.Fatalf("precondition: base NextProtos=%v lacks h2", shared.NextProtos)
+	}
+	gate := newPoolGate(nil, LiveClock{}, 4, PoolOverflowFailFast, 0)
+	st := newSizedTransport(base, gate, false, false)
+	gate.base = st
+	if !slices.Contains(shared.NextProtos, "h2") {
+		t.Fatal("caller's TLS config was mutated")
+	}
+	if got := st.transport().TLSClientConfig.NextProtos; !slices.Equal(got, []string{"http/1.1"}) {
+		t.Fatalf("NextProtos = %v, want [http/1.1]", got)
+	}
+	resp, err := (&http.Client{Transport: gate}).Get(srv.URL)
+	if err != nil {
+		t.Fatalf("GET over TLS: %v", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.ProtoMajor != 1 || string(body) != "HTTP/1.1" {
+		t.Fatalf("proto = %s, server saw %q; want HTTP/1.1", resp.Proto, body)
+	}
+}

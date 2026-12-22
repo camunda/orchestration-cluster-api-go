@@ -419,6 +419,16 @@ func newSizedTransport(tr *http.Transport, gate *poolGate, fixedIdle, fixedIdleP
 	// the connection accounting matches the wire.
 	tr.ForceAttemptHTTP2 = false
 	tr.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
+	// Disabling the HTTP/2 handler does not stop ALPN from offering "h2": a
+	// transport cloned after HTTP/2 was initialized carries it in NextProtos,
+	// and a server could then negotiate HTTP/2 and receive HTTP/1.1. Offer
+	// HTTP/1.1 only, on a copy so a caller-shared config is never mutated.
+	if tr.TLSClientConfig != nil {
+		tr.TLSClientConfig = tr.TLSClientConfig.Clone()
+	} else {
+		tr.TLSClientConfig = &tls.Config{}
+	}
+	tr.TLSClientConfig.NextProtos = []string{"http/1.1"}
 	tr.MaxConnsPerHost = gate.snapshot().Connections
 	s.cur.Store(tr)
 	return s
