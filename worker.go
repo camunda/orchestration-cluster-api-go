@@ -861,6 +861,13 @@ func (c *CamundaClient) restAck(ctx context.Context, job *Job, vars map[string]a
 // debug record follows; a command sent through any other call (for example
 // the generated CompleteJob) is logged here, once, with its aggregated outcome.
 func (c *CamundaClient) logOwnJobCommandErr(job *Job, jce *jobCommandError) {
+	if jce.possiblyApplied && !jce.logged {
+		// A synthesized unknown outcome no trace warning covers (for example
+		// an untraced raw request error behind a truncated adapter walk):
+		// warn once, and still send no automatic command.
+		c.logJobCommandFailure(jce.command, job.key, jobCommandUnknown, jce.attempts, jce.err)
+		return
+	}
 	if jce.possiblyApplied {
 		c.logger.Debug("skipping the automatic job command: the handler already sent "+jce.command+" for this job",
 			"job", job.key, "handlerError", jce.err)
@@ -1166,7 +1173,7 @@ func (c *CamundaClient) ownAmbiguousAdapter(err error, cands []error, job *Job, 
 	_, rawOwn := ownJobCommandErr(c.markUntracedJobCommandErr(err, &anyLease), &anyLease)
 	if traced || rawOwn || (errors.As(err, &jce) && jce != nil && jce.jobKey == job.key) {
 		return &jobCommandError{command: "job command", jobKey: job.key, leaseToken: job.leaseToken, err: err,
-			unknown: true, possiblyApplied: true}, true
+			unknown: true, possiblyApplied: true, logged: traced}, true
 	}
 	return nil, false
 }

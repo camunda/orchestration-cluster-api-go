@@ -13,6 +13,7 @@ import (
 	"time"
 
 	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/diag"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
 )
 
@@ -543,6 +544,14 @@ func TestBudgetExhaustedRawRequestJoinFailsClosed(t *testing.T) {
 	if !ok || !jce.unknown || !jce.possiblyApplied {
 		t.Fatalf("incomplete raw-request attribution did not fail closed: %T %+v", marked, jce)
 	}
+	// restAck sends nothing, but warns that the outcome is unknown: no trace
+	// warning covers an untraced raw request error.
+	buf := &syncBuffer{}
+	c.logger = diag.New(diag.LevelTrace, buf, fixedNow{})
+	c.restAck(context.Background(), job, nil, marked, JobCommandRetryConfig{})
+	if out := buf.String(); !strings.Contains(out, "outcome unknown") {
+		t.Fatalf("log = %q, want an unknown-outcome warning", out)
+	}
 }
 
 // tokenSDKRequestError is a raw request error that records its lease token.
@@ -552,3 +561,8 @@ type tokenSDKRequestError struct {
 }
 
 func (e *tokenSDKRequestError) SDKRequestLeaseToken() (string, bool) { return e.token, true }
+
+// fixedNow is a diag.Clock for log assertions.
+type fixedNow struct{}
+
+func (fixedNow) Now() time.Time { return time.Unix(0, 0) }
