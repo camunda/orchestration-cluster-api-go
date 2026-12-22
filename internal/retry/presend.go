@@ -52,6 +52,27 @@ func MarkPreSend(err error) error {
 	return &preSendError{err: err}
 }
 
+// terminalPreSendError is a pre-send error that must not be retried (e.g. the
+// transport pool rejected the call under its overflow policy).
+type terminalPreSendError struct{ preSendError }
+
+func (e *terminalPreSendError) Terminal() bool { return true }
+
+// MarkTerminalPreSend wraps err as never sent and not retryable. A nil err
+// stays nil.
+func MarkTerminalPreSend(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &terminalPreSendError{preSendError{err: err}}
+}
+
+// IsTerminalError reports whether err was marked as not retryable.
+func IsTerminalError(err error) bool {
+	var t interface{ Terminal() bool }
+	return errors.As(err, &t) && t.Terminal()
+}
+
 // PreSendTracer is the innermost RoundTripper layer: it traces connection
 // acquisition and the request write (httptrace GetConn/GotConn/WroteRequest)
 // and, when the round trip fails before any request header was written (dial,

@@ -615,6 +615,7 @@ def _render_type_section(
 # exactly one API reference page.
 CLIENT_TYPES = ["CamundaClient"]
 CONFIGURATION_TYPES = [
+    "PoolOverflow",
     "Config",
     "ConfigField",
     "Option",
@@ -639,6 +640,7 @@ WORKER_TYPES = [
     "JobCompletionHandler",
 ]
 RUNTIME_TYPES = [
+    "CallTiming",
     "APIError",
     "ResponseBodyError",
     "OutcomeUnknownError",

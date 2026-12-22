@@ -59,6 +59,12 @@ var (
 	// fail, or throw an error for the job with no token, so the engine could not fence
 	// the command against a superseded activation. The caller asked for fencing and
 	// would not be getting it, which is worth failing over rather than logging.
+	// ErrTransportPoolFull indicates a REST call was not admitted by the
+	// kernel transport pool: it was at its in-flight cap and the overflow
+	// policy is FAIL_FAST, or BLOCK and the call waited PoolMaxWait. The call
+	// was never sent.
+	ErrTransportPoolFull = errors.New("camunda: transport pool at capacity; call not sent")
+
 	ErrLeaseNotHonored = errors.New("camunda: activation requested a job lease but the server returned no lease token")
 
 	// ErrTerminalCommandRefused is returned, with nothing sent, when a job
