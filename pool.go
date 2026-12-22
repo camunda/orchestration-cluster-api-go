@@ -379,8 +379,11 @@ func (d *callDials) getConn() {
 }
 
 // awaitSetup holds the call's admission for a dialed socket until net/http
-// hands it to the call or it closes, whichever is first.
-func (d *callDials) awaitSetup(pc *poolConn, epoch int) {
+// hands it to the call or it closes, whichever is first. It reports false
+// when the dial was abandoned (the acquisition already got another socket, or
+// the call ended): pc is then closed, its admission hold already released, and
+// the dial must fail rather than hand net/http a closed socket.
+func (d *callDials) awaitSetup(pc *poolConn, epoch int) bool {
 	var once sync.Once
 	fin := func() { once.Do(d.finish) }
 	// Set before pc is published to setup, where a concurrent gotConn or
@@ -400,9 +403,16 @@ func (d *callDials) awaitSetup(pc *poolConn, epoch int) {
 		// The acquisition already got another socket, or the call ended:
 		// this one would only sit in net/http's slot accounting, so drop
 		// it.
-		_ = pc.Close()
+		pc.handoff.CompareAndSwap(handoffSetup, handoffClosing)
+		_ = pc.Close() // runs its finisher once
+		return false
 	}
+	return true
 }
+
+// testHookAfterAwaitSetup, when set, runs between awaitSetup and the dial
+// wrapper's return (tests only).
+var testHookAfterAwaitSetup func()
 
 // dialStarted registers a running dial's cancel; it reports false (and the
 // dial must not run) once its acquisition was abandoned.
@@ -734,7 +744,17 @@ func (g *poolGate) trackConnections(tr *http.Transport) {
 			// The connection is not established until net/http's setup
 			// on it (TLS, CONNECT, SOCKS5) ended; hold admission until
 			// the call gets it or it closes.
-			d.awaitSetup(pc, epoch)
+			ok := d.awaitSetup(pc, epoch)
+			if ok && testHookAfterAwaitSetup != nil {
+				testHookAfterAwaitSetup()
+			}
+			// An abandonment can also land after awaitSetup registered pc
+			// and before this return; it closed pc (releasing the hold
+			// once), so never hand net/http that closed socket: net/http
+			// could deliver it to another waiting request.
+			if !ok || pc.closed.Load() {
+				return nil, errSpeculativeDialAbandoned
+			}
 		}
 		return pc, nil
 	}

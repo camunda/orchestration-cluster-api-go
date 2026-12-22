@@ -1045,3 +1045,129 @@ func TestPoolGateIdleCloseBeforeDialFails(t *testing.T) {
 		t.Fatalf("after failed redial: %+v", st)
 	}
 }
+
+// trackedDialer returns a transport whose dials report to g, with a base dial
+// that waits for release before connecting (ignoring cancellation, as a dial
+// net/http detached from its request can complete late).
+func trackedDialer(g *poolGate, release <-chan struct{}) *http.Transport {
+	tr := &http.Transport{}
+	var first atomic.Bool
+	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if first.CompareAndSwap(false, true) {
+			<-release
+		}
+		return (&net.Dialer{}).DialContext(context.Background(), network, addr)
+	}
+	g.trackConnections(tr)
+	return tr
+}
+
+func waitDialing(d *callDials) {
+	for {
+		d.mu.Lock()
+		n := len(d.dialing)
+		d.mu.Unlock()
+		if n == 1 {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// TestPoolGateAbandonedDialFailsInsteadOfReturningClosedSocket: a dial that
+// completes after its call ended fails with errSpeculativeDialAbandoned and
+// releases admission exactly once, both when the abandonment precedes
+// awaitSetup and when it lands after awaitSetup registered the socket.
+func TestPoolGateAbandonedDialFailsInsteadOfReturningClosedSocket(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	addr := srv.Listener.Addr().String()
+	for _, late := range []bool{false, true} {
+		g := newPoolGate(nil, LiveClock{}, 2, PoolOverflowFailFast, 0)
+		release := make(chan struct{})
+		tr := trackedDialer(g, release)
+		d := &callDials{}
+		ctx := context.WithValue(context.Background(), callDialsKey{}, d)
+		type res struct {
+			c   net.Conn
+			err error
+		}
+		out := make(chan res, 1)
+		if late {
+			testHookAfterAwaitSetup = d.end
+		}
+		go func() {
+			c, err := tr.DialContext(ctx, "tcp", addr)
+			out <- res{c, err}
+		}()
+		if !late {
+			waitDialing(d)
+			d.end()
+		}
+		close(release)
+		r := <-out
+		testHookAfterAwaitSetup = nil
+		if !errors.Is(r.err, errSpeculativeDialAbandoned) || r.c != nil {
+			t.Fatalf("late=%v: got (%v, %v), want errSpeculativeDialAbandoned", late, r.c, r.err)
+		}
+		d.mu.Lock()
+		running := d.running
+		d.mu.Unlock()
+		if running != 0 {
+			t.Fatalf("late=%v: running = %d, want 0 (released exactly once)", late, running)
+		}
+		released := 0
+		d.release(func() { released++ })
+		if released != 1 {
+			t.Fatalf("late=%v: admission not released", late)
+		}
+	}
+}
+
+// TestPoolGateLateAbandonedDialDoesNotFailWaitingRequest: a call's dial
+// completes after the call ended while another request waits for the host's
+// only connection slot; that request must get a working connection.
+func TestPoolGateLateAbandonedDialDoesNotFailWaitingRequest(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "ok")
+	}))
+	defer srv.Close()
+	g := newPoolGate(nil, LiveClock{}, 2, PoolOverflowFailFast, 0)
+	release := make(chan struct{})
+	tr := trackedDialer(g, release)
+	tr.MaxConnsPerHost = 1
+	defer tr.CloseIdleConnections()
+	hc := &http.Client{Transport: tr}
+
+	d := &callDials{}
+	actx, cancel := context.WithCancel(context.WithValue(context.Background(), callDialsKey{}, d))
+	aDone := make(chan struct{})
+	go func() {
+		defer close(aDone)
+		req, _ := http.NewRequestWithContext(actx, http.MethodGet, srv.URL, nil)
+		if resp, err := hc.Do(req); err == nil {
+			_ = resp.Body.Close()
+		}
+	}()
+	waitDialing(d)
+	bDone := make(chan error, 1)
+	go func() {
+		ctx, c := context.WithTimeout(context.Background(), 5*time.Second)
+		defer c()
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
+		resp, err := hc.Do(req)
+		if err == nil {
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+		}
+		bDone <- err
+	}()
+	time.Sleep(50 * time.Millisecond) // B queues for the host's slot
+	cancel()
+	<-aDone
+	d.end()
+	close(release)
+	if err := <-bDone; err != nil {
+		t.Fatalf("waiting request failed: %v", err)
+	}
+}
