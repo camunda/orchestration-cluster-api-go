@@ -320,25 +320,25 @@ func (o CaseFilter) MarshalJSON() ([]byte, error) {
 
 func (o CaseFilter) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.CaseKey) {
+	if !IsNil(o.CaseKey) && !isUnsetOnWire(o.CaseKey) {
 		toSerialize["caseKey"] = o.CaseKey
 	}
-	if !IsNil(o.ProcessInstanceKey) {
+	if !IsNil(o.ProcessInstanceKey) && !isUnsetOnWire(o.ProcessInstanceKey) {
 		toSerialize["processInstanceKey"] = o.ProcessInstanceKey
 	}
-	if !IsNil(o.ProcessDefinitionId) {
+	if !IsNil(o.ProcessDefinitionId) && !isUnsetOnWire(o.ProcessDefinitionId) {
 		toSerialize["processDefinitionId"] = o.ProcessDefinitionId
 	}
-	if !IsNil(o.TenantId) {
+	if !IsNil(o.TenantId) && !isUnsetOnWire(o.TenantId) {
 		toSerialize["tenantId"] = o.TenantId
 	}
-	if !IsNil(o.BusinessId) {
+	if !IsNil(o.BusinessId) && !isUnsetOnWire(o.BusinessId) {
 		toSerialize["businessId"] = o.BusinessId
 	}
-	if !IsNil(o.Title) {
+	if !IsNil(o.Title) && !isUnsetOnWire(o.Title) {
 		toSerialize["title"] = o.Title
 	}
-	if !IsNil(o.State) {
+	if !IsNil(o.State) && !isUnsetOnWire(o.State) {
 		toSerialize["state"] = o.State
 	}
 	if !IsNil(o.Stages) {
@@ -381,4 +381,14 @@ func (v NullableCaseFilter) MarshalJSON() ([]byte, error) {
 func (v *NullableCaseFilter) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *CaseFilter) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }

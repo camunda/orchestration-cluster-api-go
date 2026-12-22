@@ -185,3 +185,9 @@ func (v *NullableIncidentErrorTypeFilterProperty) UnmarshalJSON(src []byte) erro
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
 }
+
+// isUnsetOnWire reports whether no branch is set, so a parent omits the key
+// instead of sending `null` (orchestration-cluster-api-go#167).
+func (obj *IncidentErrorTypeFilterProperty) isUnsetOnWire() bool {
+	return obj == nil || obj.GetActualInstance() == nil
+}

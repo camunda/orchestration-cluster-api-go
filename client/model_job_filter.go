@@ -855,22 +855,22 @@ func (o JobFilter) ToMap() (map[string]interface{}, error) {
 	if o.Deadline.IsSet() {
 		toSerialize["deadline"] = o.Deadline.Get()
 	}
-	if !IsNil(o.DeniedReason) {
+	if !IsNil(o.DeniedReason) && !isUnsetOnWire(o.DeniedReason) {
 		toSerialize["deniedReason"] = o.DeniedReason
 	}
-	if !IsNil(o.ElementId) {
+	if !IsNil(o.ElementId) && !isUnsetOnWire(o.ElementId) {
 		toSerialize["elementId"] = o.ElementId
 	}
-	if !IsNil(o.ElementInstanceKey) {
+	if !IsNil(o.ElementInstanceKey) && !isUnsetOnWire(o.ElementInstanceKey) {
 		toSerialize["elementInstanceKey"] = o.ElementInstanceKey
 	}
-	if !IsNil(o.EndTime) {
+	if !IsNil(o.EndTime) && !isUnsetOnWire(o.EndTime) {
 		toSerialize["endTime"] = o.EndTime
 	}
-	if !IsNil(o.ErrorCode) {
+	if !IsNil(o.ErrorCode) && !isUnsetOnWire(o.ErrorCode) {
 		toSerialize["errorCode"] = o.ErrorCode
 	}
-	if !IsNil(o.ErrorMessage) {
+	if !IsNil(o.ErrorMessage) && !isUnsetOnWire(o.ErrorMessage) {
 		toSerialize["errorMessage"] = o.ErrorMessage
 	}
 	if !IsNil(o.HasFailedWithRetriesLeft) {
@@ -879,46 +879,46 @@ func (o JobFilter) ToMap() (map[string]interface{}, error) {
 	if o.IsDenied.IsSet() {
 		toSerialize["isDenied"] = o.IsDenied.Get()
 	}
-	if !IsNil(o.JobKey) {
+	if !IsNil(o.JobKey) && !isUnsetOnWire(o.JobKey) {
 		toSerialize["jobKey"] = o.JobKey
 	}
-	if !IsNil(o.Kind) {
+	if !IsNil(o.Kind) && !isUnsetOnWire(o.Kind) {
 		toSerialize["kind"] = o.Kind
 	}
-	if !IsNil(o.ListenerEventType) {
+	if !IsNil(o.ListenerEventType) && !isUnsetOnWire(o.ListenerEventType) {
 		toSerialize["listenerEventType"] = o.ListenerEventType
 	}
-	if !IsNil(o.Priority) {
+	if !IsNil(o.Priority) && !isUnsetOnWire(o.Priority) {
 		toSerialize["priority"] = o.Priority
 	}
-	if !IsNil(o.ProcessDefinitionId) {
+	if !IsNil(o.ProcessDefinitionId) && !isUnsetOnWire(o.ProcessDefinitionId) {
 		toSerialize["processDefinitionId"] = o.ProcessDefinitionId
 	}
-	if !IsNil(o.ProcessDefinitionKey) {
+	if !IsNil(o.ProcessDefinitionKey) && !isUnsetOnWire(o.ProcessDefinitionKey) {
 		toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey
 	}
-	if !IsNil(o.ProcessInstanceKey) {
+	if !IsNil(o.ProcessInstanceKey) && !isUnsetOnWire(o.ProcessInstanceKey) {
 		toSerialize["processInstanceKey"] = o.ProcessInstanceKey
 	}
-	if !IsNil(o.Retries) {
+	if !IsNil(o.Retries) && !isUnsetOnWire(o.Retries) {
 		toSerialize["retries"] = o.Retries
 	}
-	if !IsNil(o.State) {
+	if !IsNil(o.State) && !isUnsetOnWire(o.State) {
 		toSerialize["state"] = o.State
 	}
-	if !IsNil(o.TenantId) {
+	if !IsNil(o.TenantId) && !isUnsetOnWire(o.TenantId) {
 		toSerialize["tenantId"] = o.TenantId
 	}
-	if !IsNil(o.Type) {
+	if !IsNil(o.Type) && !isUnsetOnWire(o.Type) {
 		toSerialize["type"] = o.Type
 	}
-	if !IsNil(o.Worker) {
+	if !IsNil(o.Worker) && !isUnsetOnWire(o.Worker) {
 		toSerialize["worker"] = o.Worker
 	}
-	if !IsNil(o.CreationTime) {
+	if !IsNil(o.CreationTime) && !isUnsetOnWire(o.CreationTime) {
 		toSerialize["creationTime"] = o.CreationTime
 	}
-	if !IsNil(o.LastUpdateTime) {
+	if !IsNil(o.LastUpdateTime) && !isUnsetOnWire(o.LastUpdateTime) {
 		toSerialize["lastUpdateTime"] = o.LastUpdateTime
 	}
 	return toSerialize, nil
@@ -958,4 +958,14 @@ func (v NullableJobFilter) MarshalJSON() ([]byte, error) {
 func (v *NullableJobFilter) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *JobFilter) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }

@@ -116,10 +116,10 @@ func (o RoleFilterFields) MarshalJSON() ([]byte, error) {
 
 func (o RoleFilterFields) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.RoleId) {
+	if !IsNil(o.RoleId) && !isUnsetOnWire(o.RoleId) {
 		toSerialize["roleId"] = o.RoleId
 	}
-	if !IsNil(o.Name) {
+	if !IsNil(o.Name) && !isUnsetOnWire(o.Name) {
 		toSerialize["name"] = o.Name
 	}
 	return toSerialize, nil
@@ -159,4 +159,14 @@ func (v NullableRoleFilterFields) MarshalJSON() ([]byte, error) {
 func (v *NullableRoleFilterFields) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *RoleFilterFields) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }

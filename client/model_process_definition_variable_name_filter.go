@@ -82,7 +82,7 @@ func (o ProcessDefinitionVariableNameFilter) MarshalJSON() ([]byte, error) {
 
 func (o ProcessDefinitionVariableNameFilter) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.Name) {
+	if !IsNil(o.Name) && !isUnsetOnWire(o.Name) {
 		toSerialize["name"] = o.Name
 	}
 	return toSerialize, nil
@@ -122,4 +122,14 @@ func (v NullableProcessDefinitionVariableNameFilter) MarshalJSON() ([]byte, erro
 func (v *NullableProcessDefinitionVariableNameFilter) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *ProcessDefinitionVariableNameFilter) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }

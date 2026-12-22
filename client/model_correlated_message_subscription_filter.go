@@ -490,43 +490,43 @@ func (o CorrelatedMessageSubscriptionFilter) MarshalJSON() ([]byte, error) {
 
 func (o CorrelatedMessageSubscriptionFilter) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.BusinessId) {
+	if !IsNil(o.BusinessId) && !isUnsetOnWire(o.BusinessId) {
 		toSerialize["businessId"] = o.BusinessId
 	}
-	if !IsNil(o.CorrelationKey) {
+	if !IsNil(o.CorrelationKey) && !isUnsetOnWire(o.CorrelationKey) {
 		toSerialize["correlationKey"] = o.CorrelationKey
 	}
-	if !IsNil(o.CorrelationTime) {
+	if !IsNil(o.CorrelationTime) && !isUnsetOnWire(o.CorrelationTime) {
 		toSerialize["correlationTime"] = o.CorrelationTime
 	}
-	if !IsNil(o.ElementId) {
+	if !IsNil(o.ElementId) && !isUnsetOnWire(o.ElementId) {
 		toSerialize["elementId"] = o.ElementId
 	}
-	if !IsNil(o.ElementInstanceKey) {
+	if !IsNil(o.ElementInstanceKey) && !isUnsetOnWire(o.ElementInstanceKey) {
 		toSerialize["elementInstanceKey"] = o.ElementInstanceKey
 	}
-	if !IsNil(o.MessageKey) {
+	if !IsNil(o.MessageKey) && !isUnsetOnWire(o.MessageKey) {
 		toSerialize["messageKey"] = o.MessageKey
 	}
-	if !IsNil(o.MessageName) {
+	if !IsNil(o.MessageName) && !isUnsetOnWire(o.MessageName) {
 		toSerialize["messageName"] = o.MessageName
 	}
-	if !IsNil(o.PartitionId) {
+	if !IsNil(o.PartitionId) && !isUnsetOnWire(o.PartitionId) {
 		toSerialize["partitionId"] = o.PartitionId
 	}
-	if !IsNil(o.ProcessDefinitionId) {
+	if !IsNil(o.ProcessDefinitionId) && !isUnsetOnWire(o.ProcessDefinitionId) {
 		toSerialize["processDefinitionId"] = o.ProcessDefinitionId
 	}
-	if !IsNil(o.ProcessDefinitionKey) {
+	if !IsNil(o.ProcessDefinitionKey) && !isUnsetOnWire(o.ProcessDefinitionKey) {
 		toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey
 	}
-	if !IsNil(o.ProcessInstanceKey) {
+	if !IsNil(o.ProcessInstanceKey) && !isUnsetOnWire(o.ProcessInstanceKey) {
 		toSerialize["processInstanceKey"] = o.ProcessInstanceKey
 	}
-	if !IsNil(o.SubscriptionKey) {
+	if !IsNil(o.SubscriptionKey) && !isUnsetOnWire(o.SubscriptionKey) {
 		toSerialize["subscriptionKey"] = o.SubscriptionKey
 	}
-	if !IsNil(o.TenantId) {
+	if !IsNil(o.TenantId) && !isUnsetOnWire(o.TenantId) {
 		toSerialize["tenantId"] = o.TenantId
 	}
 	return toSerialize, nil
@@ -566,4 +566,14 @@ func (v NullableCorrelatedMessageSubscriptionFilter) MarshalJSON() ([]byte, erro
 func (v *NullableCorrelatedMessageSubscriptionFilter) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *CorrelatedMessageSubscriptionFilter) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }

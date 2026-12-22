@@ -119,7 +119,7 @@ func (o ProcessDefinitionMessageSubscriptionStatisticsQuery) ToMap() (map[string
 	if !IsNil(o.Page) {
 		toSerialize["page"] = o.Page
 	}
-	if !IsNil(o.Filter) {
+	if !IsNil(o.Filter) && !isUnsetOnWire(o.Filter) {
 		toSerialize["filter"] = o.Filter
 	}
 	return toSerialize, nil

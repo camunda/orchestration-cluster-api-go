@@ -143,7 +143,7 @@ func (o JobTypeStatisticsFilter) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["from"] = o.From
 	toSerialize["to"] = o.To
-	if !IsNil(o.JobType) {
+	if !IsNil(o.JobType) && !isUnsetOnWire(o.JobType) {
 		toSerialize["jobType"] = o.JobType
 	}
 	return toSerialize, nil
@@ -221,4 +221,14 @@ func (v NullableJobTypeStatisticsFilter) MarshalJSON() ([]byte, error) {
 func (v *NullableJobTypeStatisticsFilter) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *JobTypeStatisticsFilter) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }

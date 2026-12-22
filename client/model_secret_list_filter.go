@@ -82,7 +82,7 @@ func (o SecretListFilter) MarshalJSON() ([]byte, error) {
 
 func (o SecretListFilter) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.Status) {
+	if !IsNil(o.Status) && !isUnsetOnWire(o.Status) {
 		toSerialize["status"] = o.Status
 	}
 	return toSerialize, nil
@@ -122,4 +122,14 @@ func (v NullableSecretListFilter) MarshalJSON() ([]byte, error) {
 func (v *NullableSecretListFilter) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *SecretListFilter) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }

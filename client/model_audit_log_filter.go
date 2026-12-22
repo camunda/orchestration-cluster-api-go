@@ -1102,97 +1102,97 @@ func (o AuditLogFilter) MarshalJSON() ([]byte, error) {
 
 func (o AuditLogFilter) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.AuditLogKey) {
+	if !IsNil(o.AuditLogKey) && !isUnsetOnWire(o.AuditLogKey) {
 		toSerialize["auditLogKey"] = o.AuditLogKey
 	}
-	if !IsNil(o.ProcessDefinitionKey) {
+	if !IsNil(o.ProcessDefinitionKey) && !isUnsetOnWire(o.ProcessDefinitionKey) {
 		toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey
 	}
-	if !IsNil(o.ProcessInstanceKey) {
+	if !IsNil(o.ProcessInstanceKey) && !isUnsetOnWire(o.ProcessInstanceKey) {
 		toSerialize["processInstanceKey"] = o.ProcessInstanceKey
 	}
-	if !IsNil(o.ElementInstanceKey) {
+	if !IsNil(o.ElementInstanceKey) && !isUnsetOnWire(o.ElementInstanceKey) {
 		toSerialize["elementInstanceKey"] = o.ElementInstanceKey
 	}
-	if !IsNil(o.OperationType) {
+	if !IsNil(o.OperationType) && !isUnsetOnWire(o.OperationType) {
 		toSerialize["operationType"] = o.OperationType
 	}
-	if !IsNil(o.Result) {
+	if !IsNil(o.Result) && !isUnsetOnWire(o.Result) {
 		toSerialize["result"] = o.Result
 	}
-	if !IsNil(o.Timestamp) {
+	if !IsNil(o.Timestamp) && !isUnsetOnWire(o.Timestamp) {
 		toSerialize["timestamp"] = o.Timestamp
 	}
-	if !IsNil(o.ActorId) {
+	if !IsNil(o.ActorId) && !isUnsetOnWire(o.ActorId) {
 		toSerialize["actorId"] = o.ActorId
 	}
-	if !IsNil(o.ActorType) {
+	if !IsNil(o.ActorType) && !isUnsetOnWire(o.ActorType) {
 		toSerialize["actorType"] = o.ActorType
 	}
-	if !IsNil(o.AgentElementId) {
+	if !IsNil(o.AgentElementId) && !isUnsetOnWire(o.AgentElementId) {
 		toSerialize["agentElementId"] = o.AgentElementId
 	}
-	if !IsNil(o.EntityKey) {
+	if !IsNil(o.EntityKey) && !isUnsetOnWire(o.EntityKey) {
 		toSerialize["entityKey"] = o.EntityKey
 	}
-	if !IsNil(o.EntityType) {
+	if !IsNil(o.EntityType) && !isUnsetOnWire(o.EntityType) {
 		toSerialize["entityType"] = o.EntityType
 	}
-	if !IsNil(o.TenantId) {
+	if !IsNil(o.TenantId) && !isUnsetOnWire(o.TenantId) {
 		toSerialize["tenantId"] = o.TenantId
 	}
-	if !IsNil(o.Category) {
+	if !IsNil(o.Category) && !isUnsetOnWire(o.Category) {
 		toSerialize["category"] = o.Category
 	}
-	if !IsNil(o.DeploymentKey) {
+	if !IsNil(o.DeploymentKey) && !isUnsetOnWire(o.DeploymentKey) {
 		toSerialize["deploymentKey"] = o.DeploymentKey
 	}
-	if !IsNil(o.FormKey) {
+	if !IsNil(o.FormKey) && !isUnsetOnWire(o.FormKey) {
 		toSerialize["formKey"] = o.FormKey
 	}
-	if !IsNil(o.ResourceKey) {
+	if !IsNil(o.ResourceKey) && !isUnsetOnWire(o.ResourceKey) {
 		toSerialize["resourceKey"] = o.ResourceKey
 	}
-	if !IsNil(o.BatchOperationType) {
+	if !IsNil(o.BatchOperationType) && !isUnsetOnWire(o.BatchOperationType) {
 		toSerialize["batchOperationType"] = o.BatchOperationType
 	}
-	if !IsNil(o.ProcessDefinitionId) {
+	if !IsNil(o.ProcessDefinitionId) && !isUnsetOnWire(o.ProcessDefinitionId) {
 		toSerialize["processDefinitionId"] = o.ProcessDefinitionId
 	}
-	if !IsNil(o.JobKey) {
+	if !IsNil(o.JobKey) && !isUnsetOnWire(o.JobKey) {
 		toSerialize["jobKey"] = o.JobKey
 	}
-	if !IsNil(o.UserTaskKey) {
+	if !IsNil(o.UserTaskKey) && !isUnsetOnWire(o.UserTaskKey) {
 		toSerialize["userTaskKey"] = o.UserTaskKey
 	}
-	if !IsNil(o.DecisionRequirementsId) {
+	if !IsNil(o.DecisionRequirementsId) && !isUnsetOnWire(o.DecisionRequirementsId) {
 		toSerialize["decisionRequirementsId"] = o.DecisionRequirementsId
 	}
-	if !IsNil(o.DecisionRequirementsKey) {
+	if !IsNil(o.DecisionRequirementsKey) && !isUnsetOnWire(o.DecisionRequirementsKey) {
 		toSerialize["decisionRequirementsKey"] = o.DecisionRequirementsKey
 	}
-	if !IsNil(o.DecisionDefinitionId) {
+	if !IsNil(o.DecisionDefinitionId) && !isUnsetOnWire(o.DecisionDefinitionId) {
 		toSerialize["decisionDefinitionId"] = o.DecisionDefinitionId
 	}
-	if !IsNil(o.DecisionDefinitionKey) {
+	if !IsNil(o.DecisionDefinitionKey) && !isUnsetOnWire(o.DecisionDefinitionKey) {
 		toSerialize["decisionDefinitionKey"] = o.DecisionDefinitionKey
 	}
-	if !IsNil(o.DecisionEvaluationKey) {
+	if !IsNil(o.DecisionEvaluationKey) && !isUnsetOnWire(o.DecisionEvaluationKey) {
 		toSerialize["decisionEvaluationKey"] = o.DecisionEvaluationKey
 	}
-	if !IsNil(o.RelatedEntityKey) {
+	if !IsNil(o.RelatedEntityKey) && !isUnsetOnWire(o.RelatedEntityKey) {
 		toSerialize["relatedEntityKey"] = o.RelatedEntityKey
 	}
-	if !IsNil(o.RelatedEntityType) {
+	if !IsNil(o.RelatedEntityType) && !isUnsetOnWire(o.RelatedEntityType) {
 		toSerialize["relatedEntityType"] = o.RelatedEntityType
 	}
-	if !IsNil(o.EntityDescription) {
+	if !IsNil(o.EntityDescription) && !isUnsetOnWire(o.EntityDescription) {
 		toSerialize["entityDescription"] = o.EntityDescription
 	}
-	if !IsNil(o.InboundChannelType) {
+	if !IsNil(o.InboundChannelType) && !isUnsetOnWire(o.InboundChannelType) {
 		toSerialize["inboundChannelType"] = o.InboundChannelType
 	}
-	if !IsNil(o.InboundChannelToolName) {
+	if !IsNil(o.InboundChannelToolName) && !isUnsetOnWire(o.InboundChannelToolName) {
 		toSerialize["inboundChannelToolName"] = o.InboundChannelToolName
 	}
 	return toSerialize, nil
@@ -1232,4 +1232,14 @@ func (v NullableAuditLogFilter) MarshalJSON() ([]byte, error) {
 func (v *NullableAuditLogFilter) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *AuditLogFilter) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }

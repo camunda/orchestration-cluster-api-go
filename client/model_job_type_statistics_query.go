@@ -115,7 +115,7 @@ func (o JobTypeStatisticsQuery) MarshalJSON() ([]byte, error) {
 
 func (o JobTypeStatisticsQuery) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.Filter) {
+	if !IsNil(o.Filter) && !isUnsetOnWire(o.Filter) {
 		toSerialize["filter"] = o.Filter
 	}
 	if !IsNil(o.Page) {

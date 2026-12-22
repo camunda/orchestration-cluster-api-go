@@ -82,7 +82,7 @@ func (o UserTaskVariableFilter) MarshalJSON() ([]byte, error) {
 
 func (o UserTaskVariableFilter) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.Name) {
+	if !IsNil(o.Name) && !isUnsetOnWire(o.Name) {
 		toSerialize["name"] = o.Name
 	}
 	return toSerialize, nil
@@ -122,4 +122,14 @@ func (v NullableUserTaskVariableFilter) MarshalJSON() ([]byte, error) {
 func (v *NullableUserTaskVariableFilter) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *UserTaskVariableFilter) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }

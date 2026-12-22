@@ -218,19 +218,19 @@ func (o UserTaskAuditLogFilter) MarshalJSON() ([]byte, error) {
 
 func (o UserTaskAuditLogFilter) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.OperationType) {
+	if !IsNil(o.OperationType) && !isUnsetOnWire(o.OperationType) {
 		toSerialize["operationType"] = o.OperationType
 	}
-	if !IsNil(o.Result) {
+	if !IsNil(o.Result) && !isUnsetOnWire(o.Result) {
 		toSerialize["result"] = o.Result
 	}
-	if !IsNil(o.Timestamp) {
+	if !IsNil(o.Timestamp) && !isUnsetOnWire(o.Timestamp) {
 		toSerialize["timestamp"] = o.Timestamp
 	}
-	if !IsNil(o.ActorType) {
+	if !IsNil(o.ActorType) && !isUnsetOnWire(o.ActorType) {
 		toSerialize["actorType"] = o.ActorType
 	}
-	if !IsNil(o.ActorId) {
+	if !IsNil(o.ActorId) && !isUnsetOnWire(o.ActorId) {
 		toSerialize["actorId"] = o.ActorId
 	}
 	return toSerialize, nil
@@ -270,4 +270,14 @@ func (v NullableUserTaskAuditLogFilter) MarshalJSON() ([]byte, error) {
 func (v *NullableUserTaskAuditLogFilter) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *UserTaskAuditLogFilter) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }
