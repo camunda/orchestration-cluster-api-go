@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"reflect"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -1491,22 +1492,54 @@ func asHookSubtree(err error) error {
 	// so the enclosing request and activation wrappers (and every sibling of
 	// a join) are kept, not only the first nested join or wrapper.
 	var root error
-	if a.As(&root) && root != nil && root != err {
+	if a.As(&root) && root != nil && !sameError(root, err) {
 		return root
 	}
 	var multi interface{ Unwrap() []error }
 	if a.As(&multi) && multi != nil {
-		if e, ok := multi.(error); ok && e != err {
+		if e, ok := multi.(error); ok && !sameError(e, err) {
 			return e
 		}
 	}
 	var single interface{ Unwrap() error }
 	if a.As(&single) && single != nil {
-		if e, ok := single.(error); ok && e != err {
+		if e, ok := single.(error); ok && !sameError(e, err) {
 			return e
 		}
 	}
 	return nil
+}
+
+// sameError reports whether a and b are the same error value without
+// panicking: comparing two error interfaces with == panics when their dynamic
+// type is not comparable (a struct holding a slice or map). Such values are
+// compared structurally, so a hook that yields a copy of its adapter still
+// counts as yielding the adapter itself.
+func sameError(a, b error) bool {
+	ta, tb := reflect.TypeOf(a), reflect.TypeOf(b)
+	if ta != tb {
+		return false
+	}
+	if ta == nil {
+		return true
+	}
+	if ta.Comparable() {
+		// A comparable struct can still hold a non-comparable dynamic value
+		// in an interface field, which panics on ==.
+		if eq, ok := comparableEqual(a, b); ok {
+			return eq
+		}
+	}
+	return reflect.DeepEqual(a, b)
+}
+
+func comparableEqual(a, b error) (eq, ok bool) {
+	defer func() {
+		if recover() != nil {
+			eq, ok = false, false
+		}
+	}()
+	return a == b, true
 }
 
 // asHookParts returns the errors an adapter without Unwrap exposes through its

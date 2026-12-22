@@ -28,6 +28,44 @@ type asOnlyNoIs struct{ inner error }
 func (e asOnlyNoIs) Error() string      { return "adapted: " + e.inner.Error() }
 func (e asOnlyNoIs) As(target any) bool { return errors.As(e.inner, target) }
 
+// asOnlySliceErr is a non-comparable As-only adapter: comparing two of them as
+// error interfaces with == panics.
+type asOnlySliceErr struct {
+	inner error
+	tags  []string
+}
+
+func (e asOnlySliceErr) Error() string      { return "sliced: " + e.inner.Error() }
+func (e asOnlySliceErr) As(target any) bool { return errors.As(e.inner, target) }
+
+// selfAsSliceErr yields a copy of itself through its *error hook.
+type selfAsSliceErr struct{ tags []string }
+
+func (e selfAsSliceErr) Error() string { return "self" }
+func (e selfAsSliceErr) As(target any) bool {
+	if p, ok := target.(*error); ok {
+		*p = e
+		return true
+	}
+	return false
+}
+
+func TestSameErrorNonComparable(t *testing.T) {
+	a := asOnlySliceErr{inner: errors.New("x"), tags: []string{"a"}}
+	b := asOnlySliceErr{inner: errors.New("y"), tags: []string{"b"}}
+	if sameError(a, b) || !sameError(a, a) {
+		t.Fatal("sameError on non-comparable adapters")
+	}
+	// A comparable struct holding a non-comparable value in an interface field.
+	ca, cb := asOnlyErr{a}, asOnlyErr{b}
+	if sameError(ca, cb) || !sameError(ca, ca) {
+		t.Fatal("sameError on comparable wrappers of non-comparable values")
+	}
+	if sub := asHookSubtree(selfAsSliceErr{tags: []string{"s"}}); sub != nil {
+		t.Fatalf("self-yielding adapter subtree = %v, want nil", sub)
+	}
+}
+
 // Camunda/orchestration-cluster-api-go#321 (1): the error-tree walkers honor a
 // node's As(any) bool hook, so an untraced own completion timeout behind an
 // As-only adapter keeps its request attribution and never leads to failJob.
@@ -51,6 +89,9 @@ func TestAsOnlyAdapterKeepsOwnCommandAttribution(t *testing.T) {
 			other := &testSDKRequestError{err: errors.New("rejected"), method: http.MethodPost,
 				url: "http://other.example.com/v2/jobs/8/completion"}
 			return asOnlyNoIs{errors.Join(other, c)}
+		}},
+		{"nested non-comparable adapters", func(s, c error) error {
+			return asOnlySliceErr{inner: asOnlySliceErr{inner: errors.Join(s, c), tags: []string{"in"}}, tags: []string{"out"}}
 		}},
 		{"wrapped adapter in join", func(s, c error) error {
 			return fmt.Errorf("h: %w", errors.Join(s, fmt.Errorf("w: %w", asOnlyNoIs{c})))
