@@ -401,7 +401,7 @@ func TestPoolGateUnusedDialClosedCountedOnce(t *testing.T) {
 	pa := &poolConn{Conn: nopConn{}, gate: g}
 	a = g.gotConn(nil, pa, a)
 	b, _ := g.acquire(context.Background())
-	if a || !b {
+	if a != noReservation || b == noReservation {
 		t.Fatalf("reservations = %v %v, want A resolved and B a new connection", a, b)
 	}
 	pb := &poolConn{Conn: nopConn{}, gate: g}
@@ -547,12 +547,12 @@ func TestPoolGateReusedSocketReconcilesReservation(t *testing.T) {
 	a0 := a
 	a = g.gotConn(nil, pa, a)
 	b, _ := g.acquire(context.Background())
-	if !a0 || !b {
+	if a0 == noReservation || b == noReservation {
 		t.Fatalf("reservations = %v %v, want both new", a0, b)
 	}
 	g.release(pa, a)
 	b = g.gotConn(nil, pa, b) // B reuses A's socket
-	if b {
+	if b != noReservation {
 		t.Fatal("reuse kept the reservation")
 	}
 	if st := g.snapshot(); st.Open != 1 {
@@ -568,7 +568,7 @@ func TestPoolGateReusedSocketReconcilesReservation(t *testing.T) {
 	g2 := trackedGate(2)
 	g2.state.Open = 0
 	pc := &poolConn{Conn: nopConn{}, gate: g2}
-	g2.gotConn(nil, pc, false)
+	g2.gotConn(nil, pc, noReservation)
 	if st := g2.snapshot(); st.Open != 1 {
 		t.Fatalf("Open=%d, want 1", st.Open)
 	}
@@ -1045,7 +1045,7 @@ func TestPoolGateIdleCloseBeforeFirstGotConn(t *testing.T) {
 	g.release(idle, r0) // idle is now an idle keep-alive connection
 
 	reserved, _ := g.acquire(context.Background())
-	if reserved {
+	if reserved != noReservation {
 		t.Fatal("admission onto an idle stream reserved a new connection")
 	}
 	_ = idle.Close() // idle close after admission, before the first GotConn
@@ -1091,7 +1091,7 @@ func TestPoolGateReplacementDuringDelayedCloseNotification(t *testing.T) {
 	r0 = g.gotConn(nil, idle, r0)
 	g.release(idle, r0)
 
-	var reserved bool
+	var reserved poolReservation
 	var fresh *poolConn
 	hook := func() {
 		var err error
@@ -1278,13 +1278,13 @@ func TestPoolGateDialStartedCountsRunningAtOnce(t *testing.T) {
 func TestPoolGateReservedSocketClosedBeforeGotConn(t *testing.T) {
 	g := trackedGate(1)
 	reserved, _ := g.acquire(context.Background())
-	if !reserved {
+	if reserved == noReservation {
 		t.Fatal("first call did not reserve a connection")
 	}
 	pc := &poolConn{Conn: nopConn{}, gate: g}
 	_ = pc.Close()
 	reserved = g.gotConn(nil, pc, reserved)
-	if reserved {
+	if reserved != noReservation {
 		t.Fatal("reservation kept for a socket closed before GotConn")
 	}
 	g.release(pc, reserved)
@@ -1293,7 +1293,7 @@ func TestPoolGateReservedSocketClosedBeforeGotConn(t *testing.T) {
 	}
 	// The next call dials a new connection and is accounted for it.
 	r2, _ := g.acquire(context.Background())
-	if !r2 {
+	if r2 == noReservation {
 		t.Fatal("next call did not reserve a new connection")
 	}
 	p2 := &poolConn{Conn: nopConn{}, gate: g}
@@ -1351,7 +1351,7 @@ func TestPoolGateOutOfOrderGotConnKeepsOpenExact(t *testing.T) {
 
 	a, _ := g.acquire(context.Background())
 	b, _ := g.acquire(context.Background())
-	if a || !b {
+	if a != noReservation || b == noReservation {
 		t.Fatalf("reservations = %v %v, want A on the idle stream, B a new connection", a, b)
 	}
 	fresh := &poolConn{Conn: nopConn{}, gate: g}
@@ -1496,5 +1496,44 @@ func TestPoolConnWriteFailsWhenHandoffClosing(t *testing.T) {
 	n, err := pc.Write([]byte("GET / HTTP/1.1\r\n"))
 	if n != 0 || !errors.Is(err, errConnRetired) {
 		t.Fatalf("Write = %d, %v; want 0, errConnRetired", n, err)
+	}
+}
+
+// TestPoolGateReconnectOwnedPerAttempt: at cap 2 with one lost socket, two
+// calls reserve new connections; one owns the reconnect. The other's dial
+// fails before or after the reconnect succeeds; either order ends with the
+// lost socket replaced exactly once.
+func TestPoolGateReconnectOwnedPerAttempt(t *testing.T) {
+	for _, failFirst := range []bool{true, false} {
+		g := trackedGate(2)
+		r, _ := g.acquire(context.Background())
+		old := &poolConn{Conn: nopConn{}, gate: g}
+		r = g.gotConn(nil, old, r)
+		g.release(old, r)
+		_ = old.Close()
+		if st := g.snapshot(); st.Lost != 1 {
+			t.Fatalf("after close: %+v, want Lost 1", st)
+		}
+		x, _ := g.acquire(context.Background())
+		y, _ := g.acquire(context.Background())
+		recon, other := x, y
+		if y == reconnectReservation {
+			recon, other = y, x
+		}
+		if recon != reconnectReservation || other != freshReservation {
+			t.Fatalf("reservations = %v %v, want one reconnect and one fresh", x, y)
+		}
+		if failFirst {
+			g.release(nil, other)
+		}
+		pc := &poolConn{Conn: nopConn{}, gate: g}
+		recon = g.gotConn(nil, pc, recon)
+		if !failFirst {
+			g.release(nil, other)
+		}
+		g.release(pc, recon)
+		if st := g.snapshot(); st.Lost != 0 || st.Reconnects != 1 || g.reserves != 0 {
+			t.Fatalf("failFirst=%v: %+v reserves %d, want Lost 0, Reconnects 1, reserves 0", failFirst, st, g.reserves)
+		}
 	}
 }

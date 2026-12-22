@@ -120,12 +120,20 @@ type poolGate struct {
 	// that closed or was swapped can never leave Open counting it.
 	live     map[*poolConn]struct{}
 	reserves int
-	// reconnectReserves is how many of reserves the kernel's admission
-	// already counted as a reconnect of a lost connection. A reconnect is
-	// only real once the replacement dial succeeds, so a reservation that
-	// ends without a socket gives its reconnect back (release).
-	reconnectReserves int
 }
+
+// poolReservation is the new-connection reservation admission hands to one
+// call. A reconnectReservation is one the kernel's admission already counted
+// as a reconnect of a lost connection; only the attempt holding it commits
+// that reconnect (it obtained a fresh live socket) or gives it back (it did
+// not), exactly once.
+type poolReservation uint8
+
+const (
+	noReservation poolReservation = iota
+	freshReservation
+	reconnectReservation
+)
 
 func newPoolGate(base http.RoundTripper, clock Clock, capacity int, overflow PoolOverflow, maxWait time.Duration) *poolGate {
 	return &poolGate{base: base, clock: clock, wake: make(chan struct{}), conns: map[*poolConn]int{}, live: map[*poolConn]struct{}{},
@@ -203,7 +211,7 @@ func (g *poolGate) broadcastLocked() {
 
 // acquire is Pool_Acquire, waiting in the kernel while it answers Wait. It
 // reports whether the kernel reserved a new connection for this call.
-func (g *poolGate) acquire(ctx context.Context) (bool, error) {
+func (g *poolGate) acquire(ctx context.Context) (poolReservation, error) {
 	// The wait is timed from the first Wait answer, and the first probe always
 	// passes zero: time spent before the kernel ever said Wait (scheduling, the
 	// mutex) is not waiting, so it must never time out an admissible request.
@@ -219,23 +227,27 @@ func (g *poolGate) acquire(ctx context.Context) (bool, error) {
 		adm, opened, next := g.state.Acquire(waited)
 		switch adm {
 		case contract.Admitted:
-			if opened && g.tracking {
-				g.reserves++
-				if next.Reconnects > g.state.Reconnects {
-					g.reconnectReserves++
+			res := noReservation
+			if opened {
+				res = freshReservation
+				if g.tracking {
+					g.reserves++
+					if next.Reconnects > g.state.Reconnects {
+						res = reconnectReservation
+					}
 				}
 			}
 			g.state = next
 			g.syncOpenLocked()
 			g.mu.Unlock()
-			return opened, nil
+			return res, nil
 		case contract.AdmissionRejected:
 			limit, ov := g.state.Cap, g.state.Overflow
 			g.mu.Unlock()
 			if ov == contract.OverflowBlock {
-				return false, fmt.Errorf("%w (cap %d, waited %d ms)", ErrTransportPoolFull, limit, waited)
+				return noReservation, fmt.Errorf("%w (cap %d, waited %d ms)", ErrTransportPoolFull, limit, waited)
 			}
-			return false, fmt.Errorf("%w (cap %d)", ErrTransportPoolFull, limit)
+			return noReservation, fmt.Errorf("%w (cap %d)", ErrTransportPoolFull, limit)
 		}
 		wake, remaining := g.wake, time.Duration(g.state.MaxWaitMs-waited)*time.Millisecond
 		g.mu.Unlock()
@@ -243,7 +255,7 @@ func (g *poolGate) acquire(ctx context.Context) (bool, error) {
 		case <-wake:
 		case <-g.clock.After(max(remaining, time.Millisecond)):
 		case <-ctx.Done():
-			return false, ctx.Err()
+			return noReservation, ctx.Err()
 		}
 	}
 }
@@ -252,21 +264,16 @@ func (g *poolGate) acquire(ctx context.Context) (bool, error) {
 // connection for this call; when the call obtained no tracked connection (the
 // dial failed, or the call ended before one was ready) that reservation is
 // rolled back, so a connection that never existed is not counted as open.
-func (g *poolGate) release(pc *poolConn, reserved bool) {
+func (g *poolGate) release(pc *poolConn, reserved poolReservation) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if reserved && g.tracking && g.reserves > 0 {
+	if reserved != noReservation && g.tracking {
 		// The call ended without a socket: its reservation never existed,
 		// and neither did the reconnect its admission counted.
 		g.reserves--
-		if g.reconnectReserves > 0 {
-			g.reconnectReserves--
-			g.state.Lost++
-			if g.state.Reconnects > 0 {
-				g.state.Reconnects--
-			}
+		if reserved == reconnectReservation {
+			g.giveBackReconnectLocked()
 		}
-		g.reconnectReserves = min(g.reconnectReserves, g.reserves)
 	}
 	closed := false
 	if pc == nil && g.pendingOrphans > 0 {
@@ -291,6 +298,15 @@ func (g *poolGate) release(pc *poolConn, reserved bool) {
 	g.broadcastLocked()
 	if pc != nil && !closed && g.conns[pc] == 0 {
 		g.scheduleIdleExpiryLocked(pc)
+	}
+}
+
+// giveBackReconnectLocked undoes the reconnect a reconnectReservation's
+// admission counted; g.mu must be held.
+func (g *poolGate) giveBackReconnectLocked() {
+	g.state.Lost++
+	if g.state.Reconnects > 0 {
+		g.state.Reconnects--
 	}
 }
 
@@ -327,7 +343,7 @@ func (g *poolGate) connectionClosedLocked(pc *poolConn) {
 // already-used socket gives its reservation back, and a call that reserved
 // nothing but is the first to use a freshly dialed socket (one another call
 // dialed, then did not take) counts it as open.
-func (g *poolGate) gotConn(prev, pc *poolConn, reserved bool) bool {
+func (g *poolGate) gotConn(prev, pc *poolConn, reserved poolReservation) poolReservation {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	closed := pc.closed.Load()
@@ -349,19 +365,24 @@ func (g *poolGate) gotConn(prev, pc *poolConn, reserved bool) bool {
 		}
 	}
 	if g.tracking {
+		// This call's own reconnect is real only if it got a fresh live
+		// socket; otherwise it gives it back, once.
+		committed := reserved == reconnectReservation && fresh && !closed
+		if reserved == reconnectReservation && !committed {
+			g.giveBackReconnectLocked()
+		}
 		// A fresh live socket replacing a lost connection is a reconnect,
 		// unless this call's admission already counted it as one.
-		if fresh && !closed && (reconnected || !reserved) && g.state.Lost > 0 {
+		if !committed && fresh && !closed && (reconnected || reserved == noReservation) && g.state.Lost > 0 {
 			g.state.Lost--
 			g.state.Reconnects = min(g.state.Reconnects+1, maxPoolReconnects)
 		}
 		// The reservation is resolved now, whatever socket net/http handed
 		// over: the socket itself is what is counted from here on.
-		if reserved && g.reserves > 0 {
+		if reserved != noReservation {
 			g.reserves--
-			g.reconnectReserves = min(g.reconnectReserves, g.reserves)
 		}
-		reserved = false
+		reserved = noReservation
 	}
 	// A call admitted onto a connection that closed before it was handed a
 	// socket was orphaned by that close; it is live again on pc.
