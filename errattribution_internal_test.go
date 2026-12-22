@@ -589,3 +589,43 @@ func TestSelfUnwrappingChainsTerminate(t *testing.T) {
 		t.Fatal("chain walk did not terminate on a self-unwrapping wrapper")
 	}
 }
+
+// selfLoopWrap's Unwrap returns itself: a cycle only a bounded walk survives.
+type selfLoopWrap struct{}
+
+func (selfLoopWrap) Error() string   { return "loop" }
+func (w selfLoopWrap) Unwrap() error { return w }
+
+// asLoopAdapter is As-only and yields a selfLoopWrap through its hook.
+type asLoopAdapter struct{}
+
+func (asLoopAdapter) Error() string { return "adapter" }
+func (asLoopAdapter) As(target any) bool {
+	if p, ok := target.(*selfLoopWrap); ok {
+		*p = selfLoopWrap{}
+		return true
+	}
+	if p, ok := target.(*error); ok {
+		*p = selfLoopWrap{}
+		return true
+	}
+	return false
+}
+
+func TestOwnJobCommandErrTerminatesOnHookYieldedUnwrapCycle(t *testing.T) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if _, ok := ownJobCommandErr(asLoopAdapter{}, &Job{}); ok {
+			t.Error("cycle reported as own job command error")
+		}
+		if _, ok := ownJobCommandErr(selfLoopWrap{}, &Job{}); ok {
+			t.Error("cycle reported as own job command error")
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("ownJobCommandErr did not terminate on an Unwrap cycle")
+	}
+}

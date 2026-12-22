@@ -1567,29 +1567,38 @@ func hostPort(u *url.URL) string {
 // ownJobCommandErr reports whether err came from a job command the handler sent
 // for job itself; such an error must not trigger another command on that job.
 func ownJobCommandErr(err error, job *Job) (*jobCommandError, bool) {
+	budget := maxHookWalkNodes
+	return ownJobCommandErrBudget(err, job, &budget)
+}
+
+// ownJobCommandErrBudget is ownJobCommandErr with a node budget shared
+// across Unwrap and As-hook edges, so a self-yielding or cyclic adapter
+// cannot recurse without bound. Exhaustion reports no ownership.
+func ownJobCommandErrBudget(err error, job *Job, budget *int) (*jobCommandError, bool) {
 	// Walk the whole error tree, not just the first *jobCommandError
 	// errors.As would find: a joined error can carry another activation's
 	// command error (a stale refusal) before this activation's own.
-	if err == nil {
+	if err == nil || *budget <= 0 {
 		return nil, false
 	}
+	*budget--
 	if jce, ok := err.(*jobCommandError); ok && jce.jobKey == job.key && jce.sameActivation(job) {
 		return jce, true
 	}
 	switch u := err.(type) {
 	case interface{ Unwrap() []error }:
 		for _, part := range u.Unwrap() {
-			if jce, ok := ownJobCommandErr(part, job); ok {
+			if jce, ok := ownJobCommandErrBudget(part, job, budget); ok {
 				return jce, true
 			}
 		}
 	case interface{ Unwrap() error }:
-		return ownJobCommandErr(u.Unwrap(), job)
+		return ownJobCommandErrBudget(u.Unwrap(), job, budget)
 	default:
 		// An As-only adapter (no Unwrap): walk the subtree its hook yields,
 		// else honor its hook, as errors.As would.
 		if sub := asHookSubtree(err); sub != nil {
-			return ownJobCommandErr(sub, job)
+			return ownJobCommandErrBudget(sub, job, budget)
 		}
 		var jce *jobCommandError
 		if a, ok := err.(interface{ As(any) bool }); ok && a.As(&jce) && jce != nil &&
