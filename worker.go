@@ -1273,7 +1273,7 @@ func asHookIncomplete(err error) bool {
 		return false
 	}
 	for _, e := range hookYields(a) {
-		if _, exhausted := descendableBudget(e, err); exhausted && reflect.TypeOf(e) != reflect.TypeOf(err) {
+		if _, exhausted := descendableBudget(e, err); exhausted && !isSelfCopyYield(e, err) {
 			return true
 		}
 	}
@@ -1698,10 +1698,11 @@ func asHookAnalysis(err error) (best error, cands []error, ambiguous bool) {
 	}
 	for _, e := range hookYields(a) {
 		ok, exhausted := descendableBudget(e, err)
-		// A same-typed yield that never ends is a self-copy cycle equality
-		// cannot see (refused); any other exhausted tree is too wide to
-		// know what it holds: attribution is incomplete.
-		if exhausted && reflect.TypeOf(e) != reflect.TypeOf(err) {
+		// A self-copy yield that never ends is a cycle equality cannot see
+		// (refused); any other exhausted tree, including a distinct nested
+		// adapter of the same type, is too wide to know what it holds:
+		// attribution is incomplete.
+		if exhausted && !isSelfCopyYield(e, err) {
 			ambiguous = true
 		}
 		if ok {
@@ -1808,6 +1809,33 @@ func treeContains(root, x error) bool {
 // Unwrap() error target, in that order. A hook that declines *error but
 // delegates other targets to errors.As on what it wraps must not expose a
 // nested join before the request or activation wrapper enclosing it.
+// isSelfCopyYield reports whether e, a yield of err's As hook, is a copy of
+// the adapter err itself rather than a distinct (possibly nested) adapter of
+// the same type: it has err's type and its hook yields the same types in the
+// same order. A nested adapter of the same type yields a different shape
+// (its own wrapped tree), so it is not mistaken for a cycle and an exhausted
+// walk of it fails closed as incomplete.
+func isSelfCopyYield(e, err error) bool {
+	if reflect.TypeOf(e) != reflect.TypeOf(err) {
+		return false
+	}
+	ae, ok1 := e.(interface{ As(any) bool })
+	aa, ok2 := err.(interface{ As(any) bool })
+	if !ok1 || !ok2 {
+		return false
+	}
+	ye, ya := hookYields(ae), hookYields(aa)
+	if len(ye) != len(ya) {
+		return false
+	}
+	for i := range ye {
+		if reflect.TypeOf(ye[i]) != reflect.TypeOf(ya[i]) {
+			return false
+		}
+	}
+	return true
+}
+
 func hookYields(a interface{ As(any) bool }) []error {
 	var out []error
 	var root error

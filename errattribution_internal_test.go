@@ -678,3 +678,36 @@ func TestSharedBudgetExhaustionFailsClosedForNestedOwnPart(t *testing.T) {
 		t.Fatalf("log = %q, want an unknown-outcome warning and no failJob", out)
 	}
 }
+
+// nestedFwdErr is an As-only adapter forwarding only *error (to its inner
+// error) and SDKRequest targets (through errors.As on it).
+type nestedFwdErr struct{ inner error }
+
+func (e nestedFwdErr) Error() string { return "fwd: " + e.inner.Error() }
+func (e nestedFwdErr) As(target any) bool {
+	if p, ok := target.(*error); ok {
+		*p = e.inner
+		return true
+	}
+	if p, ok := target.(*interface{ SDKRequest() (string, string) }); ok {
+		return errors.As(e.inner, p)
+	}
+	return false
+}
+
+// A distinct nested adapter of the adapter's own type whose tree exceeds the
+// node budget is not a self-copy cycle: attribution must fail closed.
+func TestNestedSameTypeAdapterExhaustedIsIncomplete(t *testing.T) {
+	parts := make([]error, 0, maxHookWalkNodes+10)
+	parts = append(parts, &jobCommandError{})
+	for i := 0; i < maxHookWalkNodes+5; i++ {
+		parts = append(parts, errors.New("unrelated"))
+	}
+	outer := nestedFwdErr{inner: nestedFwdErr{inner: errors.Join(parts...)}}
+	if !asHookIncomplete(outer) {
+		t.Fatal("asHookIncomplete = false, want true for an exhausted nested same-type adapter")
+	}
+	if !asHookAmbiguous(outer) {
+		t.Fatal("asHookAmbiguous = false, want true for an exhausted nested same-type adapter")
+	}
+}
