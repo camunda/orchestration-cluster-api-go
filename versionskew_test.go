@@ -252,3 +252,20 @@ func TestUserTaskResultsDecodeWithoutDisplayName(t *testing.T) {
 		})
 	}
 }
+
+// Hook 05b relaxes response fields the spec dates after the oldest supported server
+// (8.10), with no hand-kept list. These configuration flags arrived in 8.11, so an 8.10
+// server omits them; the fields that predate it stay required.
+func TestConfigurationResponsesDecodeWithoutFieldsAddedAfter810(t *testing.T) {
+	var auth camundaapi.AuthenticationConfigurationResponse
+	if err := json.Unmarshal([]byte(`{"canLogout": true, "isLoginDelegated": false}`), &auth); err != nil {
+		t.Fatalf("an 8.10 authentication configuration must decode: %v", err)
+	}
+	var deploy camundaapi.DeploymentConfigurationResponse
+	if err := json.Unmarshal([]byte(`{"isMultiTenancyEnabled": false, "maxRequestSize": 4194304}`), &deploy); err != nil {
+		t.Fatalf("an 8.10 deployment configuration must decode: %v", err)
+	}
+	if err := json.Unmarshal([]byte(`{"isLoginDelegated": false}`), &auth); err == nil {
+		t.Fatal("canLogout predates 8.10 and must stay required")
+	}
+}
