@@ -323,6 +323,7 @@ func (d *callDials) awaitSetup(pc *poolConn, epoch int) {
 	// Set before pc is published to setup, where a concurrent gotConn or
 	// end may close it.
 	pc.established = fin
+	pc.owner = d
 	d.mu.Lock()
 	abandoned := epoch < d.abandonedBelow
 	if !abandoned {
@@ -367,7 +368,14 @@ func (d *callDials) dialEnded(id *int) {
 // sockets would otherwise hold MaxConnsPerHost slots the kernel does not
 // count, so a later admitted call would queue inside net/http past the
 // overflow policy.
+//
+// net/http may hand a socket dialed for one call to another call. Whichever
+// call obtains a socket claims it from its dialing call's setup first, so a
+// later abandonment by the dialing call never closes a socket in use.
 func (d *callDials) gotConn(pc *poolConn) {
+	if o := pc.owner; o != nil && o != d {
+		o.claim(pc)
+	}
 	d.mu.Lock()
 	if fin, ok := d.setup[pc]; ok {
 		delete(d.setup, pc)
@@ -377,6 +385,18 @@ func (d *callDials) gotConn(pc *poolConn) {
 	}
 	d.abandonedBelow = d.epoch + 1
 	d.abandonLocked()
+}
+
+// claim retires pc from the call's setup: another call obtained it, so the
+// dialing call no longer holds admission for it and must not close it.
+func (d *callDials) claim(pc *poolConn) {
+	d.mu.Lock()
+	fin, ok := d.setup[pc]
+	delete(d.setup, pc)
+	d.mu.Unlock()
+	if ok {
+		fin()
+	}
 }
 
 // end abandons every dial of the call when it is done: a socket still in
@@ -562,6 +582,8 @@ type poolConn struct {
 	// idempotent and runs at the latest when the socket closes (a handshake
 	// that failed or was abandoned).
 	established func()
+	// owner is the call that dialed it; set once before it is published.
+	owner *callDials
 }
 
 func (c *poolConn) Close() error {

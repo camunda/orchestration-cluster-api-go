@@ -887,3 +887,39 @@ func TestPoolGateAwaitHandshakeRacesReuse(t *testing.T) {
 		r2.Close()
 	}
 }
+
+// TestPoolGateHandoffClaimsAnotherCallsSetupSocket: net/http can hand call A's
+// dialed socket to call B. B claims it from A's setup, so A's later
+// abandonment (its own reuse, or its end) never closes B's connection, and A's
+// admission hold for it ends.
+func TestPoolGateHandoffClaimsAnotherCallsSetupSocket(t *testing.T) {
+	for _, abandon := range []string{"reuse", "end"} {
+		t.Run(abandon, func(t *testing.T) {
+			g := newPoolGate(nil, LiveClock{}, 2, PoolOverflowFailFast, 0)
+			a, b := &callDials{}, &callDials{}
+			a.start()
+			c1, c2 := net.Pipe()
+			defer c2.Close()
+			pc := &poolConn{Conn: c1, gate: g}
+			a.awaitSetup(pc, 0)
+			b.gotConn(pc) // B obtains A's dialed socket
+			if abandon == "reuse" {
+				r1, r2 := net.Pipe()
+				defer r1.Close()
+				defer r2.Close()
+				a.gotConn(&poolConn{Conn: r1, gate: g})
+			} else {
+				a.end()
+			}
+			if pc.closed.Load() {
+				t.Fatal("A's abandonment closed the socket B obtained")
+			}
+			released := false
+			a.release(func() { released = true })
+			if !released {
+				t.Fatal("A still holds admission for a socket B obtained")
+			}
+			_ = pc.Close()
+		})
+	}
+}
