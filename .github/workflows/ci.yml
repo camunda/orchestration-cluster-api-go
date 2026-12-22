@@ -105,7 +105,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - uses: camunda/sdk-infra/actions/start-camunda@62273553be40389aa99fd3c1ebe5ae42e5296a0a # v1
+      - uses: camunda/sdk-infra/actions/start-camunda@80bde385181f698726bd7f6c812ecc794d768a29 # v1
         with:
           stack: simple
           docker-dir: docker
@@ -120,7 +120,7 @@ jobs:
         run: go test -race -tags integration ./test/integration/...
       - name: Stop Camunda
         if: always()
-        uses: camunda/sdk-infra/actions/stop-camunda@62273553be40389aa99fd3c1ebe5ae42e5296a0a # v1
+        uses: camunda/sdk-infra/actions/stop-camunda@80bde385181f698726bd7f6c812ecc794d768a29 # v1
         with:
           docker-dir: docker
           artifact-name: integration-docker-logs
