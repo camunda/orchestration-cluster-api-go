@@ -34,10 +34,12 @@ _VAR = re.compile(r"var\w+ := _(\w+)\{\}")
 
 
 def _version(text: str) -> tuple[int, ...]:
-    parts = re.findall(r"\d+", text)
-    if not parts:
+    """The release ``(major, minor, patch)`` of ``text``. A prerelease or build suffix
+    (``8.10.0-alpha3``, ``8.10.0+build.7``) is part of that release, not newer than it."""
+    m = re.match(r"\s*v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?![\d.])", text)
+    if not m:
         raise RuntimeError(f"hook_05b: unreadable version {text!r} in {EXTENSION}")
-    return tuple(int(p) for p in parts) + (0,) * (3 - len(parts))
+    return tuple(int(g or 0) for g in m.groups())
 
 
 def _ref_name(ref: str) -> str:
