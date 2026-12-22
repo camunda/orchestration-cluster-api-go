@@ -94,7 +94,7 @@ retry:
 	// Probe WITHOUT holding the mutex; concurrent callers wait on done. Honour the
 	// caller's context but cap it at falconDetectTimeout; a ctx-canceled probe is
 	// transient and retried on a later call.
-	caps, err := falcon.Detect(dctx, v2BaseURL(c.cfg.RestAddress, c.cfg.ExactRestAddress), dialer.HTTPClient)
+	caps, err := falcon.Detect(dctx, v2BaseURL(c.cfg.RestAddress, c.cfg.ExactRestAddress), c.falconProbeClient(dialer))
 
 	c.falconMu.Lock()
 	c.falconProbeDone = nil
@@ -220,6 +220,25 @@ func (c *CamundaClient) falconAuthHeader() (func(context.Context) (http.Header, 
 	default:
 		return nil, nil
 	}
+}
+
+// falconProbeClient returns the HTTP client for the topology probe. The probe
+// is a plain REST request, so whenever the SDK admits REST through its
+// transport pool it goes through that same gate (cap, overflow policy and
+// timing). Only the WebSocket upgrade keeps the dialer's separate client, as
+// a hijacked connection must not hold a REST slot. A caller-supplied
+// WithHTTPClient is used as-is, exactly as for REST.
+func (c *CamundaClient) falconProbeClient(d *falcon.Dialer) *http.Client {
+	if c.gate == nil || c.cfg.HTTPClient != nil {
+		return d.HTTPClient
+	}
+	ft, ok := d.HTTPClient.Transport.(*falconAuthTransport)
+	if !ok {
+		return d.HTTPClient
+	}
+	probe := *ft
+	probe.base = c.gate
+	return &http.Client{Transport: &probe}
 }
 
 // falconAuthTransport injects an Authorization header (from header) onto every
