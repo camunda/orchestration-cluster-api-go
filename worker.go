@@ -1680,7 +1680,7 @@ func treeContains(root, x error) bool {
 
 // hookYields returns what the hook yields for an *error target, then for the
 // targets that carry attribution boundaries (a *jobCommandError, an error the
-// SDK attributed to its request), then for an Unwrap() []error and an
+// SDK attributed to its request, an *APIError carrying its request), then for an Unwrap() []error and an
 // Unwrap() error target, in that order. A hook that declines *error but
 // delegates other targets to errors.As on what it wraps must not expose a
 // nested join before the request or activation wrapper enclosing it.
@@ -1699,6 +1699,10 @@ func hookYields(a interface{ As(any) bool }) []error {
 		if e, ok := sdkReq.(error); ok {
 			out = append(out, e)
 		}
+	}
+	var apiErr *APIError
+	if a.As(&apiErr) && apiErr != nil {
+		out = append(out, apiErr)
 	}
 	var multi interface{ Unwrap() []error }
 	if a.As(&multi) && multi != nil {

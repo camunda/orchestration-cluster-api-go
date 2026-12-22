@@ -380,6 +380,7 @@ func TestBudgetExhaustedJoinIsNotForeign(t *testing.T) {
 type disjointAs struct {
 	stale *jobCommandError
 	req   error
+	api   *APIError
 }
 
 func (e disjointAs) Error() string { return "disjoint" }
@@ -389,7 +390,13 @@ func (e disjointAs) As(target any) bool {
 		*t = e.stale
 		return true
 	case *interface{ SDKRequest() (string, string) }:
-		return errors.As(e.req, t)
+		return e.req != nil && errors.As(e.req, t)
+	case **APIError:
+		if e.api == nil {
+			return false
+		}
+		*t = e.api
+		return true
 	}
 	return false
 }
@@ -412,6 +419,33 @@ func TestDisjointAsHookYieldsAttributedIndependently(t *testing.T) {
 	c := &CamundaClient{}
 	if c.foreignTracedErr(adapter, job, &retry.CommandTrace{}) {
 		t.Fatal("disjoint adapter classified as traced-foreign")
+	}
+	if !isJoinedErr(adapter) {
+		t.Fatal("disjoint adapter attributed as a whole")
+	}
+}
+
+// An adapter exposing a stale command and the current completion's
+// request-attributed *APIError (declining every other target) must not be
+// classified as wholly foreign: the current command's outcome is unknown.
+func TestDisjointAsHookAPIErrorYieldAttributedIndependently(t *testing.T) {
+	job := &Job{key: "9", leaseToken: "cur"}
+	stale := &jobCommandError{command: "completeJob", jobKey: "9", leaseToken: "old", err: errors.New("stale")}
+	api := &APIError{Status: http.StatusGatewayTimeout, requestMethod: http.MethodPost,
+		requestURL: "http://example.com/v2/jobs/9/completion", requestLeaseToken: "cur", requestTokenKnown: true}
+	adapter := disjointAs{stale: stale, api: api}
+	if !asHookAmbiguous(adapter) {
+		t.Fatal("disjoint yields not reported ambiguous")
+	}
+	if asHookSubtree(adapter) != nil {
+		t.Fatal("disjoint yields reduced to one subtree")
+	}
+	if foreignJobCommandErr(adapter, job) {
+		t.Fatal("disjoint adapter with current APIError classified as foreign")
+	}
+	c := &CamundaClient{}
+	if c.foreignTracedErr(adapter, job, &retry.CommandTrace{}) {
+		t.Fatal("disjoint adapter with current APIError classified as traced-foreign")
 	}
 	if !isJoinedErr(adapter) {
 		t.Fatal("disjoint adapter attributed as a whole")
