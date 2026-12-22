@@ -291,6 +291,33 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		return contract.Step(in)
 	}
 
+	// An unfenced command may wait in a blocking transport pool: the pool
+	// rechecks the cutoff and the activation once it admits the request, so
+	// a slot granted late cannot send a stale command.
+	sendCtx := ctx
+	if !fenced {
+		sendCtx = WithAdmissionCheck(ctx, func() error {
+			if policy.superseded() || (leaseBound && !policy.Now().Before(stopAt)) {
+				return ErrAdmissionCutoff
+			}
+			return nil
+		})
+	}
+	// sends counts every underlying RoundTrip, pool rejections included.
+	sends := 0
+	roundTrip := func() (*http.Response, error) {
+		sends++
+		result.Attempts = sends
+		if sendCtx == ctx {
+			return t.base().RoundTrip(req)
+		}
+		resp, err := t.base().RoundTrip(req.WithContext(sendCtx))
+		if resp != nil {
+			resp.Request = req
+		}
+		return resp, err
+	}
+
 	var lastResp *http.Response
 	var lastErr error
 	for attempt := 0; attempt < max; attempt++ {
@@ -320,8 +347,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			}
 		}
 
-		result.Attempts = attempt + 1
-		resp, err := t.base().RoundTrip(req)
+		resp, err := roundTrip()
 		// A command the transport pool rejected locally was never sent:
 		// retry it under contract.PoolRejectionStep until the job's lease
 		// deadline, so a busy pool (a pending activation long poll, say)
@@ -335,7 +361,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			if !ok {
 				break
 			}
-			resp, err = t.base().RoundTrip(req)
+			resp, err = roundTrip()
 		}
 		if err != nil {
 			lastErr, lastResp = err, nil
@@ -364,7 +390,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			_ = resp.Body.Close()
 			result.Settled = resp.StatusCode
 			if t.OnSettled != nil {
-				t.OnSettled(req, resp.StatusCode, attempt+1)
+				t.OnSettled(req, resp.StatusCode, result.Attempts)
 			}
 			return settledResponse(req), nil
 		}

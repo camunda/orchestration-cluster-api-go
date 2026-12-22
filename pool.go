@@ -684,6 +684,16 @@ func (g *poolGate) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		return nil, retry.MarkPreSend(err)
 	}
+	// A job command that waited for its slot is rechecked against its lease
+	// cutoff and activation before it is sent: it is released unsent if a
+	// late admission would let it act on a newer activation.
+	if err := retry.CheckAdmission(req.Context()); err != nil {
+		g.release(nil, reserved)
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, retry.MarkTerminalPreSend(err)
+	}
 	admittedAt := g.clock.Now()
 	var (
 		mu     sync.Mutex
