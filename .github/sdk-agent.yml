@@ -10,12 +10,15 @@ verify-commands: |
 # (camunda/sdk-infra sdk-spec-sync.yml) and the example-coverage agent run these;
 # builds, CI and releases generate from the committed inputs. The follow-up and
 # release-fix agents must not refresh it.
-#
-# gateway.proto is deliberately not refreshed here: the Spec sync titles (and so
-# releases and holds) its PR from the REST bundle only, so a change to the exported
-# pb package would be classified chore(gen) and could auto-merge, even a breaking one.
-# Refresh it in a reviewed PR (`make fetch-proto`, then `make generate`).
 spec-refresh-commands: |
   ./scripts/bundle-spec.sh
+  ./scripts/fetch-proto.sh
 spec-refresh-artifacts: |
   external-spec/bundled/**
+  external-spec/proto/**
+# The Spec sync classifies only the REST bundle, so it cannot tell whether a
+# gateway.proto change adds to or breaks the exported pb package. A sync that changes
+# it is titled at least fix(gen) and held for a person, who retitles it if needed and
+# merges it.
+spec-review-artifacts: |
+  external-spec/proto/**
