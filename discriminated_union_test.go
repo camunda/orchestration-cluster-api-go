@@ -77,8 +77,11 @@ func TestResponseUnionKeepsUnknownTagRaw(t *testing.T) {
 		t.Fatalf("re-encode: %s, %v", out, err)
 	}
 	// Decoding a known variant over it drops the raw value (#238).
-	if err := json.Unmarshal([]byte(`{"outcome":"OK","worker":"w"}`), &r); err == nil && r.UnknownVariant != nil {
-		t.Fatalf("stale unknown variant kept: %+v", r)
+	if err := json.Unmarshal([]byte(`{"outcome":"OK","worker":"w","data":{}}`), &r); err != nil {
+		t.Fatalf("known variant failed to decode: %v", err)
+	}
+	if r.ProbeOkResult == nil || r.UnknownVariant != nil {
+		t.Fatalf("known variant not set or stale unknown variant kept: %+v", r)
 	}
 }
 
