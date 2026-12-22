@@ -1,6 +1,9 @@
 package camunda
 
-import "net/http"
+import (
+	"net/http"
+	"time"
+)
 
 // Option configures a Config. Options are applied after environment resolution
 // and therefore take precedence over environment variables.
@@ -223,6 +226,15 @@ func WithMaxIdleConnsPerHost(n int) Option {
 	return func(c *Config) { c.MaxIdleConnsPerHost, c.MaxIdleConnsPerHostPinned = n, true }
 }
 
+// WithPoolOverflow sets what a REST call does when the transport pool is at its
+// in-flight cap (the per-host pool size): [PoolOverflowFailFast] fails it at
+// once with [ErrTransportPoolFull]; [PoolOverflowBlock] waits up to maxWait for
+// a slot, then fails it. It overrides CAMUNDA_SDK_HTTP_POOL_OVERFLOW and
+// CAMUNDA_SDK_HTTP_POOL_MAX_WAIT_MS.
+func WithPoolOverflow(o PoolOverflow, maxWait time.Duration) Option {
+	return func(c *Config) { c.PoolOverflow, c.PoolMaxWait = o, maxWait }
+}
+
 // WithHTTPClient supplies the *http.Client used for all REST calls. The client
 // is used as-is: the SDK's retry, backpressure, auth, and TLS layers are
 // bypassed (except a static [WithBearerToken] token, which is still added), so the supplied client must carry everything the deployment needs.
@@ -242,6 +254,13 @@ func WithHTTPClient(client *http.Client) Option {
 // user-supplied transport — configure it on the transport itself. Mutually
 // exclusive with [WithHTTPClient]; setting both fails [New] with a
 // configuration error.
+//
+// If rt is an *http.Transport with MaxConnsPerHost set, the SDK bounds the
+// pool's admission cap by it, but it neither clones nor wraps the transport's
+// dialer. The bound is therefore best-effort: while a cancelled dial is still
+// finishing, net/http can briefly count it against MaxConnsPerHost, so a call
+// may queue inside net/http rather than follow the pool overflow policy. The
+// SDK-owned default transport keeps the strict guarantee.
 func WithTransport(rt http.RoundTripper) Option {
 	return func(c *Config) { c.Transport = rt }
 }

@@ -322,6 +322,16 @@ type Config struct {
 	MaxIdleConnsPinned        bool
 	MaxIdleConnsPerHostPinned bool
 
+	// PoolOverflow decides what happens to a REST call when the kernel
+	// transport pool (contract transport.pool-overflow) is at its cap: the
+	// in-flight cap is MaxIdleConnsPerHost (grown with job workers unless
+	// pinned). PoolOverflowFailFast (the default) fails the call at once with
+	// ErrTransportPoolFull; PoolOverflowBlock waits in the kernel up to
+	// PoolMaxWait and then fails (CAMUNDA_SDK_HTTP_POOL_OVERFLOW,
+	// CAMUNDA_SDK_HTTP_POOL_MAX_WAIT_MS, or WithPoolOverflow).
+	PoolOverflow PoolOverflow
+	PoolMaxWait  time.Duration
+
 	// HTTPClient, when set (WithHTTPClient), is used for all REST calls as-is:
 	// the SDK's retry, backpressure, auth, and TLS layers are bypassed, and the
 	// MaxIdleConns(PerHost) settings do not apply. Mutually exclusive with
@@ -468,11 +478,37 @@ func resolveFromEnv(getenv func(string) string, overrides map[string]string) (*C
 	if err != nil {
 		return nil, err
 	}
+	cfg.PoolOverflow, cfg.PoolMaxWait, err = resolvePoolOverflow(get)
+	if err != nil {
+		return nil, err
+	}
 	cfg.WorkerDefaults, err = resolveWorkerDefaults(get)
 	if err != nil {
 		return nil, err
 	}
 	return cfg, nil
+}
+
+// resolvePoolOverflow reads CAMUNDA_SDK_HTTP_POOL_OVERFLOW and
+// CAMUNDA_SDK_HTTP_POOL_MAX_WAIT_MS.
+func resolvePoolOverflow(get func(...string) string) (PoolOverflow, time.Duration, error) {
+	o := PoolOverflowFailFast
+	switch v := strings.ToUpper(strings.TrimSpace(get("CAMUNDA_SDK_HTTP_POOL_OVERFLOW"))); v {
+	case "", "FAIL_FAST":
+	case "BLOCK":
+		o = PoolOverflowBlock
+	default:
+		return 0, 0, configErrorf("CAMUNDA_SDK_HTTP_POOL_OVERFLOW must be FAIL_FAST or BLOCK, got %q", v)
+	}
+	var wait time.Duration
+	if raw := strings.TrimSpace(get("CAMUNDA_SDK_HTTP_POOL_MAX_WAIT_MS")); raw != "" {
+		ms, err := strconv.Atoi(raw)
+		if err != nil || ms < 0 {
+			return 0, 0, configErrorf("CAMUNDA_SDK_HTTP_POOL_MAX_WAIT_MS must be a non-negative integer, got %q", raw)
+		}
+		wait = time.Duration(ms) * time.Millisecond
+	}
+	return o, wait, nil
 }
 
 // resolveHTTPPool resolves the SDK HTTP connection-pool sizing. The defaults
@@ -654,6 +690,12 @@ func (c *Config) Validate() error {
 	}
 	if c.MaxIdleConnsPerHost < 0 {
 		return configErrorf("max idle conns per host must be >= 0, got %d", c.MaxIdleConnsPerHost)
+	}
+	if c.PoolOverflow != PoolOverflowFailFast && c.PoolOverflow != PoolOverflowBlock {
+		return configErrorf("unknown transport pool overflow %d", c.PoolOverflow)
+	}
+	if c.PoolMaxWait < 0 {
+		return configErrorf("transport pool max wait must be >= 0, got %s", c.PoolMaxWait)
 	}
 	if c.EventualPollDefault <= 0 {
 		return configErrorf("eventual poll default must be > 0")
