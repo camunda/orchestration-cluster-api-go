@@ -3,6 +3,7 @@ package camunda
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -401,7 +402,7 @@ func TestPoolGateUnusedDialClosedCountedOnce(t *testing.T) {
 	pa := &poolConn{Conn: nopConn{}, gate: g}
 	a = g.gotConn(nil, pa, a)
 	b, _ := g.acquire(context.Background())
-	if a != noReservation || b == noReservation {
+	if a || !b {
 		t.Fatalf("reservations = %v %v, want A resolved and B a new connection", a, b)
 	}
 	pb := &poolConn{Conn: nopConn{}, gate: g}
@@ -547,12 +548,12 @@ func TestPoolGateReusedSocketReconcilesReservation(t *testing.T) {
 	a0 := a
 	a = g.gotConn(nil, pa, a)
 	b, _ := g.acquire(context.Background())
-	if a0 == noReservation || b == noReservation {
+	if !a0 || !b {
 		t.Fatalf("reservations = %v %v, want both new", a0, b)
 	}
 	g.release(pa, a)
 	b = g.gotConn(nil, pa, b) // B reuses A's socket
-	if b != noReservation {
+	if b {
 		t.Fatal("reuse kept the reservation")
 	}
 	if st := g.snapshot(); st.Open != 1 {
@@ -568,7 +569,7 @@ func TestPoolGateReusedSocketReconcilesReservation(t *testing.T) {
 	g2 := trackedGate(2)
 	g2.state.Open = 0
 	pc := &poolConn{Conn: nopConn{}, gate: g2}
-	g2.gotConn(nil, pc, noReservation)
+	g2.gotConn(nil, pc, false)
 	if st := g2.snapshot(); st.Open != 1 {
 		t.Fatalf("Open=%d, want 1", st.Open)
 	}
@@ -1045,7 +1046,7 @@ func TestPoolGateIdleCloseBeforeFirstGotConn(t *testing.T) {
 	g.release(idle, r0) // idle is now an idle keep-alive connection
 
 	reserved, _ := g.acquire(context.Background())
-	if reserved != noReservation {
+	if reserved {
 		t.Fatal("admission onto an idle stream reserved a new connection")
 	}
 	_ = idle.Close() // idle close after admission, before the first GotConn
@@ -1091,7 +1092,7 @@ func TestPoolGateReplacementDuringDelayedCloseNotification(t *testing.T) {
 	r0 = g.gotConn(nil, idle, r0)
 	g.release(idle, r0)
 
-	var reserved poolReservation
+	var reserved bool
 	var fresh *poolConn
 	hook := func() {
 		var err error
@@ -1278,13 +1279,13 @@ func TestPoolGateDialStartedCountsRunningAtOnce(t *testing.T) {
 func TestPoolGateReservedSocketClosedBeforeGotConn(t *testing.T) {
 	g := trackedGate(1)
 	reserved, _ := g.acquire(context.Background())
-	if reserved == noReservation {
+	if !reserved {
 		t.Fatal("first call did not reserve a connection")
 	}
 	pc := &poolConn{Conn: nopConn{}, gate: g}
 	_ = pc.Close()
 	reserved = g.gotConn(nil, pc, reserved)
-	if reserved != noReservation {
+	if reserved {
 		t.Fatal("reservation kept for a socket closed before GotConn")
 	}
 	g.release(pc, reserved)
@@ -1293,7 +1294,7 @@ func TestPoolGateReservedSocketClosedBeforeGotConn(t *testing.T) {
 	}
 	// The next call dials a new connection and is accounted for it.
 	r2, _ := g.acquire(context.Background())
-	if r2 == noReservation {
+	if !r2 {
 		t.Fatal("next call did not reserve a new connection")
 	}
 	p2 := &poolConn{Conn: nopConn{}, gate: g}
@@ -1351,7 +1352,7 @@ func TestPoolGateOutOfOrderGotConnKeepsOpenExact(t *testing.T) {
 
 	a, _ := g.acquire(context.Background())
 	b, _ := g.acquire(context.Background())
-	if a != noReservation || b == noReservation {
+	if a || !b {
 		t.Fatalf("reservations = %v %v, want A on the idle stream, B a new connection", a, b)
 	}
 	fresh := &poolConn{Conn: nopConn{}, gate: g}
@@ -1499,41 +1500,90 @@ func TestPoolConnWriteFailsWhenHandoffClosing(t *testing.T) {
 	}
 }
 
-// TestPoolGateReconnectOwnedPerAttempt: at cap 2 with one lost socket, two
-// calls reserve new connections; one owns the reconnect. The other's dial
-// fails before or after the reconnect succeeds; either order ends with the
-// lost socket replaced exactly once.
-func TestPoolGateReconnectOwnedPerAttempt(t *testing.T) {
+// lostSocketGate is a tracked cap-2 gate whose one connection was lost.
+func lostSocketGate(t *testing.T) *poolGate {
+	t.Helper()
+	g := trackedGate(2)
+	r, _ := g.acquire(context.Background())
+	old := &poolConn{Conn: nopConn{}, gate: g}
+	r = g.gotConn(nil, old, r)
+	g.release(old, r)
+	_ = old.Close()
+	if st := g.snapshot(); st.Lost != 1 {
+		t.Fatalf("after close: %+v, want Lost 1", st)
+	}
+	return g
+}
+
+func wantReconnected(t *testing.T, name string, g *poolGate) {
+	t.Helper()
+	if st := g.snapshot(); st.Lost != 0 || st.Reconnects != 1 || g.reserves != 0 {
+		t.Fatalf("%s: %+v reserves %d, want Lost 0, Reconnects 1, reserves 0", name, st, g.reserves)
+	}
+}
+
+// TestPoolGateAdmissionNeverCountsReconnect: admission leaves Lost and
+// Reconnects alone; only obtaining a fresh live socket counts a reconnect.
+func TestPoolGateAdmissionNeverCountsReconnect(t *testing.T) {
+	g := lostSocketGate(t)
+	r, _ := g.acquire(context.Background())
+	if st := g.snapshot(); st.Lost != 1 || st.Reconnects != 0 {
+		t.Fatalf("after admission: %+v, want Lost 1, Reconnects 0", st)
+	}
+	pc := &poolConn{Conn: nopConn{}, gate: g}
+	r = g.gotConn(nil, pc, r)
+	g.release(pc, r)
+	wantReconnected(t, "normal reconnect", g)
+}
+
+// TestPoolGateReconnectFailedDialOrder: at cap 2 with one lost socket, two
+// calls reserve new connections; one dial fails before or after the other
+// succeeds. Either order replaces the lost socket exactly once.
+func TestPoolGateReconnectFailedDialOrder(t *testing.T) {
 	for _, failFirst := range []bool{true, false} {
-		g := trackedGate(2)
-		r, _ := g.acquire(context.Background())
-		old := &poolConn{Conn: nopConn{}, gate: g}
-		r = g.gotConn(nil, old, r)
-		g.release(old, r)
-		_ = old.Close()
-		if st := g.snapshot(); st.Lost != 1 {
-			t.Fatalf("after close: %+v, want Lost 1", st)
-		}
+		g := lostSocketGate(t)
 		x, _ := g.acquire(context.Background())
 		y, _ := g.acquire(context.Background())
-		recon, other := x, y
-		if y == reconnectReservation {
-			recon, other = y, x
-		}
-		if recon != reconnectReservation || other != freshReservation {
-			t.Fatalf("reservations = %v %v, want one reconnect and one fresh", x, y)
-		}
 		if failFirst {
-			g.release(nil, other)
+			g.release(nil, y)
 		}
 		pc := &poolConn{Conn: nopConn{}, gate: g}
-		recon = g.gotConn(nil, pc, recon)
+		x = g.gotConn(nil, pc, x)
 		if !failFirst {
-			g.release(nil, other)
+			g.release(nil, y)
 		}
-		g.release(pc, recon)
-		if st := g.snapshot(); st.Lost != 0 || st.Reconnects != 1 || g.reserves != 0 {
-			t.Fatalf("failFirst=%v: %+v reserves %d, want Lost 0, Reconnects 1, reserves 0", failFirst, st, g.reserves)
-		}
+		g.release(pc, x)
+		wantReconnected(t, fmt.Sprintf("failFirst=%v", failFirst), g)
+	}
+}
+
+// TestPoolGateReconnectOutOfOrderHandoff: at cap 2 with one idle and one lost
+// socket, A is admitted without a reservation and B with one; A takes a fresh
+// socket first and B then takes the idle one. The lost socket is still
+// replaced exactly once.
+func TestPoolGateReconnectOutOfOrderHandoff(t *testing.T) {
+	g := trackedGate(2)
+	r1, _ := g.acquire(context.Background())
+	idle := &poolConn{Conn: nopConn{}, gate: g}
+	r1 = g.gotConn(nil, idle, r1)
+	r2, _ := g.acquire(context.Background())
+	lost := &poolConn{Conn: nopConn{}, gate: g}
+	r2 = g.gotConn(nil, lost, r2)
+	g.release(idle, r1)
+	g.release(lost, r2)
+	_ = lost.Close()
+	if st := g.snapshot(); st.Lost != 1 {
+		t.Fatalf("setup: %+v, want Lost 1", st)
+	}
+	a, _ := g.acquire(context.Background())
+	b, _ := g.acquire(context.Background())
+	fresh := &poolConn{Conn: nopConn{}, gate: g}
+	a = g.gotConn(nil, fresh, a)
+	b = g.gotConn(nil, idle, b)
+	g.release(fresh, a)
+	g.release(idle, b)
+	wantReconnected(t, "out-of-order hand-off", g)
+	if st := g.snapshot(); st.Open != 2 {
+		t.Fatalf("Open = %d, want 2", st.Open)
 	}
 }
