@@ -1477,8 +1477,8 @@ func ownJobCommandErr(err error, job *Job) (*jobCommandError, bool) {
 }
 
 // asHookSubtree recovers the wrapped error tree an adapter without Unwrap
-// exposes through its As(any) bool hook: the first joined error, else the
-// first single-wrapping error, in what it wraps. Walking that tree keeps every
+// exposes through its As(any) bool hook: the root it adapts, else the first
+// joined error, else the first single-wrapping error, in what it wraps. Walking that tree keeps every
 // sibling request and each *jobCommandError's activation boundary, which
 // projecting single types through the hook would lose. Nil when the hook
 // yields none (or yields the adapter itself).
@@ -1486,6 +1486,13 @@ func asHookSubtree(err error) error {
 	a, ok := err.(interface{ As(any) bool })
 	if !ok {
 		return nil
+	}
+	// An *error target matches the first node of the adapted tree: its root,
+	// so the enclosing request and activation wrappers (and every sibling of
+	// a join) are kept, not only the first nested join or wrapper.
+	var root error
+	if a.As(&root) && root != nil && root != err {
+		return root
 	}
 	var multi interface{ Unwrap() []error }
 	if a.As(&multi) && multi != nil {
