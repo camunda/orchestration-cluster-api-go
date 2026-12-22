@@ -290,6 +290,59 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		return contract.Step(in)
 	}
 
+	// Pool admission rule (checked once the blocking transport pool grants a
+	// slot). For every command, fenced or not, a retry after a pool rejection
+	// is bounded by the job's effective deadline. For an unfenced command the
+	// first send behaves as it does without a pool, except that it is never
+	// sent under the within-lease policy once the job's actual lease has expired; a retry, or a first send
+	// whose cutoff passed while it was queued, is not sent.
+	poolRetry := false
+	// sends counts every underlying RoundTrip, pool rejections included.
+	sends := 0
+	supersededAtStart := policy.superseded()
+	pastCutoffAtStart := leaseBound && !policy.Now().Before(stopAt)
+	sendCtx := WithAdmissionCheck(ctx, func() error {
+		if !hopResendsCommand(req) {
+			// A redirect hop turned into a GET sends no command: it cannot
+			// act on another activation, so the command rule does not apply.
+			return nil
+		}
+		if poolRetry {
+			if _, ok := t.poolDeadlineLeft(policy, leaseBound, stopAt); !ok {
+				return ErrAdmissionCutoff
+			}
+		}
+		if fenced {
+			return nil
+		}
+		retrying := sends > 1
+		// A completion may complete a reactivated job (contract.Step): its
+		// ordinary retries are not stopped by a newer activation, only a
+		// retry after a pool rejection is.
+		supersessionApplies := kind != "completion" || poolRetry
+		if (supersessionApplies && policy.superseded() && (!supersededAtStart || result.Unknown)) ||
+			(leaseBound && !policy.Now().Before(stopAt) && (!pastCutoffAtStart || retrying)) {
+			return ErrAdmissionCutoff
+		}
+		if leaseBound && !policy.Now().Before(policy.Deadline) {
+			// The lease itself has expired: another activation may hold it.
+			return ErrAdmissionCutoff
+		}
+		return nil
+	})
+	roundTrip := func() (*http.Response, error) {
+		sends++
+		result.Attempts = sends
+		if sendCtx == ctx {
+			return t.base().RoundTrip(req)
+		}
+		resp, err := t.base().RoundTrip(req.WithContext(sendCtx))
+		if resp != nil {
+			resp.Request = req
+		}
+		return resp, err
+	}
+
 	var lastResp *http.Response
 	var lastErr error
 	for attempt := 0; attempt < max; attempt++ {
@@ -319,8 +372,24 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			}
 		}
 
-		result.Attempts = attempt + 1
-		resp, err := t.base().RoundTrip(req)
+		resp, err := roundTrip()
+		// A command the transport pool rejected locally was never sent:
+		// retry it under contract.PoolRejectionStep until the job's lease
+		// deadline, so a busy pool (a pending activation long poll, say)
+		// cannot drop a finished handler's command without sending it.
+		for rejected := 1; err != nil && IsPoolRejected(err) && ctx.Err() == nil; rejected++ {
+			ok, werr := t.retryPoolRejection(req, policy, leaseBound, stopAt, fenced, rejected)
+			if werr != nil {
+				// Cancelled while waiting: the command was never sent.
+				return nil, werr
+			}
+			if !ok {
+				break
+			}
+			poolRetry = true
+			resp, err = roundTrip()
+		}
+		poolRetry = false
 		if err != nil {
 			lastErr, lastResp = err, nil
 			outcome := Classify(Evidence{Err: err})
@@ -348,7 +417,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			_ = resp.Body.Close()
 			result.Settled = resp.StatusCode
 			if t.OnSettled != nil {
-				t.OnSettled(req, resp.StatusCode, attempt+1)
+				t.OnSettled(req, resp.StatusCode, result.Attempts)
 			}
 			return settledResponse(req), nil
 		}
@@ -397,6 +466,79 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		return nil, lastErr
 	}
 	return lastResp, nil
+}
+
+// retryPoolRejection applies contract.PoolRejectionStep to a job command the
+// transport pool rejected locally (rejected is the rejected attempt, 1-based).
+// It waits the jittered delay and rewinds the body, and reports whether the
+// command should be sent again. The deadline is the job's lease deadline
+// (deadline - margin when the command is lease-bound); without one, or once a
+// newer activation of an unfenced command's job is known, it gives up.
+func (t *Transport) retryPoolRejection(req *http.Request, policy JobCommandPolicy, leaseBound bool, stopAt time.Time,
+	fenced bool, rejected int) (bool, error) {
+	if !fenced && policy.superseded() {
+		return false, nil
+	}
+	left, ok := t.poolDeadlineLeft(policy, leaseBound, stopAt)
+	if !ok {
+		return false, nil
+	}
+	// The kernel's clock unit is abstract: pass nanoseconds so a
+	// sub-millisecond BaseDelay keeps its precision.
+	maxD := max(t.Cfg.MaxDelay, time.Nanosecond)
+	baseD := t.Cfg.BaseDelay
+	if baseD <= 0 || baseD > maxD {
+		baseD = maxD
+	}
+	d := contract.PoolRejectionStep(contract.PoolCallJobCommand, min(rejected, contract.MaxAttemptCount), 0,
+		int64(left), int64(baseD), int64(maxD))
+	if d.Action != contract.ActionRetry {
+		return false, nil
+	}
+	if req.Body != nil && req.Body != http.NoBody && req.GetBody == nil {
+		return false, nil
+	}
+	if err := t.doSleep(req.Context(), t.jitter(time.Duration(d.Delay))); err != nil {
+		// The command was never sent: keep that evidence so the caller does
+		// not classify the cancellation as an unknown outcome.
+		return false, MarkTerminalPreSend(err)
+	}
+	// Recheck after the wait: it may wake late, past the lease deadline, or
+	// a newer activation of an unfenced command's job may have arrived.
+	if !fenced && policy.superseded() {
+		return false, nil
+	}
+	if _, ok := t.poolDeadlineLeft(policy, leaseBound, stopAt); !ok {
+		return false, nil
+	}
+	if req.Body != nil && req.Body != http.NoBody {
+		body, err := req.GetBody()
+		if err != nil {
+			return false, nil
+		}
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		req.Body = body
+	}
+	return true, nil
+}
+
+// poolDeadlineLeft is the time left until the job's lease deadline (0 when
+// there is none); ok is false once a known deadline has passed.
+func (t *Transport) poolDeadlineLeft(policy JobCommandPolicy, leaseBound bool, stopAt time.Time) (time.Duration, bool) {
+	if policy.Now == nil || policy.Deadline.IsZero() {
+		return 0, true
+	}
+	deadline := policy.Deadline
+	if leaseBound {
+		deadline = stopAt
+	}
+	left := deadline.Sub(policy.Now())
+	if left <= 0 {
+		return 0, false
+	}
+	return left, true
 }
 
 // peekBackoff is the largest delay the next attempt can wait, used to decide

@@ -295,7 +295,10 @@ the idle pool is pinned), and the SDK's own transport opens at most that many
 connections per host, so no call waits in `net/http`'s hidden queue. A call over
 the cap fails at once with `ErrTransportPoolFull` (never sent), or with
 `WithPoolOverflow(camunda.PoolOverflowBlock, maxWait)` waits for a slot up to
-`maxWait`. A new connection is opened only when every open one is busy;
+`maxWait`. A job worker's complete / fail / throw-error command that the pool
+rejects is the exception (`transport.pool-rejected-command`): it was never sent,
+so it is retried with the job-command backoff while the retry would still be
+sent before the job's lease deadline, and only then reported. A new connection is opened only when every open one is busy;
 keep-alive reuses the rest. To see where a call spent its time, pass
 `camunda.ContextWithCallTimingObserver(ctx, fn)`: `fn` receives each attempt's
 `Queued` (admission until the request is on the wire) and `Server` (on the wire
@@ -429,15 +432,19 @@ if err := worker.Run(ctx); err != nil {
 returns jobs, or a worker freeing capacity, re-polls at once. While activations
 fail, the worker does not poll at that interval; the wait depends on the failure:
 
-- Most errors back off by `RetryDelay` (exponential from 2s, capped at 60s,
-  jittered, never below the poll interval), returning to the poll interval
-  after the next successful poll.
-- Backpressure (e.g. 429) holds for a fixed max(poll interval, 100ms) and does
-  not grow the exponential backoff.
+- Most errors, including backpressure (429, or a 503 `RESOURCE_EXHAUSTED`),
+  back off by `RetryDelay` (exponential from 2s, capped at 60s, jittered,
+  never below the poll interval), returning to the poll interval after the
+  next successful poll.
 - Authentication failures (401/403) open a client-wide auth gate shared by all
   workers: a non-jittered window of 2s, 4s, 8s… capped at 60s. The worker waits
   the longer of that window and the poll interval, and resumes early if a
   successful request clears the gate.
+
+A poll interval of zero or less is treated as one second. This is a declared
+divergence from the cross-SDK worker contract, where a zero interval re-polls
+at once after an empty poll: the Go worker keeps the guard so that a zero
+interval cannot spin the poll loop against an idle cluster.
 
 For high-throughput, low-latency work, use the gRPC streaming worker
 (`NewStreamJobWorker`) — a capability unique to this SDK among the Camunda

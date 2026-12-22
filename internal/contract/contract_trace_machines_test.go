@@ -137,6 +137,15 @@ func replayTransportPool(t *testing.T, c traceCase) {
 		case "timing":
 			tm := SplitTiming(num(t, ev, "admittedAtMs"), num(t, ev, "sentAtMs"), num(t, ev, "respondedAtMs"))
 			out = map[string]any{"queuedMs": tm.QueuedMs, "serverMs": tm.ServerMs}
+		case "rejectionStep":
+			kind, ok := map[string]PoolCallKind{"ordinary": PoolCallOrdinary, "jobCommand": PoolCallJobCommand}[str(t, ev, "kind")]
+			if !ok {
+				t.Fatalf("step %d: unknown kind %v", i, ev)
+			}
+			d := PoolRejectionStep(kind, num(t, ev, "attempt"), int64(num(t, ev, "nowMs")), int64(num(t, ev, "deadlineMs")),
+				int64(num(t, ev, "baseMs")), int64(num(t, ev, "maxDelayMs")))
+			out = map[string]any{"action": actionNames[d.Action], "reason": reasonNames[d.Reason],
+				"delayMs": d.Delay, "nextAttempt": d.NextAttempt}
 		default:
 			unknownEvent(t, i, ev)
 		}
@@ -170,5 +179,15 @@ func replayDefaults(t *testing.T, c traceCase) {
 	wj, _ := json.Marshal(c.Expect["value"])
 	if string(gj) != string(wj) {
 		t.Fatalf("%s: resolved %s, expected %s", c.Key, gj, wj)
+	}
+}
+
+// A lease deadline beyond 32-bit int range in nanoseconds (~2.147s) must still
+// bound the retry, so the pool-rejection step is not architecture-bounded.
+func TestPoolRejectionStepDeadlineBeyondInt32Nanos(t *testing.T) {
+	const ms = int64(1_000_000) // nanoseconds per millisecond
+	d := PoolRejectionStep(PoolCallJobCommand, 6, 0, 60_000*ms, 100*ms, 5_000*ms)
+	if d.Action != ActionRetry {
+		t.Fatalf("action = %v, want retry with ~60s of lease left", d.Action)
 	}
 }

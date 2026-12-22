@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
 )
 
 // blockingServer answers every request once release is closed, counting the
@@ -1585,5 +1587,26 @@ func TestPoolGateReconnectOutOfOrderHandoff(t *testing.T) {
 	wantReconnected(t, "out-of-order hand-off", g)
 	if st := g.snapshot(); st.Open != 2 {
 		t.Fatalf("Open = %d, want 2", st.Open)
+	}
+}
+
+// TestPoolGateAdmissionCheckRefusesUnsent: a request whose admission check
+// fails once its slot is granted (a job command that waited past its cutoff)
+// is not forwarded, and its slot is released.
+func TestPoolGateAdmissionCheckRefusesUnsent(t *testing.T) {
+	var sent int
+	g := newPoolGate(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		sent++
+		return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody, Request: r}, nil
+	}), LiveClock{}, 1, PoolOverflowBlock, time.Second)
+	cutoff := errors.New("cutoff")
+	ctx := retry.WithAdmissionCheck(context.Background(), func() error { return cutoff })
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://example.invalid/v2/jobs/1/failure", strings.NewReader("{}"))
+	_, err := g.RoundTrip(req)
+	if !errors.Is(err, cutoff) || !retry.IsTerminalError(err) || sent != 0 {
+		t.Fatalf("err = %v sent = %d, want a terminal refusal and nothing sent", err, sent)
+	}
+	if st := g.snapshot(); st.InFlight != 0 {
+		t.Fatalf("slot not released: %+v", st)
 	}
 }

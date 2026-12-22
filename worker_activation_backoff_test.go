@@ -21,7 +21,7 @@ func TestTransientActivationError(t *testing.T) {
 		{errors.New("dial: connection refused"), true},
 		{&APIError{Status: 500}, true},
 		{&APIError{Status: 503}, true},
-		{&APIError{Status: 429}, false}, // backpressure, not transient (kernel)
+		{&APIError{Status: 429}, true}, // backpressure is transient: it advances the error backoff
 		{&APIError{Status: 400}, true},
 		{&APIError{Status: 401}, false},
 		{&APIError{Status: 403}, false},
@@ -116,10 +116,9 @@ func TestJobWorkerBacksOffFailedActivations(t *testing.T) {
 	s := time.Second
 	ms := time.Millisecond
 	// poll:transient-errors-then-success / poll:errors-success-empty-polls.
-	// A 429 is backpressure: the poll machine holds at the floor and keeps
-	// the streak, so the next transient error continues it.
-	got := runPollScript(t, 500*ms, []int{503, 503, 503, 200, 503, 500, 429, 503, 200})
-	assertWaits(t, got, []time.Duration{1 * s, 2 * s, 4 * s, 500 * ms, 1 * s, 2 * s, 500 * ms, 4 * s, 500 * ms})
+	// A 429 is a transient error: it advances the streak like a 5xx.
+	got := runPollScript(t, 500*ms, []int{503, 503, 429, 200, 503, 500, 429, 503, 200})
+	assertWaits(t, got, []time.Duration{1 * s, 2 * s, 4 * s, 500 * ms, 1 * s, 2 * s, 4 * s, 8 * s, 500 * ms})
 }
 
 // poll:floor-above-backoff: a poll interval above the backoff floors it.
@@ -270,20 +269,15 @@ flap:
 	}
 }
 
-// Backpressure is keyed on the exact decoded problem title, not a substring.
-func TestClassifyActivationErrorBackpressureTitle(t *testing.T) {
-	for _, tc := range []struct {
-		body string
-		want bool
-	}{
-		{`{"title":"RESOURCE_EXHAUSTED","status":503}`, false},
-		{`{"title":"other","detail":"RESOURCE_EXHAUSTED","status":503}`, true},
-		{`{"title":"RESOURCE\u005fEXHAUSTED","status":503}`, false},
-		{`not json RESOURCE_EXHAUSTED`, true},
+// A RESOURCE_EXHAUSTED 503 is transient like any other 503, whatever its body.
+func TestClassifyActivationErrorResourceExhaustedIsTransient(t *testing.T) {
+	for _, body := range []string{
+		`{"title":"RESOURCE_EXHAUSTED","status":503}`,
+		`{"title":"other","detail":"RESOURCE_EXHAUSTED","status":503}`,
+		`not json RESOURCE_EXHAUSTED`,
 	} {
-		got := transientActivationError(&APIError{Status: 503, Body: tc.body})
-		if got != tc.want {
-			t.Errorf("%s: transient=%v, want %v", tc.body, got, tc.want)
+		if !transientActivationError(&APIError{Status: 503, Body: body}) {
+			t.Errorf("%s: not transient", body)
 		}
 	}
 }

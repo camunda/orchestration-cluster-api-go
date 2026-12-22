@@ -67,6 +67,30 @@ func MarkTerminalPreSend(err error) error {
 	return &terminalPreSendError{preSendError{err: err}}
 }
 
+// poolRejectedError is a terminal pre-send error from the transport pool's
+// local rejection (contract Pool_Acquire answered Rejected). The default retry
+// rule treats it as final; the job-command loop applies
+// contract.PoolRejectionStep to it instead.
+type poolRejectedError struct{ terminalPreSendError }
+
+func (e *poolRejectedError) PoolRejected() bool { return true }
+
+// MarkPoolRejected wraps err as never sent, terminal, and rejected locally by
+// the transport pool. A nil err stays nil.
+func MarkPoolRejected(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &poolRejectedError{terminalPreSendError{preSendError{err: err}}}
+}
+
+// IsPoolRejected reports whether err is a local transport-pool rejection
+// (see MarkPoolRejected): the request was never sent.
+func IsPoolRejected(err error) bool {
+	var p interface{ PoolRejected() bool }
+	return errors.As(err, &p) && p.PoolRejected()
+}
+
 // IsTerminalError reports whether err was marked as not retryable.
 func IsTerminalError(err error) bool {
 	var t interface{ Terminal() bool }
