@@ -1061,7 +1061,13 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 	// part on its own. If any part is this activation's own command error,
 	// the whole error is (its outcome may be unknown or applied), and the
 	// worker sends no automatic failJob.
-	if c.foreignTracedErr(err, job, trace) || foreignJobCommandErr(err, job) {
+	// Only a chain of plain single Unwrap() error links is attributed as a
+	// whole (above). Any other shape (Unwrap() []error, an As hook, a
+	// back-edge or a declined target) is attributed part by part where it
+	// can be, and otherwise counts as incomplete attribution: when it carries
+	// anything a job command can fail with, the outcome is unknown and the
+	// worker sends no automatic failJob.
+	if plainTree(err) && !isJoinedErr(err) {
 		return marked
 	}
 	budget := maxHookWalkNodes
@@ -1070,15 +1076,66 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 		whole.err = err
 		return &whole
 	}
-	if budget <= 0 {
-		// The shared node budget ran out before every part was inspected:
-		// attribution is incomplete, not "no ownership". Fail closed when
-		// err carries a command error of this job.
-		if jce, ok := c.exhaustedOwn(err, job, trace); ok {
-			return jce
-		}
+	if budget <= 0 || (!plainTree(err) && carriesCommandErr(err)) {
+		return ambiguousOwn(job)
 	}
 	return marked
+}
+
+// plainTree reports whether every branch of err's tree is a plain chain:
+// joins (Unwrap() []error) are allowed, but only of parts that are
+// themselves plain trees, so each part is attributed on its own. An As hook
+// anywhere, a cycle or a tree past the node budget is not plain.
+func plainTree(err error) bool {
+	budget := maxHookWalkNodes
+	var walk func(error) bool
+	walk = func(e error) bool {
+		for e != nil {
+			if budget--; budget < 0 {
+				return false
+			}
+			if _, ok := e.(interface{ As(any) bool }); ok {
+				return false
+			}
+			switch u := e.(type) {
+			case interface{ Unwrap() []error }:
+				for _, p := range u.Unwrap() {
+					if !walk(p) {
+						return false
+					}
+				}
+				return true
+			case interface{ Unwrap() error }:
+				e = u.Unwrap()
+			default:
+				return true
+			}
+		}
+		return true
+	}
+	return walk(err)
+}
+
+// carriesCommandErr reports whether err's tree has (or may have, when the
+// walk cannot finish, or an As hook may hide it) an error a job command can
+// fail with: a *jobCommandError, an error the SDK attributed to its request,
+// or an *APIError.
+func carriesCommandErr(err error) bool {
+	found := false
+	complete := walkTree(err, func(e error) bool {
+		switch e.(type) {
+		case *jobCommandError, *APIError, interface{ SDKRequest() (string, string) }:
+			found = true
+		case interface{ As(any) bool }:
+			if _, ok := e.(interface{ Unwrap() error }); !ok {
+				if _, ok := e.(interface{ Unwrap() []error }); !ok {
+					found = true // an As-only adapter: what it hides is unknown
+				}
+			}
+		}
+		return !found
+	})
+	return found || !complete
 }
 
 // ownJoinedPart looks for a part of err's tree that, attributed on its own, is

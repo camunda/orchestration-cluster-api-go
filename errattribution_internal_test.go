@@ -214,14 +214,15 @@ func TestSavedRawClientRejectionKeepsLeaseIdentity(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		combine func(stale, saved error) error
+		want    int32 // an As hook is incomplete attribution: no automatic failJob
 	}{
-		{"join", func(s, v error) error { return errors.Join(s, v) }},
-		{"join saved first", func(s, v error) error { return errors.Join(v, s) }},
-		{"wrapped join", func(s, v error) error { return fmt.Errorf("h: %w", errors.Join(s, v)) }},
-		{"adapted saved", func(s, v error) error { return errors.Join(s, asOnlyNoIs{v}) }},
-		{"saved alone", func(_, v error) error { return v }},
-		{"adapter around join", func(s, v error) error { return asOnlyNoIs{errors.Join(s, v)} }},
-		{"adapter around join saved first", func(s, v error) error { return asOnlyErr{errors.Join(v, s)} }},
+		{"join", func(s, v error) error { return errors.Join(s, v) }, 1},
+		{"join saved first", func(s, v error) error { return errors.Join(v, s) }, 1},
+		{"wrapped join", func(s, v error) error { return fmt.Errorf("h: %w", errors.Join(s, v)) }, 1},
+		{"adapted saved", func(s, v error) error { return errors.Join(s, asOnlyNoIs{v}) }, 0},
+		{"saved alone", func(_, v error) error { return v }, 1},
+		{"adapter around join", func(s, v error) error { return asOnlyNoIs{errors.Join(s, v)} }, 0},
+		{"adapter around join saved first", func(s, v error) error { return asOnlyErr{errors.Join(v, s)} }, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var failures atomic.Int32
@@ -262,8 +263,8 @@ func TestSavedRawClientRejectionKeepsLeaseIdentity(t *testing.T) {
 				return nil, tc.combine(stale, saved)
 			}, second, jc)
 			c.restAck(context.Background(), second, vars, err, jc)
-			if got := failures.Load() - before; got != 1 {
-				t.Fatalf("failJob sent %d times for lease B, want 1 (handler error: %v)", got, err)
+			if got := failures.Load() - before; got != tc.want {
+				t.Fatalf("failJob sent %d times for lease B, want %d", got, tc.want)
 			}
 		})
 	}
@@ -517,9 +518,9 @@ func TestBudgetExhaustedForeignJobFirstWideJoinIsUnknown(t *testing.T) {
 }
 
 // An unleased activation's hook exposing a saved helper's command error, that
-// helper's nested *APIError, and an unrelated request error must not attribute
-// the detached nested *APIError to the current activation: it lies inside the
-// foreign helper's subtree. An independent own yield is still found.
+// helper's nested *APIError, and an unrelated request error is an As hook:
+// attribution is incomplete, so the outcome is unknown (never a detached
+// definite own error). An independent own yield is still found.
 func TestNestedAsHookProjectionNotAttributed(t *testing.T) {
 	trace := &retry.CommandTrace{}
 	job := &Job{key: "9", ledger: trace}
@@ -534,8 +535,8 @@ func TestNestedAsHookProjectionNotAttributed(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := &CamundaClient{cfg: cfg}
-	if _, ok := ownJobCommandErr(c.markTracedJobCommandErr(adapter, job, trace), job); ok {
-		t.Fatal("nested projection of a saved helper attributed to the unleased activation")
+	if jce, ok := ownJobCommandErr(c.markTracedJobCommandErr(adapter, job, trace), job); !ok || !jce.unknown || jce.err != nil {
+		t.Fatalf("As-hook adapter not an unknown outcome: %+v", jce)
 	}
 	// Disjoint: the own command is an independent yield, not nested.
 	cur := &jobCommandError{command: "completeJob", jobKey: "9", activation: trace, err: context.DeadlineExceeded, unknown: true}
@@ -740,5 +741,71 @@ func TestNestedSameTypeAdapterExhaustedIsIncomplete(t *testing.T) {
 	}
 	if !asHookAmbiguous(outer) {
 		t.Fatal("asHookAmbiguous = false, want true for an exhausted nested same-type adapter")
+	}
+}
+
+// multiAsErr unwraps to several branches and also has an As hook that
+// forwards to a saved stale refusal, hiding its other branches.
+type multiAsErr struct {
+	stale error
+	parts []error
+}
+
+func (e *multiAsErr) Error() string      { return "multi" }
+func (e *multiAsErr) Unwrap() []error    { return e.parts }
+func (e *multiAsErr) As(target any) bool { return errors.As(e.stale, target) }
+
+// backEdgeAs yields errors.Join(itself, own) through *error and declines
+// every other target.
+type backEdgeAs struct{ own error }
+
+func (e *backEdgeAs) Error() string { return "back-edge" }
+func (e *backEdgeAs) As(target any) bool {
+	if p, ok := target.(*error); ok {
+		*p = errors.Join(e, e.own)
+		return true
+	}
+	return false
+}
+
+// Only plain single-Unwrap chains are attributable; a mixed As/multi-Unwrap
+// error and an As-only adapter whose yield leads back to itself are
+// incomplete attribution: the worker sends no automatic failJob, even with an
+// empty trace and a stale refusal that the hook selects.
+func TestIncompleteAttributionShapesSendNoFailJob(t *testing.T) {
+	ownTimeout := func(url string) error {
+		return &testSDKRequestError{err: context.DeadlineExceeded, method: http.MethodPost, url: url + "/v2/jobs/9/completion"}
+	}
+	stale := &jobCommandError{command: "completeJob", jobKey: "9", leaseToken: "A", err: errors.New("refused")}
+	for _, tc := range []struct {
+		name  string
+		build func(url string) error
+	}{
+		{"mixed As and multi-Unwrap", func(u string) error {
+			return &multiAsErr{stale: stale, parts: []error{stale, ownTimeout(u)}}
+		}},
+		{"As-only back-edge yield", func(u string) error { return &backEdgeAs{own: ownTimeout(u)} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var failures atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/failure") {
+					failures.Add(1)
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			t.Cleanup(srv.Close)
+			c, _ := newAckClient(t, srv.URL)
+			jc := c.resolveJobCommandRetry(nil)
+			job := &Job{key: "9", retries: 3, leaseToken: "B"}
+			herr := tc.build(srv.URL)
+			vars, err := c.invokeHandler(context.Background(), func(context.Context, *Job) (map[string]any, error) {
+				return nil, herr
+			}, job, jc)
+			c.restAck(context.Background(), job, vars, err, jc)
+			if got := failures.Load(); got != 0 {
+				t.Fatalf("failJob sent %d times, want 0", got)
+			}
+		})
 	}
 }
