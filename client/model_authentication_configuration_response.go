@@ -146,7 +146,6 @@ func (o *AuthenticationConfigurationResponse) UnmarshalJSON(data []byte) (err er
 	requiredProperties := []string{
 		"canLogout",
 		"isLoginDelegated",
-		"isCamundaGroupsEnabled",
 	}
 
 	allProperties := make(map[string]interface{})
