@@ -291,32 +291,37 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		return contract.Step(in)
 	}
 
-	// Pool admission rule for an unfenced command (checked once the blocking
-	// transport pool grants a slot): the first send behaves as it does
-	// without a pool; a retry, or a first send whose cutoff passed while it
-	// was queued, is not sent. A retry after a pool rejection is also bounded
-	// by the job's effective deadline.
+	// Pool admission rule (checked once the blocking transport pool grants a
+	// slot). For every command, fenced or not, a retry after a pool rejection
+	// is bounded by the job's effective deadline. For an unfenced command the
+	// first send behaves as it does without a pool, except that it is never
+	// sent under the within-lease policy once the job's actual lease has expired; a retry, or a first send
+	// whose cutoff passed while it was queued, is not sent.
 	poolRetry := false
 	// sends counts every underlying RoundTrip, pool rejections included.
 	sends := 0
-	sendCtx := ctx
-	if !fenced {
-		supersededAtStart := policy.superseded()
-		pastCutoffAtStart := leaseBound && !policy.Now().Before(stopAt)
-		sendCtx = WithAdmissionCheck(ctx, func() error {
-			retrying := sends > 1
-			if (policy.superseded() && (!supersededAtStart || result.Unknown)) ||
-				(leaseBound && !policy.Now().Before(stopAt) && (!pastCutoffAtStart || retrying)) {
+	supersededAtStart := policy.superseded()
+	pastCutoffAtStart := leaseBound && !policy.Now().Before(stopAt)
+	sendCtx := WithAdmissionCheck(ctx, func() error {
+		if poolRetry {
+			if _, ok := t.poolDeadlineMs(policy, leaseBound, stopAt); !ok {
 				return ErrAdmissionCutoff
 			}
-			if poolRetry {
-				if _, ok := t.poolDeadlineMs(policy, leaseBound, stopAt); !ok {
-					return ErrAdmissionCutoff
-				}
-			}
+		}
+		if fenced {
 			return nil
-		})
-	}
+		}
+		retrying := sends > 1
+		if (policy.superseded() && (!supersededAtStart || result.Unknown)) ||
+			(leaseBound && !policy.Now().Before(stopAt) && (!pastCutoffAtStart || retrying)) {
+			return ErrAdmissionCutoff
+		}
+		if leaseBound && !policy.Now().Before(policy.Deadline) {
+			// The lease itself has expired: another activation may hold it.
+			return ErrAdmissionCutoff
+		}
+		return nil
+	})
 	roundTrip := func() (*http.Response, error) {
 		sends++
 		result.Attempts = sends

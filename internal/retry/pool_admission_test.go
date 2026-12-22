@@ -201,3 +201,44 @@ func TestBlockingPoolAdmissionInitialSendInsideMarginSent(t *testing.T) {
 		})
 	}
 }
+
+// An initial unfenced command started inside the retry margin is not sent
+// when its pool wait outlasts the actual lease: a newer activation may exist.
+func TestBlockingPoolAdmissionInitialSendAfterLeaseExpiryNotSent(t *testing.T) {
+	for _, kind := range []string{"failure", "error"} {
+		t.Run(kind, func(t *testing.T) {
+			clk := &steppingClock{now: time.Unix(1000, 0)}
+			rt := &blockingPoolRT{wait: func() { clk.now = clk.now.Add(2 * time.Second) }}
+			ctx := WithJobCommandPolicy(context.Background(), JobCommandPolicy{
+				UnfencedWithinLease: true,
+				Deadline:            clk.now.Add(time.Second),
+				Margin:              2 * time.Second,
+				Now:                 func() time.Time { return clk.now },
+			})
+			_, err := strictTransport(rt).RoundTrip(jobCmd(t, kind, `{"retries":1}`, ctx))
+			if !errors.Is(err, ErrAdmissionCutoff) || rt.sent.Load() != 0 {
+				t.Fatalf("err = %v sent = %d, want ErrAdmissionCutoff and nothing sent", err, rt.sent.Load())
+			}
+		})
+	}
+}
+
+// A fenced (token-bearing) command retried after a pool rejection is not
+// sent once its pool wait outlasts the job deadline.
+func TestPoolRejectionRetryAdmissionFencedPastDeadlineNotSent(t *testing.T) {
+	for _, kind := range []string{"completion", "failure", "error"} {
+		t.Run(kind, func(t *testing.T) {
+			clk := &steppingClock{now: time.Unix(0, 0)}
+			rt := &rejectThenBlockRT{}
+			rt.wait = func() { clk.now = clk.now.Add(10 * time.Second) }
+			ctx := WithJobCommandPolicy(context.Background(), JobCommandPolicy{
+				Deadline: clk.now.Add(time.Second), Now: func() time.Time { return clk.now },
+			})
+			tr := poolRejectionTransport(rt, clk)
+			_, err := tr.RoundTrip(jobCmd(t, kind, leased, ctx))
+			if !errors.Is(err, ErrAdmissionCutoff) || rt.sent.Load() != 0 {
+				t.Fatalf("err = %v sent = %d, want ErrAdmissionCutoff and nothing sent", err, rt.sent.Load())
+			}
+		})
+	}
+}
