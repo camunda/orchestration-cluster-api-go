@@ -111,7 +111,8 @@ func (src AncestorScopeInstruction) MarshalJSON() ([]byte, error) {
 		return json.Marshal(&src.UseSourceParentKeyInstruction)
 	}
 
-	return nil, nil // no data in oneOf schemas
+	// hook_13: an empty wrapper is an error, not empty output.
+	return nil, fmt.Errorf("AncestorScopeInstruction: no oneOf variant is set")
 }
 
 // Get the actual instance

@@ -87,7 +87,8 @@ func (src JobResult) MarshalJSON() ([]byte, error) {
 		return json.Marshal(&src.JobResultUserTask)
 	}
 
-	return nil, nil // no data in oneOf schemas
+	// hook_13: an empty wrapper is an error, not empty output.
+	return nil, fmt.Errorf("JobResult: no oneOf variant is set")
 }
 
 // Get the actual instance

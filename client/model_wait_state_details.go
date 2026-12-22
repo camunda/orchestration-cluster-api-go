@@ -23,6 +23,9 @@ type WaitStateDetails struct {
 	SignalWaitStateDetails    *SignalWaitStateDetails
 	TimerWaitStateDetails     *TimerWaitStateDetails
 	UserTaskWaitStateDetails  *UserTaskWaitStateDetails
+	// UnknownVariant holds the raw JSON of a variant this SDK does not know
+	// (a newer server). It is nil when a known variant is set.
+	UnknownVariant *json.RawMessage
 }
 
 // ConditionWaitStateDetailsAsWaitStateDetails is a convenience function that returns ConditionWaitStateDetails wrapped in WaitStateDetails
@@ -153,6 +156,12 @@ func (dst *WaitStateDetails) UnmarshalJSON(data []byte) error {
 		}
 	}
 
+	// hook_13: a response union keeps a variant it does not know, raw.
+	if jsonDict == nil || jsonDict["waitStateType"] == nil {
+		return fmt.Errorf("data failed to match schemas in oneOf(WaitStateDetails): missing waitStateType")
+	}
+	raw := json.RawMessage(append([]byte(nil), data...))
+	dst.UnknownVariant = &raw
 	return nil
 }
 
@@ -182,7 +191,12 @@ func (src WaitStateDetails) MarshalJSON() ([]byte, error) {
 		return json.Marshal(&src.UserTaskWaitStateDetails)
 	}
 
-	return nil, nil // no data in oneOf schemas
+	if src.UnknownVariant != nil {
+		return *src.UnknownVariant, nil
+	}
+
+	// hook_13: an empty wrapper is an error, not empty output.
+	return nil, fmt.Errorf("WaitStateDetails: no oneOf variant is set")
 }
 
 // Get the actual instance

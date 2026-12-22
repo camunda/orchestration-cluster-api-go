@@ -91,7 +91,8 @@ func (src ProcessInstanceCreationRuntimeInstruction) MarshalJSON() ([]byte, erro
 		return json.Marshal(&src.ProcessInstanceCreationTerminateInstruction)
 	}
 
-	return nil, nil // no data in oneOf schemas
+	// hook_13: an empty wrapper is an error, not empty output.
+	return nil, fmt.Errorf("ProcessInstanceCreationRuntimeInstruction: no oneOf variant is set")
 }
 
 // Get the actual instance
