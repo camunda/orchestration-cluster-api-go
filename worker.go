@@ -1086,6 +1086,16 @@ func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandT
 		// As(any) bool hook: traverse the subtree it wraps when the hook
 		// yields it (keeping every sibling and activation boundary), else
 		// attribute what the hook projects.
+		_, cands, ambiguous := asHookAnalysis(err)
+		if ambiguous {
+			// Disjoint or incompletely walked yields: attribute every
+			// yield and projection on its own, so a stale command cannot
+			// hide this activation's own outcome.
+			if jce, ok := c.ownAmbiguousAdapter(err, cands, job, trace); ok {
+				return jce, true
+			}
+			return nil, false
+		}
 		if sub := asHookSubtree(err); sub != nil {
 			parts = []error{sub}
 		} else {
@@ -1116,6 +1126,59 @@ func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandT
 	return nil, false
 }
 
+// ownAmbiguousAdapter attributes each descendable hook yield and projection
+// of an ambiguous As-only adapter on its own. When none is this activation's
+// own but the adapter's tree was not fully walked (a yield exceeded the node
+// budget) and it carries a command error of this job, attribution is
+// incomplete: fail closed to an unknown outcome of this activation, so the
+// worker sends no automatic terminal command it cannot justify.
+func (c *CamundaClient) ownAmbiguousAdapter(err error, cands []error, job *Job, trace *retry.CommandTrace) (*jobCommandError, bool) {
+	parts := append(append([]error(nil), cands...), asHookParts(err)...)
+	for _, part := range parts {
+		if part == nil || sameError(part, err) {
+			continue
+		}
+		if !isJoinedErr(part) {
+			if jce, ok := ownJobCommandErr(c.markTracedJobCommandErrOne(part, job, trace), job); ok {
+				return jce, true
+			}
+		} else if jce, ok := ownJobCommandErr(part, job); ok {
+			return jce, true
+		}
+		if c.foreignTracedErr(part, job, trace) || foreignJobCommandErr(part, job) {
+			continue
+		}
+		if jce, ok := c.ownJoinedPart(part, job, trace); ok {
+			return jce, true
+		}
+	}
+	if !asHookIncomplete(err) {
+		return nil, false
+	}
+	var jce *jobCommandError
+	_, traced := trace.FailedWith(job.key, err)
+	if traced || (errors.As(err, &jce) && jce != nil && jce.jobKey == job.key) {
+		return &jobCommandError{command: "job command", jobKey: job.key, leaseToken: job.leaseToken, err: err,
+			unknown: true, possiblyApplied: true}, true
+	}
+	return nil, false
+}
+
+// asHookIncomplete reports whether a yield of err's hook (other than a
+// self-copy cycle) has a tree wider than the node budget.
+func asHookIncomplete(err error) bool {
+	a, ok := err.(interface{ As(any) bool })
+	if !ok {
+		return false
+	}
+	for _, e := range hookYields(a) {
+		if _, exhausted := descendableBudget(e, err); exhausted && reflect.TypeOf(e) != reflect.TypeOf(err) {
+			return true
+		}
+	}
+	return false
+}
+
 // isJoinedErr reports whether err is, or wraps through single-error wrappers,
 // an error with several parts (errors.Join, fmt.Errorf with several %w).
 // It stops at an error the SDK attributed to its own request (SDKRequest): that
@@ -1133,6 +1196,9 @@ func isJoinedErr(err error) bool {
 		case interface{ Unwrap() error }:
 			e = u.Unwrap()
 		default:
+			if asHookAmbiguous(e) {
+				return true // its yields are attributed one by one
+			}
 			if sub := asHookSubtree(e); sub != nil {
 				e = sub
 				continue
@@ -1172,6 +1238,9 @@ func (c *CamundaClient) foreignTracedErr(err error, job *Job, trace *retry.Comma
 		case interface{ Unwrap() error }:
 			e = u.Unwrap()
 		default:
+			if asHookAmbiguous(e) {
+				return false // not wholly foreign: yields attributed one by one
+			}
 			if sub := asHookSubtree(e); sub != nil {
 				e = sub
 				continue
@@ -1484,41 +1553,56 @@ func ownJobCommandErr(err error, job *Job) (*jobCommandError, bool) {
 // projecting single types through the hook would lose. Nil when the hook
 // yields none (or yields the adapter itself).
 func asHookSubtree(err error) error {
-	a, ok := err.(interface{ As(any) bool })
-	if !ok {
+	sub, _, ambiguous := asHookAnalysis(err)
+	if ambiguous {
 		return nil
 	}
-	// An *error target matches the first node of the adapted tree: its root,
-	// so the enclosing request and activation wrappers (and every sibling of
-	// a join) are kept, not only the first nested join or wrapper.
-	// A selective hook that declines *error yields nested nodes (a foreign
-	// command or request inside a join) before the tree enclosing them, so
-	// select by containment: the descendable yield whose tree holds the most
-	// other yields encloses them, keeping every sibling of an outer join and
-	// the request boundary around a joined transport cause.
-	// A yield whose tree exceeds the node budget is not known to be
-	// enclosed by any other yield: selecting among the rest could pick a
-	// smaller projection (a stale command alone) of a join that also holds
-	// this activation's own outcome. Attribution is then incomplete, so
-	// fail closed to the hook's projections rather than walk a subtree.
-	var cands []error
+	return sub
+}
+
+// asHookAmbiguous reports whether the adapter's hook yields cannot be reduced
+// to one enclosing subtree: a yield's tree exceeds the node budget (so it is
+// not known what it holds), or the yields are disjoint (none encloses the
+// others). Such an adapter is never attributed as a whole: it is not foreign
+// and not a single chain, so each yield is attributed on its own.
+func asHookAmbiguous(err error) bool {
+	_, _, ambiguous := asHookAnalysis(err)
+	return ambiguous
+}
+
+// asHookAnalysis returns asHookSubtree's selection, every descendable yield,
+// and whether the selection is ambiguous (see asHookAmbiguous).
+func asHookAnalysis(err error) (best error, cands []error, ambiguous bool) {
+	a, ok := err.(interface{ As(any) bool })
+	if !ok {
+		return nil, nil, false
+	}
 	for _, e := range hookYields(a) {
 		ok, exhausted := descendableBudget(e, err)
 		// A same-typed yield that never ends is a self-copy cycle equality
-		// cannot see (refused below); any other exhausted tree is too wide.
+		// cannot see (refused); any other exhausted tree is too wide to
+		// know what it holds: attribution is incomplete.
 		if exhausted && reflect.TypeOf(e) != reflect.TypeOf(err) {
-			return nil
+			ambiguous = true
 		}
 		if ok {
-			cands = append(cands, e)
+			dup := false
+			for _, c := range cands {
+				if sameError(c, e) {
+					dup = true
+					break
+				}
+			}
+			if !dup {
+				cands = append(cands, e)
+			}
 		}
 	}
-	var best error
 	bestN := -1
 	for _, c := range cands {
 		n := 0
 		for _, o := range cands {
-			if o != nil && !sameError(o, c) && treeContains(c, o) {
+			if !sameError(o, c) && treeContains(c, o) {
 				n++
 			}
 		}
@@ -1526,7 +1610,13 @@ func asHookSubtree(err error) error {
 			best, bestN = c, n
 		}
 	}
-	return best
+	// Disjoint yields (a selective hook that forwards a stale command and
+	// the current request, but no enclosing join): no single subtree holds
+	// them all, so choosing one would drop the other's attribution.
+	if len(cands) > 1 && bestN < len(cands)-1 {
+		ambiguous = true
+	}
+	return best, cands, ambiguous
 }
 
 // walkTree visits every distinct node of root's tree (Unwrap, Unwrap []error

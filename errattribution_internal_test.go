@@ -13,6 +13,7 @@ import (
 	"time"
 
 	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
 )
 
 // asOnlyErr exposes the error it adapts only through an As(any) bool hook,
@@ -370,5 +371,86 @@ func TestBudgetExhaustedJoinIsNotForeign(t *testing.T) {
 	}
 	if foreignJobCommandErr(adapter, job) {
 		t.Fatal("budget-exhausted join classified as foreign")
+	}
+}
+
+// disjointAs declines *error and both Unwrap targets but forwards the
+// attribution targets: its yields (a stale command and the current request)
+// are disjoint, so no single subtree encloses them.
+type disjointAs struct {
+	stale *jobCommandError
+	req   error
+}
+
+func (e disjointAs) Error() string { return "disjoint" }
+func (e disjointAs) As(target any) bool {
+	switch t := target.(type) {
+	case **jobCommandError:
+		*t = e.stale
+		return true
+	case *interface{ SDKRequest() (string, string) }:
+		return errors.As(e.req, t)
+	}
+	return false
+}
+
+func TestDisjointAsHookYieldsAttributedIndependently(t *testing.T) {
+	job := &Job{key: "9", leaseToken: "cur"}
+	stale := &jobCommandError{command: "completeJob", jobKey: "9", leaseToken: "old", err: errors.New("stale")}
+	own := &testSDKRequestError{err: context.DeadlineExceeded, method: http.MethodPost,
+		url: "http://example.com/v2/jobs/9/completion"}
+	adapter := disjointAs{stale: stale, req: own}
+	if !asHookAmbiguous(adapter) {
+		t.Fatal("disjoint yields not reported ambiguous")
+	}
+	if asHookSubtree(adapter) != nil {
+		t.Fatal("disjoint yields reduced to one subtree")
+	}
+	if foreignJobCommandErr(adapter, job) {
+		t.Fatal("disjoint adapter classified as foreign")
+	}
+	c := &CamundaClient{}
+	if c.foreignTracedErr(adapter, job, &retry.CommandTrace{}) {
+		t.Fatal("disjoint adapter classified as traced-foreign")
+	}
+	if !isJoinedErr(adapter) {
+		t.Fatal("disjoint adapter attributed as a whole")
+	}
+}
+
+// The current activation's own command error behind a disjoint hook is found.
+func TestDisjointAsHookFindsOwnCommand(t *testing.T) {
+	job := &Job{key: "9", leaseToken: "cur"}
+	stale := &jobCommandError{command: "completeJob", jobKey: "9", leaseToken: "old", err: errors.New("stale")}
+	cur := &jobCommandError{command: "completeJob", jobKey: "9", leaseToken: "cur", err: context.DeadlineExceeded, unknown: true}
+	adapter := disjointAs{stale: stale, req: &testSDKRequestError{err: cur, method: http.MethodPost,
+		url: "http://example.com/v2/jobs/9/completion"}}
+	c := &CamundaClient{}
+	marked := c.markTracedJobCommandErr(adapter, job, &retry.CommandTrace{})
+	if _, ok := ownJobCommandErr(marked, job); !ok {
+		t.Fatalf("own command behind disjoint hook not attributed: %T", marked)
+	}
+}
+
+// A wide join behind a selective hook that holds a command of this job fails
+// closed to an unknown outcome of this activation: no automatic failJob.
+func TestBudgetExhaustedJoinFailsClosed(t *testing.T) {
+	job := &Job{key: "9", leaseToken: "cur"}
+	stale := &jobCommandError{command: "completeJob", jobKey: "9", leaseToken: "old", err: errors.New("stale")}
+	parts := []error{stale, context.DeadlineExceeded}
+	for i := 0; i < maxHookWalkNodes+10; i++ {
+		parts = append(parts, fmt.Errorf("unrelated %d", i))
+	}
+	adapter := selectiveAs{inner: errors.Join(parts...)}
+	c := &CamundaClient{}
+	marked := c.markTracedJobCommandErr(adapter, job, &retry.CommandTrace{})
+	jce, ok := ownJobCommandErr(marked, job)
+	if !ok || !jce.unknown || !jce.possiblyApplied {
+		t.Fatalf("incomplete attribution did not fail closed: %T %+v", marked, jce)
+	}
+	// Without any command of this job in it, a wide error stays a handler error.
+	plain := selectiveAs{inner: errors.Join(parts[1:]...)}
+	if _, ok := ownJobCommandErr(c.markTracedJobCommandErr(plain, job, &retry.CommandTrace{}), job); ok {
+		t.Fatal("wide error without a job command attributed to the job")
 	}
 }
