@@ -404,6 +404,15 @@ func keepAliveTimeout(h http.Header) (time.Duration, bool) {
 // server's keep-alive timeout (tests only).
 var testHookIdleExpired func()
 
+// testHookIdleRetiring runs after an idle socket is marked retired and before
+// it is closed (tests only).
+var testHookIdleRetiring func()
+
+// errConnRetired fails a write on a socket retired as idle. No byte is
+// written, so net/http treats the request as unsent and retries it on
+// another connection (a body is replayed through GetBody).
+var errConnRetired = errors.New("camunda: idle connection retired")
+
 // scheduleIdleExpiryLocked retires pc, now idle, before the server closes it.
 // A socket that a call obtains again first is kept (idleGen changed).
 func (g *poolGate) scheduleIdleExpiryLocked(pc *poolConn) {
@@ -419,8 +428,18 @@ func (g *poolGate) scheduleIdleExpiryLocked(pc *poolConn) {
 	expire := func() {
 		g.mu.Lock()
 		stale := pc.idleGen == gen && g.conns[pc] == 0 && !pc.closed.Load()
+		if stale {
+			// Retire under g.mu, in the same critical section as the idle
+			// check: a call that obtains the socket between here and Close
+			// then fails its first Write with nothing sent, so net/http
+			// retries it on another connection instead of aborting it.
+			pc.retired.Store(true)
+		}
 		g.mu.Unlock()
 		if stale {
+			if testHookIdleRetiring != nil {
+				testHookIdleRetiring()
+			}
 			_ = pc.Close()
 			if testHookIdleExpired != nil {
 				testHookIdleExpired()
@@ -767,7 +786,10 @@ type poolConn struct {
 	net.Conn
 	gate   *poolGate
 	closed atomic.Bool
-	used   bool // a call obtained it (GotConn); guarded by gate.mu
+	// retired is set under gate.mu when the socket is retired as idle; every
+	// later Write fails with nothing written.
+	retired atomic.Bool
+	used    bool // a call obtained it (GotConn); guarded by gate.mu
 	// idleTTL is how long it may sit idle before it is retired ahead of the
 	// server's keep-alive timeout (hasIdleTTL: the server advertised one);
 	// idleGen invalidates a pending retirement once a call obtains it again.
@@ -794,6 +816,13 @@ const (
 	handoffHanded
 	handoffClosing
 )
+
+func (c *poolConn) Write(b []byte) (int, error) {
+	if c.retired.Load() {
+		return 0, errConnRetired
+	}
+	return c.Conn.Write(b)
+}
 
 func (c *poolConn) Close() error {
 	err := c.Conn.Close()

@@ -1350,3 +1350,60 @@ func TestKeepAliveTimeoutParse(t *testing.T) {
 		}
 	}
 }
+
+// A call that obtains an idle socket after the gate decided to retire it, but
+// before the close, must not be aborted: its write fails with nothing sent,
+// so net/http replays it (POST body via GetBody) on a new socket, and the
+// server sees it once.
+func TestPoolGateRetiringIdleSocketReplaysRacingCall(t *testing.T) {
+	var reqs, conns atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if string(b) != `{"n":1}` {
+			t.Errorf("body = %q", b)
+		}
+		reqs.Add(1)
+		w.Header().Set("Keep-Alive", "timeout=1")
+		_, _ = w.Write([]byte(`{"jobs":[]}`))
+	}))
+	srv.Config.ConnState = func(_ net.Conn, st http.ConnState) {
+		if st == http.StateNew {
+			conns.Add(1)
+		}
+	}
+	srv.Start()
+	defer srv.Close()
+	_, hc := gateClient(t, PoolOverflowFailFast, 0, 4)
+	post := func() error {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/v2/jobs/activation", strings.NewReader(`{"n":1}`))
+		resp, err := hc.Do(req)
+		if err != nil {
+			return err
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		return resp.Body.Close()
+	}
+	raced := make(chan error, 1)
+	var once sync.Once
+	testHookIdleRetiring = func() {
+		once.Do(func() { raced <- post() })
+	}
+	defer func() { testHookIdleRetiring = nil }()
+	if err := post(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-raced:
+		if err != nil {
+			t.Fatalf("racing call aborted: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("idle socket never retired")
+	}
+	if got := reqs.Load(); got != 2 {
+		t.Fatalf("server saw %d requests, want 2 (racing call once)", got)
+	}
+	if got := conns.Load(); got != 2 {
+		t.Fatalf("server saw %d connections, want 2 (racing call on a new socket)", got)
+	}
+}
