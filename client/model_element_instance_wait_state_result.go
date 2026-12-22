@@ -308,7 +308,9 @@ func (o ElementInstanceWaitStateResult) ToMap() (map[string]interface{}, error) 
 	toSerialize["tenantId"] = o.TenantId
 	toSerialize["bpmnProcessId"] = o.BpmnProcessId
 	toSerialize["details"] = o.Details
-	toSerialize["startDate"] = o.StartDate.Get()
+	if o.StartDate.IsSet() {
+		toSerialize["startDate"] = o.StartDate.Get()
+	}
 	return toSerialize, nil
 }
 
