@@ -1240,18 +1240,9 @@ func (c *CamundaClient) ownAmbiguousAdapter(err error, cands []error, job *Job, 
 	return c.incompleteOwn(err, job, trace)
 }
 
-// exhaustedOwn handles attribution of err after the shared node budget of
-// ownJoinedPart ran out. The walk did not finish, so ownership is ambiguous:
-// it never tries to attribute the rest (err may be cyclic or arbitrarily
-// wide, and a part it never reached may be this activation's own command).
-// It reports an unknown, possibly applied outcome of this activation: the
-// worker warns and sends no automatic failJob.
-func (c *CamundaClient) exhaustedOwn(err error, job *Job, trace *retry.CommandTrace) (*jobCommandError, bool) {
-	return ambiguousOwn(job), true
-}
-
-// incompleteOwn is exhaustedOwn for a truncated walk of an As-only adapter's
-// yield: ownership is ambiguous, so the outcome is unknown.
+// incompleteOwn handles a walk that could not finish (budget exhausted or a
+// truncated As-only adapter yield): ownership is ambiguous, so it reports an
+// unknown, possibly applied outcome; the worker warns and sends no failJob.
 func (c *CamundaClient) incompleteOwn(err error, job *Job, trace *retry.CommandTrace) (*jobCommandError, bool) {
 	return ambiguousOwn(job), true
 }
