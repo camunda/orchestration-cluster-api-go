@@ -99,6 +99,12 @@ type poolGate struct {
 	state contract.TransportPool
 	wake  chan struct{}
 	conns map[*poolConn]int // calls in flight per connection
+	// pendingOrphans counts orphans the kernel attributed to a closed
+	// connection beyond the calls actually on it: admitted calls not yet
+	// handed a socket (counted onto an idle stream of the connection that
+	// closed). Such a call is live again once it obtains a socket, and ends
+	// its orphan when it releases without one.
+	pendingOrphans int
 }
 
 func newPoolGate(base http.RoundTripper, clock Clock, capacity int, overflow PoolOverflow, maxWait time.Duration) *poolGate {
@@ -218,6 +224,12 @@ func (g *poolGate) release(pc *poolConn, reserved bool) {
 		g.state.Open--
 	}
 	closed := false
+	if pc == nil && g.pendingOrphans > 0 {
+		// The call never obtained a socket: if a close orphaned it while
+		// pending, its release ends that orphan.
+		g.pendingOrphans--
+		closed = true
+	}
 	if pc != nil {
 		closed = pc.closed.Load()
 		if n, ok := g.conns[pc]; ok {
@@ -229,6 +241,7 @@ func (g *poolGate) release(pc *poolConn, reserved bool) {
 		}
 	}
 	g.state = g.state.Release(closed)
+	g.pendingOrphans = min(g.pendingOrphans, g.state.Orphaned)
 	g.broadcastLocked()
 }
 
@@ -243,7 +256,12 @@ func (g *poolGate) connectionClosed(pc *poolConn) {
 	if !pc.used {
 		return
 	}
-	g.state = g.state.ConnectionClosed(g.conns[pc])
+	calls := g.conns[pc]
+	before := g.state.Orphaned
+	g.state = g.state.ConnectionClosed(calls)
+	if extra := g.state.Orphaned - before - calls; extra > 0 {
+		g.pendingOrphans += extra
+	}
 	g.broadcastLocked()
 }
 
@@ -298,8 +316,20 @@ func (g *poolGate) gotConn(prev, pc *poolConn, reserved bool) bool {
 		case !reserved && fresh && !pc.closed.Load():
 			if g.state.Open < g.state.Connections {
 				g.state.Open++
+				if g.state.Lost > 0 {
+					g.state.Lost--
+					g.state.Reconnects = min(g.state.Reconnects+1, maxPoolReconnects)
+				}
 			}
 			reserved = true
+		}
+	}
+	// A call admitted onto a connection that closed before it was handed a
+	// socket was orphaned by that close; it is live again on pc.
+	if prev == nil && g.pendingOrphans > 0 && !pc.closed.Load() {
+		g.pendingOrphans--
+		if g.state.Orphaned > 0 {
+			g.state.Orphaned--
 		}
 	}
 	if !pc.closed.Load() {

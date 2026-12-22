@@ -999,3 +999,49 @@ func TestPoolGateBoundedByCallerMaxConnsPerHost(t *testing.T) {
 		t.Fatalf("unbounded resize = %d, want 8", n)
 	}
 }
+
+// TestPoolGateIdleCloseBeforeFirstGotConn: the call was admitted onto an idle
+// connection, which closed before net/http handed the call a socket. The
+// kernel orphans the pending call on that close; the fresh replacement socket
+// must clear that orphan and count as a reconnect, or the busy stream is
+// reported idle and the lost connection retained.
+func TestPoolGateIdleCloseBeforeFirstGotConn(t *testing.T) {
+	g := trackedGate(1)
+	r0, _ := g.acquire(context.Background())
+	idle := &poolConn{Conn: nopConn{}, gate: g}
+	r0 = g.gotConn(nil, idle, r0)
+	g.release(idle, r0) // idle is now an idle keep-alive connection
+
+	reserved, _ := g.acquire(context.Background())
+	if reserved {
+		t.Fatal("admission onto an idle stream reserved a new connection")
+	}
+	_ = idle.Close() // idle close after admission, before the first GotConn
+	fresh := &poolConn{Conn: nopConn{}, gate: g}
+	reserved = g.gotConn(nil, fresh, reserved)
+	st := g.snapshot()
+	if st.Open != 1 || st.Lost != 0 || st.Orphaned != 0 || st.Reconnects != 1 || st.IdleStreams() != 0 {
+		t.Fatalf("after replacement: %+v idle %d, want Open 1, Lost 0, Orphaned 0, Reconnects 1, idle 0", st, st.IdleStreams())
+	}
+	g.release(fresh, reserved)
+	if st := g.snapshot(); st.InFlight != 0 || st.Orphaned != 0 || st.Open != 1 || len(g.conns) != 0 {
+		t.Fatalf("after release: %+v conns %d", st, len(g.conns))
+	}
+}
+
+// TestPoolGateIdleCloseBeforeDialFails: as above, but the replacement dial
+// fails, so the call ends without a connection; its kernel orphan must not
+// outlive it.
+func TestPoolGateIdleCloseBeforeDialFails(t *testing.T) {
+	g := trackedGate(1)
+	r0, _ := g.acquire(context.Background())
+	idle := &poolConn{Conn: nopConn{}, gate: g}
+	r0 = g.gotConn(nil, idle, r0)
+	g.release(idle, r0)
+	reserved, _ := g.acquire(context.Background())
+	_ = idle.Close()
+	g.release(nil, reserved)
+	if st := g.snapshot(); st.InFlight != 0 || st.Orphaned != 0 || st.Open != 0 || st.Lost != 1 {
+		t.Fatalf("after failed redial: %+v", st)
+	}
+}
