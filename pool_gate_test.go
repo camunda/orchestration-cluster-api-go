@@ -476,3 +476,23 @@ func TestPoolGateTLSStripsH2FromALPN(t *testing.T) {
 		t.Fatalf("proto = %s, server saw %q; want HTTP/1.1", resp.Proto, body)
 	}
 }
+
+// steppingClock advances by step on every Now call, modelling a scheduling or
+// mutex delay between taking the start time and probing the kernel.
+type steppingClock struct {
+	LiveClock
+	now  time.Time
+	step time.Duration
+}
+
+func (c *steppingClock) Now() time.Time { c.now = c.now.Add(c.step); return c.now }
+
+// The first acquisition probes the kernel with zero waited time: under BLOCK
+// with maxWait=0 an idle pool admits even when the clock moved before the probe.
+func TestPoolGateFirstProbePassesZeroWait(t *testing.T) {
+	clk := &steppingClock{now: time.Unix(0, 0), step: 5 * time.Millisecond}
+	g := newPoolGate(http.DefaultTransport, clk, 1, PoolOverflowBlock, 0)
+	if _, err := g.acquire(context.Background()); err != nil {
+		t.Fatalf("idle pool rejected first acquisition: %v", err)
+	}
+}

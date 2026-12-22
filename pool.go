@@ -136,10 +136,18 @@ func (g *poolGate) broadcastLocked() {
 // acquire is Pool_Acquire, waiting in the kernel while it answers Wait. It
 // reports whether the kernel reserved a new connection for this call.
 func (g *poolGate) acquire(ctx context.Context) (bool, error) {
-	start := g.clock.Now()
+	// The wait is timed from the first Wait answer, and the first probe always
+	// passes zero: time spent before the kernel ever said Wait (scheduling, the
+	// mutex) is not waiting, so it must never time out an admissible request.
+	var start time.Time
 	for {
 		g.mu.Lock()
-		waited := int(g.clock.Now().Sub(start).Milliseconds())
+		waited := 0
+		if start.IsZero() {
+			start = g.clock.Now()
+		} else {
+			waited = int(g.clock.Now().Sub(start).Milliseconds())
+		}
 		adm, opened, next := g.state.Acquire(waited)
 		switch adm {
 		case contract.Admitted:
