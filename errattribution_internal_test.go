@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
 )
@@ -43,6 +44,69 @@ type selfAsSliceErr struct{ tags []string }
 
 func (e selfAsSliceErr) Error() string { return "self" }
 func (e selfAsSliceErr) As(target any) bool {
+	if p, ok := target.(*error); ok {
+		*p = e
+		return true
+	}
+	return false
+}
+
+// selfAsFuncErr yields a copy of itself through its *error hook and holds a
+// callback, so reflect.DeepEqual never reports the copy equal to itself.
+type selfAsFuncErr struct{ cb func() }
+
+func (e selfAsFuncErr) Error() string { return "self-func" }
+func (e selfAsFuncErr) As(target any) bool {
+	switch p := target.(type) {
+	case *error:
+		*p = e
+		return true
+	case *interface{ Unwrap() error }:
+		*p = selfUnwrapFuncErr{cb: e.cb}
+		return true
+	}
+	return false
+}
+
+// selfUnwrapFuncErr is a different type, so it is checked separately.
+type selfUnwrapFuncErr struct{ cb func() }
+
+func (e selfUnwrapFuncErr) Error() string { return "unwrap-func" }
+func (e selfUnwrapFuncErr) Unwrap() error { return nil }
+
+// A self-yielding As-only adapter whose value is not reflexively DeepEqual (a
+// func field) must not make the walkers loop forever.
+func TestSelfYieldingAdapterWithCallbackTerminates(t *testing.T) {
+	adapter := selfAsFuncErr{cb: func() {}}
+	if sub := asHookSubtree(adapter); sub == nil {
+		t.Fatal("want the distinct-typed Unwrap yield, got nil")
+	} else if _, ok := sub.(selfUnwrapFuncErr); !ok {
+		t.Fatalf("subtree = %T, want selfUnwrapFuncErr", sub)
+	}
+	onlySelf := selfAsFuncOnly{cb: func() {}}
+	if sub := asHookSubtree(onlySelf); sub != nil {
+		t.Fatalf("self-yielding adapter subtree = %v, want nil", sub)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = isJoinedErr(adapter)
+		_ = isJoinedErr(onlySelf)
+		_ = foreignJobCommandErr(onlySelf, &Job{})
+		_, _ = ownJobCommandErr(onlySelf, &Job{})
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("walkers did not terminate on a self-yielding adapter with a callback")
+	}
+}
+
+// selfAsFuncOnly yields only a copy of itself and holds a callback.
+type selfAsFuncOnly struct{ cb func() }
+
+func (e selfAsFuncOnly) Error() string { return "self-func-only" }
+func (e selfAsFuncOnly) As(target any) bool {
 	if p, ok := target.(*error); ok {
 		*p = e
 		return true

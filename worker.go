@@ -1492,22 +1492,32 @@ func asHookSubtree(err error) error {
 	// so the enclosing request and activation wrappers (and every sibling of
 	// a join) are kept, not only the first nested join or wrapper.
 	var root error
-	if a.As(&root) && root != nil && !sameError(root, err) {
+	if a.As(&root) && root != nil && !yieldsSelf(root, err) {
 		return root
 	}
 	var multi interface{ Unwrap() []error }
 	if a.As(&multi) && multi != nil {
-		if e, ok := multi.(error); ok && !sameError(e, err) {
+		if e, ok := multi.(error); ok && !yieldsSelf(e, err) {
 			return e
 		}
 	}
 	var single interface{ Unwrap() error }
 	if a.As(&single) && single != nil {
-		if e, ok := single.(error); ok && !sameError(e, err) {
+		if e, ok := single.(error); ok && !yieldsSelf(e, err) {
 			return e
 		}
 	}
 	return nil
+}
+
+// yieldsSelf reports whether a hook yield e may be the adapter err itself, so
+// that descending into it could loop forever. Equality is not reliable for
+// that: reflect.DeepEqual is not reflexive for a value holding a non-nil func
+// (or a NaN), so a self-yielding adapter with a callback field never compares
+// equal to its own copy. A yield of the adapter's own dynamic type is
+// therefore never descended into; it fails closed to the hook's projections.
+func yieldsSelf(e, err error) bool {
+	return sameError(e, err) || reflect.TypeOf(e) == reflect.TypeOf(err)
 }
 
 // sameError reports whether a and b are the same error value without
