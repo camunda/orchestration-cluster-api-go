@@ -3,7 +3,6 @@ package retry
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -140,71 +139,6 @@ func leaseTokenOf(req *http.Request) string {
 	// variables have no SDK size limit, and any truncation would drop the
 	// token and turn this activation's reservation into an unfenced wildcard.
 	return topLevelLeaseToken(body)
-}
-
-// topLevelLeaseToken scans a JSON object for its top-level jobLeaseToken
-// string with a streaming decoder, so the body is never held in memory and
-// its size does not matter. Like json.Unmarshal, the last occurrence wins and
-// a nested key is ignored. It returns "" when the body is not a JSON object,
-// is malformed, or carries no string token.
-func topLevelLeaseToken(r io.Reader) string {
-	dec := json.NewDecoder(r)
-	dec.UseNumber()
-	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
-		return ""
-	}
-	var token *string
-	for dec.More() {
-		kt, err := dec.Token()
-		if err != nil {
-			return ""
-		}
-		key, _ := kt.(string)
-		if key == "jobLeaseToken" {
-			vt, err := dec.Token()
-			if err != nil {
-				return ""
-			}
-			switch v := vt.(type) {
-			case string:
-				token = &v
-			case nil:
-				token = nil
-			default:
-				return "" // json.Unmarshal would fail on a non-string token
-			}
-			continue
-		}
-		if !skipJSONValue(dec) {
-			return ""
-		}
-	}
-	if _, err := dec.Token(); err != nil || token == nil {
-		return ""
-	}
-	return *token
-}
-
-// skipJSONValue consumes one JSON value from dec token by token.
-func skipJSONValue(dec *json.Decoder) bool {
-	depth := 0
-	for {
-		t, err := dec.Token()
-		if err != nil {
-			return false
-		}
-		if d, ok := t.(json.Delim); ok {
-			switch d {
-			case '{', '[':
-				depth++
-			default:
-				depth--
-			}
-		}
-		if depth == 0 {
-			return true
-		}
-	}
 }
 
 // commandIdentity returns the job key, kind and lease token of the logical
