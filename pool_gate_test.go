@@ -923,3 +923,79 @@ func TestPoolGateHandoffClaimsAnotherCallsSetupSocket(t *testing.T) {
 		})
 	}
 }
+
+// TestPoolGateHandoffDuringAbandonKeepsSocket: B can obtain A's socket after
+// A's abandonment copied it to its closing list but before it closes. The
+// per-socket handoff decision keeps it open, and A's hold still ends. The
+// concurrent variant races the two directly (run with -race): whichever wins,
+// a handed socket is never closed and A's admission is always released.
+func TestPoolGateHandoffDuringAbandonKeepsSocket(t *testing.T) {
+	t.Run("window", func(t *testing.T) {
+		g := newPoolGate(nil, LiveClock{}, 2, PoolOverflowFailFast, 0)
+		a := &callDials{}
+		a.start()
+		c1, c2 := net.Pipe()
+		defer c2.Close()
+		pc := &poolConn{Conn: c1, gate: g}
+		a.awaitSetup(pc, 0)
+		// B's GotConn decided ownership, but has not claimed from A's setup
+		// yet: A's abandonment takes its snapshot in this window.
+		pc.handoff.Store(handoffHanded)
+		a.end()
+		if pc.closed.Load() {
+			t.Fatal("A's abandonment closed a socket B already obtained")
+		}
+		released := false
+		a.release(func() { released = true })
+		if !released {
+			t.Fatal("A still holds admission for a socket B obtained")
+		}
+		_ = pc.Close()
+	})
+	t.Run("concurrent", func(t *testing.T) {
+		g := newPoolGate(nil, LiveClock{}, 2, PoolOverflowFailFast, 0)
+		for i := 0; i < 200; i++ {
+			a, b := &callDials{}, &callDials{}
+			a.start()
+			c1, c2 := net.Pipe()
+			pc := &poolConn{Conn: c1, gate: g}
+			a.awaitSetup(pc, 0)
+			done := make(chan struct{})
+			go func() { b.gotConn(pc); close(done) }()
+			a.end()
+			<-done
+			if pc.handoff.Load() == handoffHanded && pc.closed.Load() {
+				t.Fatal("a socket handed to B was closed by A's abandonment")
+			}
+			released := false
+			a.release(func() { released = true })
+			if !released {
+				t.Fatal("A's admission hold leaked")
+			}
+			_ = pc.Close()
+			c2.Close()
+		}
+	})
+}
+
+// TestPoolGateBoundedByCallerMaxConnsPerHost: a caller transport with
+// MaxConnsPerHost caps admission, initially and through worker growth, so a
+// call past it fails fast instead of queuing inside net/http.
+func TestPoolGateBoundedByCallerMaxConnsPerHost(t *testing.T) {
+	g := newPoolGate(nil, LiveClock{}, 256, PoolOverflowFailFast, 0)
+	g.bound(1)
+	if c := g.snapshot().Cap; c != 1 {
+		t.Fatalf("initial cap = %d, want 1", c)
+	}
+	if n := g.connectionsFor(64); n != 1 {
+		t.Fatalf("connectionsFor(64) = %d, want 1", n)
+	}
+	if n := g.resize(64); n != 1 || g.snapshot().Cap != 1 {
+		t.Fatalf("resize(64) grew past the transport limit: %d", n)
+	}
+	u := newPoolGate(nil, LiveClock{}, 4, PoolOverflowFailFast, 0)
+	u.bound(0)
+	if n := u.resize(8); n != 8 {
+		t.Fatalf("unbounded resize = %d, want 8", n)
+	}
+}

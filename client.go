@@ -135,6 +135,11 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		if tr, ok := base.(*http.Transport); ok && cfg.Transport == nil {
 			pool = newSizedTransport(tr, gate, cfg.MaxIdleConnsPinned, cfg.MaxIdleConnsPerHostPinned)
 			base = pool
+		} else if ok {
+			// A caller transport keeps its settings, but admission must not
+			// exceed its MaxConnsPerHost, or calls past it queue inside
+			// net/http beyond the overflow policy.
+			gate.bound(tr.MaxConnsPerHost)
 		}
 		gate.base = base
 		base = gate

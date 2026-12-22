@@ -86,6 +86,12 @@ type poolGate struct {
 	// back.
 	tracking bool
 
+	// limit, when positive, bounds the admission cap: a caller-supplied
+	// transport's MaxConnsPerHost. Calls past it would queue inside net/http,
+	// bypassing the overflow policy, so neither the initial cap nor worker
+	// growth may exceed it. Set before the gate is used.
+	limit int
+
 	mu    sync.Mutex
 	state contract.TransportPool
 	wake  chan struct{}
@@ -110,6 +116,7 @@ func (g *poolGate) snapshot() contract.TransportPool {
 func (g *poolGate) resize(capacity int) int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	capacity = g.boundLocked(capacity)
 	if capacity > g.state.Cap {
 		next := contract.NewTransportPool(capacity, g.state.Streams, g.state.Overflow, g.state.MaxWaitMs)
 		next.InFlight, next.Open, next.Lost, next.Orphaned, next.Reconnects = g.state.InFlight, g.state.Open, g.state.Lost, g.state.Orphaned, g.state.Reconnects
@@ -119,10 +126,33 @@ func (g *poolGate) resize(capacity int) int {
 	return g.state.Connections
 }
 
+// boundLocked clamps capacity to the transport's connection limit.
+func (g *poolGate) boundLocked(capacity int) int {
+	if g.limit > 0 && capacity > g.limit*g.state.Streams {
+		return g.limit * g.state.Streams
+	}
+	return capacity
+}
+
+// bound limits the gate to a caller transport's MaxConnsPerHost, shrinking
+// the initial cap to fit. It is called before the gate admits any call.
+func (g *poolGate) bound(maxConns int) {
+	if maxConns <= 0 {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.limit = maxConns
+	if c := g.boundLocked(g.state.Cap); c < g.state.Cap {
+		g.state = contract.NewTransportPool(max(c, 1), g.state.Streams, g.state.Overflow, g.state.MaxWaitMs)
+	}
+}
+
 // connectionsFor is the connection count resize(capacity) results in.
 func (g *poolGate) connectionsFor(capacity int) int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	capacity = g.boundLocked(capacity)
 	if capacity > g.state.Cap {
 		return contract.PoolSizeFor(capacity, g.state.Streams)
 	}
@@ -373,6 +403,9 @@ func (d *callDials) dialEnded(id *int) {
 // call obtains a socket claims it from its dialing call's setup first, so a
 // later abandonment by the dialing call never closes a socket in use.
 func (d *callDials) gotConn(pc *poolConn) {
+	// Decide ownership before touching setup: an abandonment that already
+	// copied pc into its closing list skips it once it is handed.
+	pc.handoff.CompareAndSwap(handoffSetup, handoffHanded)
 	if o := pc.owner; o != nil && o != d {
 		o.claim(pc)
 	}
@@ -425,7 +458,15 @@ func (d *callDials) abandonLocked() {
 		c()
 	}
 	for _, c := range closing {
-		_ = c.Close() // runs its finisher
+		if c.handoff.CompareAndSwap(handoffSetup, handoffClosing) {
+			_ = c.Close() // runs its finisher
+			continue
+		}
+		// A call obtained it after it was copied here: it is in use, so
+		// keep it open and only end the dialing call's hold.
+		if c.established != nil {
+			c.established()
+		}
 	}
 }
 
@@ -584,7 +625,17 @@ type poolConn struct {
 	established func()
 	// owner is the call that dialed it; set once before it is published.
 	owner *callDials
+	// handoff decides, once, between a call obtaining the socket
+	// (handoffHanded) and its dialing call abandoning it (handoffClosing),
+	// so an abandonment never closes a socket a call already got.
+	handoff atomic.Int32
 }
+
+const (
+	handoffSetup int32 = iota
+	handoffHanded
+	handoffClosing
+)
 
 func (c *poolConn) Close() error {
 	err := c.Conn.Close()
