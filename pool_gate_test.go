@@ -360,7 +360,7 @@ func TestPoolGateUnusedDialClosedCountedOnce(t *testing.T) {
 	g := trackedGate(2)
 	a, _ := g.acquire(context.Background())
 	pa := &poolConn{Conn: nopConn{}, gate: g}
-	g.gotConn(nil, pa)
+	g.gotConn(nil, pa, a)
 	b, _ := g.acquire(context.Background())
 	if !a || !b {
 		t.Fatalf("reservations = %v %v, want both new connections", a, b)
@@ -385,10 +385,10 @@ func TestPoolGateRepeatedGotConnRetiresStale(t *testing.T) {
 	g := trackedGate(1)
 	reserved, _ := g.acquire(context.Background())
 	stale := &poolConn{Conn: nopConn{}, gate: g}
-	g.gotConn(nil, stale)
+	reserved = g.gotConn(nil, stale, reserved)
 	_ = stale.Close()
 	fresh := &poolConn{Conn: nopConn{}, gate: g}
-	g.gotConn(stale, fresh)
+	reserved = g.gotConn(stale, fresh, reserved)
 	if _, ok := g.conns[stale]; ok {
 		t.Fatal("stale connection still associated")
 	}
@@ -494,5 +494,84 @@ func TestPoolGateFirstProbePassesZeroWait(t *testing.T) {
 	g := newPoolGate(http.DefaultTransport, clk, 1, PoolOverflowBlock, 0)
 	if _, err := g.acquire(context.Background()); err != nil {
 		t.Fatalf("idle pool rejected first acquisition: %v", err)
+	}
+}
+
+// TestPoolGateReusedSocketReconcilesReservation: a call that reserved a new
+// connection but was handed an already-used socket gives the reservation
+// back, so closing that one socket leaves nothing open; and a call that
+// reserved nothing but first uses a socket another call dialed counts it.
+func TestPoolGateReusedSocketReconcilesReservation(t *testing.T) {
+	g := trackedGate(2)
+	a, _ := g.acquire(context.Background())
+	pa := &poolConn{Conn: nopConn{}, gate: g}
+	a = g.gotConn(nil, pa, a)
+	b, _ := g.acquire(context.Background())
+	if !a || !b {
+		t.Fatalf("reservations = %v %v, want both new", a, b)
+	}
+	g.release(pa, a)
+	b = g.gotConn(nil, pa, b) // B reuses A's socket
+	if b {
+		t.Fatal("reuse kept the reservation")
+	}
+	if st := g.snapshot(); st.Open != 1 {
+		t.Fatalf("after reuse: Open=%d, want 1", st.Open)
+	}
+	g.release(pa, b)
+	_ = pa.Close()
+	if st := g.snapshot(); st.Open != 0 || st.InFlight != 0 {
+		t.Fatalf("after close: %+v, want Open 0", st)
+	}
+
+	// A socket dialed for one call but first used by another is counted.
+	g2 := trackedGate(2)
+	g2.state.Open = 0
+	pc := &poolConn{Conn: nopConn{}, gate: g2}
+	if !g2.gotConn(nil, pc, false) {
+		t.Fatal("first use of a fresh socket not counted")
+	}
+	if st := g2.snapshot(); st.Open != 1 {
+		t.Fatalf("Open=%d, want 1", st.Open)
+	}
+}
+
+// TestPoolGateCanceledDialHoldsAdmission: a call canceled while its dial is
+// running returns at once, but its admission is held until the detached dial
+// finished, so FAIL_FAST still rejects the next call instead of letting it
+// queue inside net/http behind MaxConnsPerHost.
+func TestPoolGateCanceledDialHoldsAdmission(t *testing.T) {
+	g := newPoolGate(nil, LiveClock{}, 1, PoolOverflowFailFast, 0)
+	tr := &http.Transport{}
+	unblock := make(chan struct{})
+	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		<-unblock
+		return nil, errors.New("dial refused")
+	}
+	g.trackConnections(tr)
+	tr.MaxConnsPerHost = 1
+	g.base = tr
+	hc := &http.Client{Transport: g}
+	ctx, cancel := context.WithCancel(context.Background())
+	errc := make(chan error, 1)
+	go func() { errc <- get(hc, ctx, "http://example.invalid") }()
+	deadline := time.Now().Add(2 * time.Second)
+	for g.snapshot().InFlight == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(20 * time.Millisecond) // let the dial start
+	cancel()
+	if err := <-errc; err == nil {
+		t.Fatal("want canceled")
+	}
+	if _, err := g.acquire(context.Background()); !errors.Is(err, ErrTransportPoolFull) {
+		t.Fatalf("second call admitted while the dial holds the slot: %v", err)
+	}
+	close(unblock)
+	for g.snapshot().InFlight != 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if st := g.snapshot(); st.InFlight != 0 || st.Open != 0 {
+		t.Fatalf("after dial finished: %+v, want released", st)
 	}
 }

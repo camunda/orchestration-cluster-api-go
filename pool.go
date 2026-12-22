@@ -213,14 +213,23 @@ func (g *poolGate) connectionClosed(pc *poolConn) {
 	g.broadcastLocked()
 }
 
-// gotConn associates the call with pc. prev is the connection the same
+// gotConn associates the call with pc and returns whether the call now holds
+// a connection reservation. prev is the connection the same
 // attempt obtained before (net/http retries a request on a stale keep-alive
 // connection within one RoundTrip): its association is retired, and when it
 // was closed with this call on it, the call is live again on pc, so the close
 // is accounted as a reconnect rather than leaving the call orphaned.
-func (g *poolGate) gotConn(prev, pc *poolConn) {
+//
+// The kernel's reservation is a prediction made at admission; net/http decides
+// which socket the call actually gets. It is reconciled here with the
+// outcome: a call that reserved a new connection but was handed an
+// already-used socket gives its reservation back, and a call that reserved
+// nothing but is the first to use a freshly dialed socket (one another call
+// dialed, then did not take) counts it as open.
+func (g *poolGate) gotConn(prev, pc *poolConn, reserved bool) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	reconnected := false
 	if prev != nil && prev != pc {
 		if n, ok := g.conns[prev]; ok {
 			if n <= 1 {
@@ -240,12 +249,74 @@ func (g *poolGate) gotConn(prev, pc *poolConn) {
 				}
 				g.state.Reconnects = min(g.state.Reconnects+1, maxPoolReconnects)
 			}
+			reconnected = true
+		}
+	}
+	fresh := !pc.used
+	if !reconnected && g.tracking {
+		switch {
+		case reserved && !fresh:
+			if g.state.Open > 0 {
+				g.state.Open--
+			}
+			reserved = false
+			g.broadcastLocked()
+		case !reserved && fresh && !pc.closed.Load():
+			if g.state.Open < g.state.Connections {
+				g.state.Open++
+			}
+			reserved = true
 		}
 	}
 	if !pc.closed.Load() {
 		pc.used = true
 		g.conns[pc]++
 	}
+	return reserved
+}
+
+// callDials counts the dials one call started that are still running. net/http
+// detaches a dial from the request's cancellation, so a call can return while
+// its dial still holds a MaxConnsPerHost slot; its admission is released only
+// once that dial finished, or the next admitted call would queue inside
+// net/http past the overflow policy.
+type callDials struct {
+	mu      sync.Mutex
+	running int
+	pending func() // the deferred release, run when running drops to 0
+}
+
+type callDialsKey struct{}
+
+func (d *callDials) start() {
+	d.mu.Lock()
+	d.running++
+	d.mu.Unlock()
+}
+
+func (d *callDials) finish() {
+	d.mu.Lock()
+	d.running--
+	var run func()
+	if d.running == 0 {
+		run, d.pending = d.pending, nil
+	}
+	d.mu.Unlock()
+	if run != nil {
+		run()
+	}
+}
+
+// release runs fn now, or once the call's running dials finished.
+func (d *callDials) release(fn func()) {
+	d.mu.Lock()
+	if d.running > 0 {
+		d.pending = fn
+		d.mu.Unlock()
+		return
+	}
+	d.mu.Unlock()
+	fn()
 }
 
 // maxPoolReconnects bounds the reconnect counter like the kernel does.
@@ -271,6 +342,7 @@ func (g *poolGate) RoundTrip(req *http.Request) (*http.Response, error) {
 		mu     sync.Mutex
 		conn   *poolConn
 		sentAt time.Time
+		dials  = &callDials{}
 	)
 	markSent := func() {
 		mu.Lock()
@@ -285,8 +357,8 @@ func (g *poolGate) RoundTrip(req *http.Request) (*http.Response, error) {
 				mu.Lock()
 				prev := conn
 				conn = pc
+				reserved = g.gotConn(prev, pc, reserved)
 				mu.Unlock()
-				g.gotConn(prev, pc)
 			}
 		},
 		// The request is on the wire once its headers are written; a slow
@@ -297,13 +369,16 @@ func (g *poolGate) RoundTrip(req *http.Request) (*http.Response, error) {
 	var once sync.Once
 	done := func() {
 		once.Do(func() {
-			mu.Lock()
-			pc := conn
-			mu.Unlock()
-			g.release(pc, reserved)
+			dials.release(func() {
+				mu.Lock()
+				pc, res := conn, reserved
+				mu.Unlock()
+				g.release(pc, res)
+			})
 		})
 	}
-	resp, err := g.base.RoundTrip(req.WithContext(httptrace.WithClientTrace(req.Context(), trace)))
+	ctx := context.WithValue(httptrace.WithClientTrace(req.Context(), trace), callDialsKey{}, dials)
+	resp, err := g.base.RoundTrip(req.WithContext(ctx))
 	if fn, ok := req.Context().Value(callTimingKey{}).(func(CallTiming)); ok && fn != nil {
 		respondedAt := g.clock.Now()
 		mu.Lock()
@@ -391,6 +466,10 @@ func (g *poolGate) trackConnections(tr *http.Transport) {
 		dial = (&net.Dialer{}).DialContext
 	}
 	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if d, ok := ctx.Value(callDialsKey{}).(*callDials); ok {
+			d.start()
+			defer d.finish()
+		}
 		c, err := dial(ctx, network, addr)
 		if err != nil {
 			return nil, err
