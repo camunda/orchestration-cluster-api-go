@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"net/url"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -84,6 +85,8 @@ type poolGate struct {
 	// (trackConnections); only then can an open that dialed nothing be rolled
 	// back.
 	tracking bool
+	// proxy is the base transport's proxy selector (trackConnections).
+	proxy func(*http.Request) (*url.URL, error)
 
 	mu    sync.Mutex
 	state contract.TransportPool
@@ -287,33 +290,113 @@ type callDials struct {
 	// tls is set for an https call: net/http runs the TLS handshake after
 	// DialContext returns, still holding its MaxConnsPerHost slot, so a dial
 	// counts as running until its handshake finished or its socket closed.
-	tls        bool
-	handshakes []func() // finishers of dialed sockets awaiting their handshake
+	// tls counts the TLS handshakes net/http runs on a dialed socket before
+	// it is usable: one for an https origin, one more for an https proxy
+	// (whose handshake precedes CONNECT and the origin handshake).
+	tls        int
+	handshakes []*pendingHandshake // dialed sockets awaiting their handshakes
+	// dialing are the dials still in progress, by cancel func; reused marks
+	// that the call was handed a socket it did not dial, so its speculative
+	// dials are abandoned rather than left holding a MaxConnsPerHost slot.
+	dialing map[*int]context.CancelFunc
+	reused  bool
+}
+
+type pendingHandshake struct {
+	left int
+	fin  func()
+	pc   *poolConn
 }
 
 // awaitHandshake defers the finish of a dial until its TLS handshake ended
 // (handshakeDone) or its socket closed, whichever is first; it returns the
 // close-side finisher.
-func (d *callDials) awaitHandshake() func() {
+func (d *callDials) awaitHandshake(pc *poolConn) func() {
 	var once sync.Once
 	fin := func() { once.Do(d.finish) }
 	d.mu.Lock()
-	d.handshakes = append(d.handshakes, fin)
+	reused := d.reused
+	if !reused {
+		d.handshakes = append(d.handshakes, &pendingHandshake{left: d.tls, fin: fin, pc: pc})
+	}
 	d.mu.Unlock()
+	if reused {
+		// The call already got another socket: this one would only sit
+		// in net/http's slot accounting, so drop it.
+		pc.established = fin
+		_ = pc.Close()
+	}
 	return fin
 }
 
-// handshakeDone finishes the oldest dial awaiting its handshake.
+// handshakeDone counts one handshake on the oldest dial awaiting its
+// handshakes, and finishes it after its last.
 func (d *callDials) handshakeDone() {
 	d.mu.Lock()
 	var fin func()
 	if len(d.handshakes) > 0 {
-		fin = d.handshakes[0]
-		d.handshakes = d.handshakes[1:]
+		h := d.handshakes[0]
+		h.left--
+		if h.left <= 0 {
+			fin = h.fin
+			d.handshakes = d.handshakes[1:]
+		}
 	}
 	d.mu.Unlock()
 	if fin != nil {
 		fin()
+	}
+}
+
+// dialStarted registers a running dial's cancel; it reports false (and the
+// dial must not run) once the call was handed a socket it did not dial.
+func (d *callDials) dialStarted(cancel context.CancelFunc) (*int, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.reused {
+		return nil, false
+	}
+	if d.dialing == nil {
+		d.dialing = map[*int]context.CancelFunc{}
+	}
+	id := new(int)
+	d.dialing[id] = cancel
+	return id, true
+}
+
+func (d *callDials) dialEnded(id *int) {
+	d.mu.Lock()
+	delete(d.dialing, id)
+	d.mu.Unlock()
+}
+
+// gotConn abandons the call's speculative dials when net/http handed it a
+// socket other than one it dialed: their sockets would otherwise hold
+// MaxConnsPerHost slots the kernel does not count, so a later admitted call
+// would queue inside net/http past the overflow policy.
+func (d *callDials) gotConn(pc *poolConn) {
+	d.mu.Lock()
+	for _, h := range d.handshakes {
+		if h.pc == pc {
+			d.mu.Unlock()
+			return // its own dial
+		}
+	}
+	d.reused = true
+	cancels := make([]context.CancelFunc, 0, len(d.dialing))
+	for _, c := range d.dialing {
+		cancels = append(cancels, c)
+	}
+	var closing []*poolConn
+	for _, h := range d.handshakes {
+		closing = append(closing, h.pc)
+	}
+	d.mu.Unlock()
+	for _, c := range cancels {
+		c()
+	}
+	for _, c := range closing {
+		_ = c.Close() // runs its finisher
 	}
 }
 
@@ -373,7 +456,7 @@ func (g *poolGate) RoundTrip(req *http.Request) (*http.Response, error) {
 		mu     sync.Mutex
 		conn   *poolConn
 		sentAt time.Time
-		dials  = &callDials{tls: req.URL != nil && req.URL.Scheme == "https"}
+		dials  = &callDials{tls: g.handshakesFor(req)}
 	)
 	markSent := func() {
 		mu.Lock()
@@ -390,13 +473,14 @@ func (g *poolGate) RoundTrip(req *http.Request) (*http.Response, error) {
 				conn = pc
 				reserved = g.gotConn(prev, pc, reserved)
 				mu.Unlock()
+				dials.gotConn(pc)
 			}
 		},
 		// The request is on the wire once its headers are written; a slow
 		// upload can draw an early response before WroteRequest runs.
 		WroteHeaders: markSent,
 		WroteRequest: func(httptrace.WroteRequestInfo) { markSent() },
-		// A dial holds net/http's connection slot until its TLS handshake ends.
+		// A dial holds net/http's connection slot until its TLS handshakes end.
 		TLSHandshakeDone: func(tls.ConnectionState, error) { dials.handshakeDone() },
 	}
 	var once sync.Once
@@ -496,10 +580,32 @@ func asPoolConn(c net.Conn) *poolConn {
 	return nil
 }
 
+// errSpeculativeDialAbandoned fails a dial whose call already got a socket.
+var errSpeculativeDialAbandoned = errors.New("camunda: speculative dial abandoned: the call reused a connection")
+
+// handshakesFor is the TLS handshakes net/http runs on a socket it dials for
+// req: the origin's for https, plus the proxy's for an https proxy.
+func (g *poolGate) handshakesFor(req *http.Request) int {
+	n := 0
+	if req.URL != nil && req.URL.Scheme == "https" {
+		n++
+	}
+	g.mu.Lock()
+	proxy := g.proxy
+	g.mu.Unlock()
+	if proxy != nil {
+		if u, err := proxy(req); err == nil && u != nil && u.Scheme == "https" {
+			n++
+		}
+	}
+	return n
+}
+
 // trackConnections makes tr report the connections it dials to the gate.
 func (g *poolGate) trackConnections(tr *http.Transport) {
 	g.mu.Lock()
 	g.tracking = true
+	g.proxy = tr.Proxy
 	g.mu.Unlock()
 	dial := tr.DialContext
 	if dial == nil {
@@ -508,7 +614,15 @@ func (g *poolGate) trackConnections(tr *http.Transport) {
 	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		d, _ := ctx.Value(callDialsKey{}).(*callDials)
 		if d != nil {
+			dctx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			id, ok := d.dialStarted(cancel)
+			if !ok {
+				return nil, errSpeculativeDialAbandoned
+			}
 			d.start()
+			ctx = dctx
+			defer d.dialEnded(id)
 		}
 		c, err := dial(ctx, network, addr)
 		if err != nil {
@@ -519,10 +633,10 @@ func (g *poolGate) trackConnections(tr *http.Transport) {
 		}
 		pc := &poolConn{Conn: c, gate: g}
 		if d != nil {
-			if d.tls {
+			if d.tls > 0 {
 				// The connection is not established until its TLS
-				// handshake ended; hold admission until then.
-				pc.established = d.awaitHandshake()
+				// handshakes ended; hold admission until then.
+				pc.established = d.awaitHandshake(pc)
 			} else {
 				d.finish()
 			}

@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -623,5 +624,79 @@ func TestPoolGateCanceledTLSHandshakeHoldsAdmission(t *testing.T) {
 	}
 	if st := g.snapshot(); st.InFlight != 0 || st.Open != 0 {
 		t.Fatalf("after handshake ended: %+v, want released", st)
+	}
+}
+
+// TestPoolGateHTTPSProxyHoldsAdmissionThroughOriginHandshake: through an
+// HTTPS proxy a dial runs two handshakes (proxy, then origin after CONNECT);
+// the proxy's alone must not end the dial's hold on admission.
+func TestPoolGateHTTPSProxyHoldsAdmissionThroughOriginHandshake(t *testing.T) {
+	g := newPoolGate(nil, LiveClock{}, 1, PoolOverflowFailFast, 0)
+	tr := &http.Transport{Proxy: func(*http.Request) (*url.URL, error) { return url.Parse("https://proxy.example.com") }}
+	g.trackConnections(tr)
+	for _, tc := range []struct {
+		target string
+		want   int
+	}{{"https://example.com", 2}, {"http://example.com", 1}} {
+		req, _ := http.NewRequest(http.MethodGet, tc.target, nil)
+		if n := g.handshakesFor(req); n != tc.want {
+			t.Fatalf("%s: handshakes %d, want %d", tc.target, n, tc.want)
+		}
+	}
+	d := &callDials{tls: 2}
+	d.start()
+	c1, c2 := net.Pipe()
+	defer c2.Close()
+	pc := &poolConn{Conn: c1, gate: g}
+	pc.established = d.awaitHandshake(pc)
+	released := false
+	d.release(func() { released = true })
+	d.handshakeDone() // the proxy's
+	if released {
+		t.Fatal("released after the proxy handshake, before CONNECT and the origin handshake")
+	}
+	d.handshakeDone() // the origin's
+	if !released {
+		t.Fatal("not released after the origin handshake")
+	}
+}
+
+// TestPoolGateReuseAbandonsSpeculativeDials: a call handed a socket it did
+// not dial abandons its running and handshaking dials, so they hold no
+// MaxConnsPerHost slot the kernel does not count; a dial starting after that
+// is refused.
+func TestPoolGateReuseAbandonsSpeculativeDials(t *testing.T) {
+	g := newPoolGate(nil, LiveClock{}, 2, PoolOverflowFailFast, 0)
+	d := &callDials{tls: 1}
+	canceled := false
+	id, ok := d.dialStarted(func() { canceled = true })
+	if !ok {
+		t.Fatal("dial refused")
+	}
+	d.start()
+	d.start() // a second dial, past TCP, in its handshake
+	c1, c2 := net.Pipe()
+	defer c2.Close()
+	pending := &poolConn{Conn: c1, gate: g}
+	pending.established = d.awaitHandshake(pending)
+	r1, r2 := net.Pipe()
+	defer r1.Close()
+	defer r2.Close()
+	d.gotConn(&poolConn{Conn: r1, gate: g}) // reused another call's socket
+	if !canceled {
+		t.Fatal("running speculative dial not canceled")
+	}
+	if !pending.closed.Load() {
+		t.Fatal("handshaking speculative socket not closed")
+	}
+	d.dialEnded(id)
+	d.finish() // the canceled dial returns its error
+	released := false
+	d.release(func() { released = true })
+	if !released {
+		t.Fatal("admission still held by abandoned dials")
+	}
+	if _, ok := d.dialStarted(func() {}); ok {
+		t.Fatal("dial started after the call reused a socket")
 	}
 }
