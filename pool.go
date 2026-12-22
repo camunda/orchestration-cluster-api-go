@@ -80,6 +80,12 @@ func ContextWithCallTimingObserver(ctx context.Context, fn func(CallTiming)) con
 // capacity, overflow is decided by the kernel, connections opened and closed
 // are reported to it, and each attempt's queued/server time is split by it.
 type poolGate struct {
+	// testHookIdleRetiring runs after an idle socket is marked retired and
+	// before it is closed; testHookIdleExpired observes it retired (tests
+	// only). Set before the gate is used, so no other gate sees them.
+	testHookIdleRetiring func()
+	testHookIdleExpired  func()
+
 	base  http.RoundTripper
 	clock Clock // wall clock: admission deadlines and timings are real I/O time
 
@@ -400,14 +406,6 @@ func keepAliveTimeout(h http.Header) (time.Duration, bool) {
 	return 0, false
 }
 
-// testHookIdleExpired, when set, observes an idle socket retired before the
-// server's keep-alive timeout (tests only).
-var testHookIdleExpired func()
-
-// testHookIdleRetiring runs after an idle socket is marked retired and before
-// it is closed (tests only).
-var testHookIdleRetiring func()
-
 // errConnRetired fails a write on a socket retired as idle. No byte is
 // written, so net/http treats the request as unsent and retries it on
 // another connection (a body is replayed through GetBody).
@@ -437,12 +435,12 @@ func (g *poolGate) scheduleIdleExpiryLocked(pc *poolConn) {
 		}
 		g.mu.Unlock()
 		if stale {
-			if testHookIdleRetiring != nil {
-				testHookIdleRetiring()
+			if g.testHookIdleRetiring != nil {
+				g.testHookIdleRetiring()
 			}
 			_ = pc.Close()
-			if testHookIdleExpired != nil {
-				testHookIdleExpired()
+			if g.testHookIdleExpired != nil {
+				g.testHookIdleExpired()
 			}
 		}
 	}

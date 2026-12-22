@@ -1373,7 +1373,7 @@ func TestPoolGateRetiringIdleSocketReplaysRacingCall(t *testing.T) {
 	}
 	srv.Start()
 	defer srv.Close()
-	_, hc := gateClient(t, PoolOverflowFailFast, 0, 4)
+	c, hc := gateClient(t, PoolOverflowFailFast, 0, 4)
 	post := func() error {
 		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/v2/jobs/activation", strings.NewReader(`{"n":1}`))
 		resp, err := hc.Do(req)
@@ -1385,10 +1385,9 @@ func TestPoolGateRetiringIdleSocketReplaysRacingCall(t *testing.T) {
 	}
 	raced := make(chan error, 1)
 	var once sync.Once
-	testHookIdleRetiring = func() {
+	c.gate.testHookIdleRetiring = func() {
 		once.Do(func() { raced <- post() })
 	}
-	defer func() { testHookIdleRetiring = nil }()
 	if err := post(); err != nil {
 		t.Fatal(err)
 	}
