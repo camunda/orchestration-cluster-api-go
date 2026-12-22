@@ -884,7 +884,6 @@ func (o *UserTaskResult) UnmarshalJSON(data []byte) (err error) {
 		"processDefinitionVersion",
 		"customHeaders",
 		"priority",
-		"isSuspended",
 		"userTaskKey",
 		"elementInstanceKey",
 		"processName",

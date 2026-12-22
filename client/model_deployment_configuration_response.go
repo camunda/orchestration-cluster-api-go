@@ -173,8 +173,6 @@ func (o *DeploymentConfigurationResponse) UnmarshalJSON(data []byte) (err error)
 	// that every required field exists as a key in the generic map.
 	requiredProperties := []string{
 		"isMultiTenancyEnabled",
-		"isTenantsApiEnabled",
-		"isWaitStatesEnabled",
 		"maxRequestSize",
 	}
 
