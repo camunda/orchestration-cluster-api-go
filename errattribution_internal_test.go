@@ -351,3 +351,24 @@ func TestSelectiveAsHookKeepsRequestBoundary(t *testing.T) {
 		t.Fatal("request error behind a selective hook treated as a join")
 	}
 }
+
+// A selective As hook around a join too wide for the node budget must not
+// select a smaller projection (a stale command alone) and so classify the
+// adapter as foreign, hiding this activation's own completion timeout.
+func TestBudgetExhaustedJoinIsNotForeign(t *testing.T) {
+	job := &Job{key: "9", leaseToken: "current"}
+	stale := &jobCommandError{command: "completeJob", jobKey: "9", leaseToken: "old", err: errors.New("stale")}
+	own := &testSDKRequestError{err: context.DeadlineExceeded, method: http.MethodPost,
+		url: "http://example.com/v2/jobs/9/completion"}
+	parts := []error{stale, own}
+	for i := 0; i < maxHookWalkNodes+10; i++ {
+		parts = append(parts, fmt.Errorf("unrelated %d", i))
+	}
+	adapter := selectiveAs{inner: errors.Join(parts...)}
+	if sub := asHookSubtree(adapter); sub != nil {
+		t.Fatalf("subtree = %T, want nil (incomplete attribution)", sub)
+	}
+	if foreignJobCommandErr(adapter, job) {
+		t.Fatal("budget-exhausted join classified as foreign")
+	}
+}

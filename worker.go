@@ -1496,9 +1496,20 @@ func asHookSubtree(err error) error {
 	// select by containment: the descendable yield whose tree holds the most
 	// other yields encloses them, keeping every sibling of an outer join and
 	// the request boundary around a joined transport cause.
+	// A yield whose tree exceeds the node budget is not known to be
+	// enclosed by any other yield: selecting among the rest could pick a
+	// smaller projection (a stale command alone) of a join that also holds
+	// this activation's own outcome. Attribution is then incomplete, so
+	// fail closed to the hook's projections rather than walk a subtree.
 	var cands []error
 	for _, e := range hookYields(a) {
-		if descendable(e, err) {
+		ok, exhausted := descendableBudget(e, err)
+		// A same-typed yield that never ends is a self-copy cycle equality
+		// cannot see (refused below); any other exhausted tree is too wide.
+		if exhausted && reflect.TypeOf(e) != reflect.TypeOf(err) {
+			return nil
+		}
+		if ok {
 			cands = append(cands, e)
 		}
 	}
@@ -1630,6 +1641,13 @@ const maxHookWalkNodes = 256
 // projections. A distinct nested adapter of the same type (asA{asA{x}}) is
 // still walked, keeping the enclosing request's attribution.
 func descendable(e, err error) bool {
+	ok, _ := descendableBudget(e, err)
+	return ok
+}
+
+// descendableBudget is descendable that also reports whether e's tree
+// exhausted the node budget before its walk completed.
+func descendableBudget(e, err error) (ok, exhausted bool) {
 	back := false
 	complete := walkTree(e, func(cur error) bool {
 		if sameError(cur, err) {
@@ -1638,7 +1656,7 @@ func descendable(e, err error) bool {
 		}
 		return true
 	})
-	return complete && !back
+	return complete && !back, !complete
 }
 
 // sameError reports whether a and b are the same error value without
