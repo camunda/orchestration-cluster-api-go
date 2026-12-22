@@ -1127,11 +1127,7 @@ func carriesCommandErr(err error) bool {
 		case *jobCommandError, *APIError, interface{ SDKRequest() (string, string) }:
 			found = true
 		case interface{ As(any) bool }:
-			if _, ok := e.(interface{ Unwrap() error }); !ok {
-				if _, ok := e.(interface{ Unwrap() []error }); !ok {
-					found = true // an As-only adapter: what it hides is unknown
-				}
-			}
+			found = true // an As hook, with or without Unwrap: what it hides is unknown
 		}
 		return !found
 	})

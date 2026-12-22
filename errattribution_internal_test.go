@@ -784,6 +784,9 @@ func TestIncompleteAttributionShapesSendNoFailJob(t *testing.T) {
 		{"mixed As and multi-Unwrap", func(u string) error {
 			return &multiAsErr{stale: stale, parts: []error{stale, ownTimeout(u)}}
 		}},
+		{"mixed As hiding own timeout behind plain detail", func(u string) error {
+			return &multiAsErr{stale: ownTimeout(u), parts: []error{errors.New("detail")}}
+		}},
 		{"As-only back-edge yield", func(u string) error { return &backEdgeAs{own: ownTimeout(u)} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
