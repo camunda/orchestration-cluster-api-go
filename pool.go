@@ -352,6 +352,7 @@ func (g *poolGate) gotConn(prev, pc *poolConn, reserved bool) bool {
 	if !closed {
 		pc.used = true
 		pc.idleGen++ // in use: cancels a pending idle expiry
+		pc.stopIdleExpiryLocked()
 		g.conns[pc]++
 		if g.tracking {
 			g.live[pc] = struct{}{}
@@ -411,6 +412,10 @@ func (g *poolGate) scheduleIdleExpiryLocked(pc *poolConn) {
 	}
 	pc.idleGen++
 	gen := pc.idleGen
+	pc.stopIdleExpiryLocked()
+	ctx, cancel := context.WithCancel(context.Background())
+	pc.idleCancel = cancel
+	ttl := pc.idleTTL
 	expire := func() {
 		g.mu.Lock()
 		stale := pc.idleGen == gen && g.conns[pc] == 0 && !pc.closed.Load()
@@ -422,8 +427,16 @@ func (g *poolGate) scheduleIdleExpiryLocked(pc *poolConn) {
 			}
 		}
 	}
-	// Run outside g.mu: Close reports to the gate.
-	time.AfterFunc(pc.idleTTL, expire)
+	// The goroutine ends when the wait elapses, or earlier when a call
+	// obtains the socket again or it closes (both cancel ctx), so an idle
+	// socket never leaks it. expire runs outside g.mu: Close reports to the
+	// gate.
+	go func() {
+		defer cancel()
+		if g.clock.Sleep(ctx, ttl) == nil {
+			expire()
+		}
+	}()
 }
 
 // callDials counts the dials one call started that are still running. net/http
@@ -762,6 +775,8 @@ type poolConn struct {
 	idleTTL    time.Duration
 	hasIdleTTL bool
 	idleGen    uint64
+	// idleCancel stops the pending idle-expiry wait, if any.
+	idleCancel context.CancelFunc
 	// established, when set, ends the dialing call's hold on admission; it is
 	// idempotent and runs at the latest when the socket closes (a handshake
 	// that failed or was abandoned).
@@ -786,9 +801,21 @@ func (c *poolConn) Close() error {
 		if c.established != nil {
 			c.established()
 		}
+		c.gate.mu.Lock()
+		c.stopIdleExpiryLocked()
+		c.gate.mu.Unlock()
 		c.gate.connectionClosed(c)
 	}
 	return err
+}
+
+// stopIdleExpiryLocked cancels a pending idle-expiry wait so its goroutine
+// ends. Caller holds gate.mu.
+func (c *poolConn) stopIdleExpiryLocked() {
+	if c.idleCancel != nil {
+		c.idleCancel()
+		c.idleCancel = nil
+	}
 }
 
 func asPoolConn(c net.Conn) *poolConn {
