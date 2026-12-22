@@ -488,7 +488,9 @@ func (t *Transport) retryPoolRejection(req *http.Request, policy JobCommandPolic
 		return false, nil
 	}
 	if err := t.doSleep(req.Context(), t.jitter(time.Duration(d.Delay)*time.Millisecond)); err != nil {
-		return false, err
+		// The command was never sent: keep that evidence so the caller does
+		// not classify the cancellation as an unknown outcome.
+		return false, MarkTerminalPreSend(err)
 	}
 	// Recheck after the wait: it may wake late, past the lease deadline, or
 	// a newer activation of an unfenced command's job may have arrived.

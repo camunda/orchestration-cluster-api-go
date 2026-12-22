@@ -179,6 +179,7 @@ func TestPoolRejectedJobCommandCancelledDuringBackoff(t *testing.T) {
 	defer cancel()
 	clk.after = func(context.Context) { cancel() }
 	rt := &poolRejectRT{rejects: 1}
+	ctx, unknown := WithUnknownOutcomeRecorder(ctx)
 	r := jobCommandReq(t, "http://example").WithContext(ctx)
 	tr := poolRejectionTransport(rt, &clk.steppingClock)
 	tr.Clock = clk
@@ -188,5 +189,11 @@ func TestPoolRejectedJobCommandCancelledDuringBackoff(t *testing.T) {
 	_, err := tr.RoundTrip(r)
 	if !errors.Is(err, context.Canceled) || IsPoolRejected(err) || rt.calls.Load() != 1 {
 		t.Fatalf("err = %v calls = %d, want context.Canceled", err, rt.calls.Load())
+	}
+	if !IsPreSendError(err) {
+		t.Fatalf("err = %v, want a pre-send error (never sent)", err)
+	}
+	if unknown.Load() || UnknownOutcomeRecorded(r.Context()) {
+		t.Fatal("cancelled backoff of an unsent command recorded an unknown outcome")
 	}
 }
