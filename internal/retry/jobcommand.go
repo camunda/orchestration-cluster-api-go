@@ -298,14 +298,22 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	// effective deadline whatever the unknown-outcome policy, so admission of
 	// such a retry also enforces that deadline.
 	poolRetry := false
+	// sends counts every underlying RoundTrip, pool rejections included.
+	sends := 0
 	sendCtx := ctx
 	if !fenced {
 		// Supersession already known when the command started does not stop
 		// its first send (only a retry after an unknown outcome); a newer
 		// activation that arrives while the command waits for a slot does.
 		supersededAtStart := policy.superseded()
+		// Likewise a lease already inside the retry margin when the command
+		// started does not stop its first send (the lease is still valid);
+		// it stops retries, and a first send whose cutoff passes while queued.
+		pastCutoffAtStart := leaseBound && !policy.Now().Before(stopAt)
 		sendCtx = WithAdmissionCheck(ctx, func() error {
-			if (policy.superseded() && (!supersededAtStart || result.Unknown)) || (leaseBound && !policy.Now().Before(stopAt)) {
+			retrying := sends > 1
+			if (policy.superseded() && (!supersededAtStart || result.Unknown)) ||
+				(leaseBound && !policy.Now().Before(stopAt) && (!pastCutoffAtStart || retrying)) {
 				return ErrAdmissionCutoff
 			}
 			if poolRetry {
@@ -316,8 +324,6 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			return nil
 		})
 	}
-	// sends counts every underlying RoundTrip, pool rejections included.
-	sends := 0
 	roundTrip := func() (*http.Response, error) {
 		sends++
 		result.Attempts = sends

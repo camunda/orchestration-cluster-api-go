@@ -175,3 +175,29 @@ func TestPoolRejectionRetryAdmissionPastDeadlineNotSent(t *testing.T) {
 		t.Fatalf("err = %v sent = %d, want ErrAdmissionCutoff and nothing sent", err, rt.sent.Load())
 	}
 }
+
+// A first fail/throw-error whose lease is still valid but already inside the
+// retry margin is sent through a blocking pool, as without one.
+func TestBlockingPoolAdmissionInitialSendInsideMarginSent(t *testing.T) {
+	for _, kind := range []string{"failure", "error"} {
+		t.Run(kind, func(t *testing.T) {
+			start := time.Unix(1000, 0)
+			rt := &blockingPoolRT{}
+			ctx := WithJobCommandPolicy(context.Background(), JobCommandPolicy{
+				UnfencedWithinLease: true,
+				Deadline:            start.Add(time.Second),
+				Margin:              2 * time.Second,
+				Now:                 func() time.Time { return start },
+			})
+			tr := strictTransport(rt)
+			resp, err := tr.RoundTrip(jobCmd(t, kind, `{"retries":1}`, ctx))
+			if err != nil {
+				t.Fatalf("err = %v, want the initial send", err)
+			}
+			_ = resp.Body.Close()
+			if rt.sent.Load() != 1 {
+				t.Fatalf("sent = %d, want 1", rt.sent.Load())
+			}
+		})
+	}
+}
