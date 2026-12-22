@@ -291,24 +291,17 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		return contract.Step(in)
 	}
 
-	// An unfenced command may wait in a blocking transport pool: the pool
-	// rechecks the cutoff and the activation once it admits the request, so
-	// a slot granted late cannot send a stale command.
-	// After a pool rejection the command is retried until the job's
-	// effective deadline whatever the unknown-outcome policy, so admission of
-	// such a retry also enforces that deadline.
+	// Pool admission rule for an unfenced command (checked once the blocking
+	// transport pool grants a slot): the first send behaves as it does
+	// without a pool; a retry, or a first send whose cutoff passed while it
+	// was queued, is not sent. A retry after a pool rejection is also bounded
+	// by the job's effective deadline.
 	poolRetry := false
 	// sends counts every underlying RoundTrip, pool rejections included.
 	sends := 0
 	sendCtx := ctx
 	if !fenced {
-		// Supersession already known when the command started does not stop
-		// its first send (only a retry after an unknown outcome); a newer
-		// activation that arrives while the command waits for a slot does.
 		supersededAtStart := policy.superseded()
-		// Likewise a lease already inside the retry margin when the command
-		// started does not stop its first send (the lease is still valid);
-		// it stops retries, and a first send whose cutoff passes while queued.
 		pastCutoffAtStart := leaseBound && !policy.Now().Before(stopAt)
 		sendCtx = WithAdmissionCheck(ctx, func() error {
 			retrying := sends > 1
