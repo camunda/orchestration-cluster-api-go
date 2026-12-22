@@ -1081,7 +1081,12 @@ func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandT
 	case interface{ Unwrap() error }:
 		parts = []error{u.Unwrap()}
 	default:
-		return nil, false
+		// An adapter that exposes the errors it wraps only through an
+		// As(any) bool hook: attribute what the hook yields on its own.
+		parts = asHookParts(err)
+		if len(parts) == 0 {
+			return nil, false
+		}
 	}
 	for _, part := range parts {
 		if part == nil {
@@ -1437,8 +1442,44 @@ func ownJobCommandErr(err error, job *Job) (*jobCommandError, bool) {
 		}
 	case interface{ Unwrap() error }:
 		return ownJobCommandErr(u.Unwrap(), job)
+	default:
+		// An As-only adapter (no Unwrap): honor its hook, as errors.As would.
+		var jce *jobCommandError
+		if a, ok := err.(interface{ As(any) bool }); ok && a.As(&jce) && jce != nil &&
+			jce.jobKey == job.key && jce.sameActivation(job) {
+			return jce, true
+		}
 	}
 	return nil, false
+}
+
+// asHookParts returns the errors an adapter without Unwrap exposes through its
+// As(any) bool hook that matter for job-command attribution: a
+// *jobCommandError, an error the generated client attributed to its request,
+// and an *APIError. Each is attributed on its own, so an adapter around a
+// joined error (whose Is hook may match a sibling, such as a stale refusal)
+// does not hide this activation's own command error. Nil for any other error.
+func asHookParts(err error) []error {
+	a, ok := err.(interface{ As(any) bool })
+	if !ok {
+		return nil
+	}
+	var parts []error
+	var jce *jobCommandError
+	if a.As(&jce) && jce != nil {
+		parts = append(parts, jce)
+	}
+	var sdkReq interface{ SDKRequest() (string, string) }
+	if a.As(&sdkReq) && sdkReq != nil {
+		if e, ok := sdkReq.(error); ok && e != error(jce) {
+			parts = append(parts, e)
+		}
+	}
+	var apiErr *APIError
+	if a.As(&apiErr) && apiErr != nil {
+		parts = append(parts, apiErr)
+	}
+	return parts
 }
 
 // FailActivatedJob fails an activated job with cause, decrementing its retries
