@@ -954,3 +954,27 @@ func TestServerErrorRetriedAlikeOnRESTAndGRPC(t *testing.T) {
 		}
 	}
 }
+
+// A worker override takes the same validation as the client setting: an
+// unsupported mode fails Run with ErrConfig instead of acting as off.
+func TestWorkerJobCommandRetryOverrideValidated(t *testing.T) {
+	cfg, err := loadConfig(func(string) string { return "" }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &CamundaClient{cfg: cfg, random: LiveRandom{}, clock: LiveClock{}}
+	c.snapshotJobCommandConfig()
+	bad := JobCommandRetryConfig{UnfencedFailAndError: "always"}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := c.NewJobWorker("t", nil, WithWorkerJobCommandRetry(bad)).Run(ctx); !errors.Is(err, ErrConfig) {
+		t.Fatalf("job worker: err = %v, want ErrConfig", err)
+	}
+	if err := c.NewStreamJobWorker("t", nil, WithStreamJobCommandRetry(bad)).Run(ctx); !errors.Is(err, ErrConfig) {
+		t.Fatalf("stream worker: err = %v, want ErrConfig", err)
+	}
+	ok := JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryWithinLease}
+	if w := c.NewJobWorker("t", nil, WithWorkerJobCommandRetry(ok)); w.jobCmdErr != nil {
+		t.Fatalf("valid override rejected: %v", w.jobCmdErr)
+	}
+}

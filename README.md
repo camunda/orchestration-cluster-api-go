@@ -409,6 +409,20 @@ if err := worker.Run(ctx); err != nil {
 }
 ```
 
+`WithPollInterval` paces successful polls that return no jobs; a poll that
+returns jobs, or a worker freeing capacity, re-polls at once. While activations
+fail, the worker does not poll at that interval; the wait depends on the failure:
+
+- Most errors back off by `RetryDelay` (exponential from 2s, capped at 60s,
+  jittered, never below the poll interval), returning to the poll interval
+  after the next successful poll.
+- Backpressure (e.g. 429) holds for a fixed max(poll interval, 100ms) and does
+  not grow the exponential backoff.
+- Authentication failures (401/403) open a client-wide auth gate shared by all
+  workers: a non-jittered window of 2s, 4s, 8s… capped at 60s. The worker waits
+  the longer of that window and the poll interval, and resumes early if a
+  successful request clears the gate.
+
 For high-throughput, low-latency work, use the gRPC streaming worker
 (`NewStreamJobWorker`) — a capability unique to this SDK among the Camunda
 Orchestration Cluster SDKs:

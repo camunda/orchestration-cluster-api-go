@@ -186,6 +186,21 @@ func (c *CamundaClient) resolveJobCommandRetry(override *JobCommandRetryConfig) 
 	return jc
 }
 
+// validateJobCommandRetry checks a worker's effective job-command retry
+// configuration with the same rules as Config.Validate, so a worker override
+// cannot slip an unsupported mode past them (it would act as off).
+func validateJobCommandRetry(jc JobCommandRetryConfig) error {
+	switch jc.UnfencedFailAndError {
+	case "", UnfencedRetryOff, UnfencedRetryWithinLease:
+	default:
+		return configErrorf("unknown job command unfenced retry mode %q (expected off/within-lease)", jc.UnfencedFailAndError)
+	}
+	if jc.LeaseMargin < 0 {
+		return configErrorf("job command lease margin must be >= 0, got %s", jc.LeaseMargin)
+	}
+	return nil
+}
+
 // jobCommandPolicy builds the retry policy for a command on job.
 func (c *CamundaClient) jobCommandPolicy(job *Job, jc JobCommandRetryConfig) retry.JobCommandPolicy {
 	return retry.JobCommandPolicy{
