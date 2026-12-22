@@ -36,10 +36,11 @@ func MarkPreSend(err error) error {
 
 // PreSendTracer is the innermost RoundTripper layer: it traces connection
 // acquisition and the request write (httptrace GetConn/GotConn/WroteRequest)
-// and, when the round trip fails before a connection was obtained and before
-// the request was written (dial, TLS handshake or connection-pool wait,
-// including a deadline that expires in that stage), marks the error as
-// pre-send. A failure after that stage leaves the outcome unknown. It sits below the auth layer, so the token
+// and, when the round trip fails before any request header was written (dial,
+// proxy CONNECT, TLS handshake, connection-pool wait or HTTP/2 stream-slot
+// wait, including a deadline that expires in that stage, or a context already
+// done before the attempt), marks the error as pre-send. A failure after the
+// headers were written leaves the outcome unknown. It sits below the auth layer, so the token
 // fetch's own connections are not traced.
 type PreSendTracer struct {
 	Base http.RoundTripper
@@ -54,12 +55,22 @@ func (t *PreSendTracer) base() http.RoundTripper {
 
 // RoundTrip implements http.RoundTripper.
 func (t *PreSendTracer) RoundTrip(req *http.Request) (*http.Response, error) {
+	if err := req.Context().Err(); err != nil {
+		// The deadline already expired (or the call was cancelled) before
+		// this attempt started: nothing is sent.
+		return nil, MarkPreSend(err)
+	}
 	var mu sync.Mutex
-	var handshakeFailed, getConn, gotConn, wrote bool
+	var handshakeFailed, getConn, wroteHeaders, wrote bool
 	trace := &httptrace.ClientTrace{
 		GetConn: func(string) {
 			mu.Lock()
 			getConn = true
+			mu.Unlock()
+		},
+		WroteHeaders: func() {
+			mu.Lock()
+			wroteHeaders = true
 			mu.Unlock()
 		},
 		WroteRequest: func(httptrace.WroteRequestInfo) {
@@ -74,21 +85,18 @@ func (t *PreSendTracer) RoundTrip(req *http.Request) (*http.Response, error) {
 				mu.Unlock()
 			}
 		},
-		GotConn: func(httptrace.GotConnInfo) {
-			mu.Lock()
-			gotConn = true
-			mu.Unlock()
-		},
 	}
 	r := req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
 	resp, err := t.base().RoundTrip(r)
 	if err != nil {
 		mu.Lock()
-		// No connection was obtained (dial, TLS handshake or pool wait
-		// failed or timed out) and nothing was written: the request never
+		// Not even the request headers were written: the failure (or
+		// deadline) hit while dialing, in a proxy CONNECT, in the TLS
+		// handshake, waiting for a pooled connection, or waiting for an
+		// HTTP/2 stream slot on an obtained connection. The request never
 		// left. GetConn proves the hooks are live, so a custom base
 		// RoundTripper that does not trace is never mistaken for pre-send.
-		preSend := !wrote && !gotConn && (getConn || handshakeFailed)
+		preSend := !wroteHeaders && !wrote && (getConn || handshakeFailed)
 		mu.Unlock()
 		if preSend {
 			return nil, MarkPreSend(err)
