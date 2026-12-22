@@ -11,7 +11,7 @@ import (
 
 // pinnedAdaCommit is the camunda/orchestration-cluster-api-ada commit the traces
 // in testdata/traces were vendored from (see testdata/SOURCE.md).
-const pinnedAdaCommit = "125f390820014c7b681b5f74013007faefdde4cc"
+const pinnedAdaCommit = "791be38b34a4cd49fa6ef042d16aac0f08cd73a2"
 
 type traceFile struct {
 	SchemaVersion int         `json:"schemaVersion"`
@@ -468,9 +468,8 @@ func replaySettle(t *testing.T, c traceCase) {
 // --- poll ----------------------------------------------------------------
 
 var (
-	pacingNames = map[Pacing]string{PacingImmediate: "immediate", PacingEmpty: "empty", PacingError: "error", PacingAuthHold: "authHold",
-		PacingBackpressureHold: "backpressureHold"}
-	errClassNames = map[string]ActivateErrorClass{"transient": ErrTransient, "auth": ErrAuth, "backpressure": ErrBackpressure}
+	pacingNames   = map[Pacing]string{PacingImmediate: "immediate", PacingEmpty: "empty", PacingError: "error", PacingAuthHold: "authHold"}
+	errClassNames = map[string]ActivateErrorClass{"transient": ErrTransient, "auth": ErrAuth}
 )
 
 func pollJSON(p PollState) map[string]any {

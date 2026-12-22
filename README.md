@@ -432,15 +432,19 @@ if err := worker.Run(ctx); err != nil {
 returns jobs, or a worker freeing capacity, re-polls at once. While activations
 fail, the worker does not poll at that interval; the wait depends on the failure:
 
-- Most errors back off by `RetryDelay` (exponential from 2s, capped at 60s,
-  jittered, never below the poll interval), returning to the poll interval
-  after the next successful poll.
-- Backpressure (e.g. 429) holds for a fixed max(poll interval, 100ms) and does
-  not grow the exponential backoff.
+- Most errors, including backpressure (429, or a 503 `RESOURCE_EXHAUSTED`),
+  back off by `RetryDelay` (exponential from 2s, capped at 60s, jittered,
+  never below the poll interval), returning to the poll interval after the
+  next successful poll.
 - Authentication failures (401/403) open a client-wide auth gate shared by all
   workers: a non-jittered window of 2s, 4s, 8s… capped at 60s. The worker waits
   the longer of that window and the poll interval, and resumes early if a
   successful request clears the gate.
+
+A poll interval of zero or less is treated as one second. This is a declared
+divergence from the cross-SDK worker contract, where a zero interval re-polls
+at once after an empty poll: the Go worker keeps the guard so that a zero
+interval cannot spin the poll loop against an idle cluster.
 
 For high-throughput, low-latency work, use the gRPC streaming worker
 (`NewStreamJobWorker`) — a capability unique to this SDK among the Camunda
