@@ -140,12 +140,12 @@ const (
 // ReasonExhausted. nowMs and deadlineMs share one clock; a deadline at or
 // before nowMs (or unknown, passed as 0) never retries. attempt is the
 // rejected attempt (1 = the first send).
-func PoolRejectionStep(kind PoolCallKind, attempt, nowMs, deadlineMs int, baseMs, maxDelayMs int64) Decision {
+func PoolRejectionStep(kind PoolCallKind, attempt int, nowMs, deadlineMs int64, baseMs, maxDelayMs int64) Decision {
 	if kind == PoolCallOrdinary {
 		return Decision{Action: ActionGiveUp, Reason: ReasonTerminal, NextAttempt: attempt}
 	}
 	d := RetryDelay(attempt, baseMs, maxDelayMs)
-	if deadlineMs > nowMs && d < int64(deadlineMs-nowMs) {
+	if deadlineMs > nowMs && d < deadlineMs-nowMs {
 		return Decision{Action: ActionRetry, Reason: ReasonNone, Delay: d, NextAttempt: min(attempt+1, MaxAttemptCount)}
 	}
 	return Decision{Action: ActionGiveUp, Reason: ReasonExhausted, NextAttempt: attempt}

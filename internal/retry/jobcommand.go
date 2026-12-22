@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"path"
 	"reflect"
@@ -492,7 +491,7 @@ func (t *Transport) retryPoolRejection(req *http.Request, policy JobCommandPolic
 		baseD = maxD
 	}
 	d := contract.PoolRejectionStep(contract.PoolCallJobCommand, min(rejected, contract.MaxAttemptCount), 0,
-		int(min(int64(left), int64(math.MaxInt))), int64(baseD), int64(maxD))
+		int64(left), int64(baseD), int64(maxD))
 	if d.Action != contract.ActionRetry {
 		return false, nil
 	}
