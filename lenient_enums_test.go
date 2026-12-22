@@ -52,3 +52,16 @@ func TestResponseEnumRejectsNull(t *testing.T) {
 		t.Fatalf("nullable null: %v", err)
 	}
 }
+
+// The hook classifies enums by response reachability: a request-only enum keeps
+// strict decoding, and response enums from other models are lenient too.
+func TestEnumClassificationByResponseReachability(t *testing.T) {
+	var so camundaapi.SortOrderEnum
+	if err := json.Unmarshal([]byte(`"SIDEWAYS"`), &so); err == nil {
+		t.Fatalf("request-only enum must reject unknown value, got %q", so)
+	}
+	var r camundaapi.AuditLogResultEnum
+	if err := json.Unmarshal([]byte(`"PARTIAL"`), &r); err != nil || r != "PARTIAL" {
+		t.Fatalf("response enum must keep unknown value: %q %v", r, err)
+	}
+}
