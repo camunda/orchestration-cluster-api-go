@@ -718,7 +718,6 @@ func TestPoolGateAbandonedSetupThenStaleRedial(t *testing.T) {
 	d := &callDials{}
 	d.getConn()
 	_, e1, _ := d.dialStarted(func() {})
-	d.start()
 	a1, a2 := net.Pipe()
 	defer func() { _ = a2.Close() }()
 	spec := &poolConn{Conn: a1, gate: g}
@@ -735,7 +734,6 @@ func TestPoolGateAbandonedSetupThenStaleRedial(t *testing.T) {
 	if !ok {
 		t.Fatal("replacement dial refused")
 	}
-	d.start()
 	b1, b2 := net.Pipe()
 	defer func() { _ = b2.Close() }()
 	repl := &poolConn{Conn: b1, gate: g}
@@ -755,7 +753,6 @@ func TestPoolGateEndAbandonsDials(t *testing.T) {
 	d := &callDials{}
 	canceled := false
 	id, _, _ := d.dialStarted(func() { canceled = true })
-	d.start()
 	d.start()
 	c1, c2 := net.Pipe()
 	defer func() { _ = c2.Close() }()
@@ -797,7 +794,6 @@ func TestPoolGateReuseAbandonsSpeculativeDials(t *testing.T) {
 	if !ok {
 		t.Fatal("dial refused")
 	}
-	d.start()
 	d.start() // a second dial, past TCP, in its handshake
 	c1, c2 := net.Pipe()
 	defer func() { _ = c2.Close() }()
@@ -837,7 +833,6 @@ func TestPoolGateRedialAfterReuseIsAllowed(t *testing.T) {
 	if !ok {
 		t.Fatal("dial refused")
 	}
-	d.start()
 	r1, r2 := net.Pipe()
 	defer func() { _ = r1.Close() }()
 	defer func() { _ = r2.Close() }()
@@ -1169,5 +1164,66 @@ func TestPoolGateLateAbandonedDialDoesNotFailWaitingRequest(t *testing.T) {
 	close(release)
 	if err := <-bDone; err != nil {
 		t.Fatalf("waiting request failed: %v", err)
+	}
+}
+
+// start counts a running dial without registering a cancel (tests only).
+func (d *callDials) start() {
+	d.mu.Lock()
+	d.running++
+	d.mu.Unlock()
+}
+
+// TestPoolGateDialStartedCountsRunningAtOnce: a release landing between
+// dialStarted and the dial itself must wait for that dial, or admission is
+// released while the dial still holds a MaxConnsPerHost slot.
+func TestPoolGateDialStartedCountsRunningAtOnce(t *testing.T) {
+	d := &callDials{}
+	id, _, ok := d.dialStarted(func() {})
+	if !ok {
+		t.Fatal("dial refused")
+	}
+	released := false
+	d.end() // the call is canceled before the dial runs
+	d.release(func() { released = true })
+	if released {
+		t.Fatal("admission released while the registered dial was still running")
+	}
+	d.dialEnded(id)
+	d.finish()
+	if !released {
+		t.Fatal("admission not released once the dial finished")
+	}
+}
+
+// TestPoolGateReservedSocketClosedBeforeGotConn: the socket a call reserved
+// closes before net/http hands it over (close -> GotConn -> release); the
+// reservation is reconciled exactly once.
+func TestPoolGateReservedSocketClosedBeforeGotConn(t *testing.T) {
+	g := trackedGate(1)
+	reserved, _ := g.acquire(context.Background())
+	if !reserved {
+		t.Fatal("first call did not reserve a connection")
+	}
+	pc := &poolConn{Conn: nopConn{}, gate: g}
+	_ = pc.Close()
+	reserved = g.gotConn(nil, pc, reserved)
+	if reserved {
+		t.Fatal("reservation kept for a socket closed before GotConn")
+	}
+	g.release(pc, reserved)
+	if st := g.snapshot(); st.Open != 0 || st.InFlight != 0 || st.Orphaned != 0 || len(g.conns) != 0 {
+		t.Fatalf("after release: %+v conns %d, want Open 0, InFlight 0", st, len(g.conns))
+	}
+	// The next call dials a new connection and is accounted for it.
+	r2, _ := g.acquire(context.Background())
+	if !r2 {
+		t.Fatal("next call did not reserve a new connection")
+	}
+	p2 := &poolConn{Conn: nopConn{}, gate: g}
+	r2 = g.gotConn(nil, p2, r2)
+	g.release(p2, r2)
+	if st := g.snapshot(); st.Open != 1 || st.InFlight != 0 {
+		t.Fatalf("after reconnect: %+v, want Open 1", st)
 	}
 }

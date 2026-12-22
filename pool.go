@@ -307,6 +307,15 @@ func (g *poolGate) gotConn(prev, pc *poolConn, reserved bool) bool {
 	fresh := !pc.used
 	if !reconnected && g.tracking {
 		switch {
+		case reserved && fresh && pc.closed.Load():
+			// The socket this call reserved closed before net/http handed
+			// it over. connectionClosed skipped it (never used), so roll the
+			// reservation back here, exactly once, like a failed dial.
+			if g.state.Open > 0 {
+				g.state.Open--
+			}
+			reserved = false
+			g.broadcastLocked()
 		case reserved && !fresh:
 			if g.state.Open > 0 {
 				g.state.Open--
@@ -427,6 +436,10 @@ func (d *callDials) dialStarted(cancel context.CancelFunc) (*int, int, bool) {
 	}
 	id := new(int)
 	d.dialing[id] = cancel
+	// Count the dial as running under the same lock that registered it, so
+	// an end/release between here and the dial cannot see zero running
+	// dials and release admission while the dial holds a net/http slot.
+	d.running++
 	return id, d.epoch, true
 }
 
@@ -514,12 +527,6 @@ func (d *callDials) abandonLocked() {
 }
 
 type callDialsKey struct{}
-
-func (d *callDials) start() {
-	d.mu.Lock()
-	d.running++
-	d.mu.Unlock()
-}
 
 func (d *callDials) finish() {
 	d.mu.Lock()
@@ -727,7 +734,6 @@ func (g *poolGate) trackConnections(tr *http.Transport) {
 			if !ok {
 				return nil, errSpeculativeDialAbandoned
 			}
-			d.start()
 			epoch = e
 			ctx = dctx
 			defer d.dialEnded(id)
