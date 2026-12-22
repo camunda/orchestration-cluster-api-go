@@ -129,7 +129,9 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 	if base != nil {
 		// Every REST attempt is admitted through the kernel transport pool;
 		// an SDK-owned transport is also sized from it.
-		gate = newPoolGate(nil, clk, poolCap(cfg), cfg.PoolOverflow, cfg.PoolMaxWait)
+		// The gate times real I/O, so it uses the wall clock, never the
+		// injected (possibly engine-driven) cadence clock.
+		gate = newPoolGate(nil, LiveClock{}, poolCap(cfg), cfg.PoolOverflow, cfg.PoolMaxWait)
 		if tr, ok := base.(*http.Transport); ok && cfg.Transport == nil {
 			pool = newSizedTransport(tr, gate, cfg.MaxIdleConnsPinned, cfg.MaxIdleConnsPerHostPinned)
 			base = pool

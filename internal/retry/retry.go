@@ -323,6 +323,9 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 			if guarded && unknown {
 				return nil, err
 			}
+			if IsTerminalError(err) {
+				return nil, err
+			}
 			// An opted-in create also retries a transport-local timeout
 			// (one that is not the caller's context expiring).
 			// A failure proven to be before send (including a dial, TLS or

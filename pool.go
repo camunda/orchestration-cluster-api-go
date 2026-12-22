@@ -2,6 +2,8 @@ package camunda
 
 import (
 	"context"
+	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -22,7 +24,9 @@ const workerPoolHeadroom = 1
 
 // poolStreamsPerConnection is the streams one connection carries in the
 // kernel's wire capacity. HTTP/1.1 carries one request per connection; an
-// HTTP/2 connection carries more, so counting one is the conservative bound.
+// HTTP/2 connection would multiplex several calls onto one socket, which this
+// one-stream model cannot account for, so the SDK-owned transport is pinned to
+// HTTP/1.1 (see newSizedTransport).
 const poolStreamsPerConnection = 1
 
 // PoolOverflow is the transport pool's overflow policy (contract
@@ -74,7 +78,12 @@ func ContextWithCallTimingObserver(ctx context.Context, fn func(CallTiming)) con
 // are reported to it, and each attempt's queued/server time is split by it.
 type poolGate struct {
 	base  http.RoundTripper
-	clock Clock
+	clock Clock // wall clock: admission deadlines and timings are real I/O time
+
+	// tracking is set once the gate observes the base transport's dials
+	// (trackConnections); only then can an open that dialed nothing be rolled
+	// back.
+	tracking bool
 
 	mu    sync.Mutex
 	state contract.TransportPool
@@ -114,25 +123,26 @@ func (g *poolGate) broadcastLocked() {
 	g.wake = make(chan struct{})
 }
 
-// acquire is Pool_Acquire, waiting in the kernel while it answers Wait.
-func (g *poolGate) acquire(ctx context.Context) error {
+// acquire is Pool_Acquire, waiting in the kernel while it answers Wait. It
+// reports whether the kernel reserved a new connection for this call.
+func (g *poolGate) acquire(ctx context.Context) (bool, error) {
 	start := g.clock.Now()
 	for {
 		g.mu.Lock()
 		waited := int(g.clock.Now().Sub(start).Milliseconds())
-		adm, _, next := g.state.Acquire(waited)
+		adm, opened, next := g.state.Acquire(waited)
 		switch adm {
 		case contract.Admitted:
 			g.state = next
 			g.mu.Unlock()
-			return nil
+			return opened, nil
 		case contract.AdmissionRejected:
 			limit, ov := g.state.Cap, g.state.Overflow
 			g.mu.Unlock()
 			if ov == contract.OverflowBlock {
-				return fmt.Errorf("%w (cap %d, waited %d ms)", ErrTransportPoolFull, limit, waited)
+				return false, fmt.Errorf("%w (cap %d, waited %d ms)", ErrTransportPoolFull, limit, waited)
 			}
-			return fmt.Errorf("%w (cap %d)", ErrTransportPoolFull, limit)
+			return false, fmt.Errorf("%w (cap %d)", ErrTransportPoolFull, limit)
 		}
 		wake, remaining := g.wake, time.Duration(g.state.MaxWaitMs-waited)*time.Millisecond
 		g.mu.Unlock()
@@ -140,15 +150,21 @@ func (g *poolGate) acquire(ctx context.Context) error {
 		case <-wake:
 		case <-g.clock.After(max(remaining, time.Millisecond)):
 		case <-ctx.Done():
-			return ctx.Err()
+			return false, ctx.Err()
 		}
 	}
 }
 
-// release is Pool_Release.
-func (g *poolGate) release(pc *poolConn) {
+// release is Pool_Release. reserved reports that the kernel counted a new
+// connection for this call; when the call obtained no tracked connection (the
+// dial failed, or the call ended before one was ready) that reservation is
+// rolled back, so a connection that never existed is not counted as open.
+func (g *poolGate) release(pc *poolConn, reserved bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if reserved && pc == nil && g.tracking && g.state.Open > 0 {
+		g.state.Open--
+	}
 	closed := false
 	if pc != nil {
 		closed = pc.closed.Load()
@@ -182,8 +198,17 @@ func (g *poolGate) gotConn(pc *poolConn) {
 
 // RoundTrip implements http.RoundTripper.
 func (g *poolGate) RoundTrip(req *http.Request) (*http.Response, error) {
-	if err := g.acquire(req.Context()); err != nil {
-		// Nothing was written: a not-sent failure.
+	reserved, err := g.acquire(req.Context())
+	if err != nil {
+		// A RoundTripper must close the body even on failure.
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		// Nothing was written: a not-sent failure. A full pool is a
+		// decision of the overflow policy, so it is not retried.
+		if errors.Is(err, ErrTransportPoolFull) {
+			return nil, retry.MarkTerminalPreSend(err)
+		}
 		return nil, retry.MarkPreSend(err)
 	}
 	admittedAt := g.clock.Now()
@@ -215,7 +240,7 @@ func (g *poolGate) RoundTrip(req *http.Request) (*http.Response, error) {
 			mu.Lock()
 			pc := conn
 			mu.Unlock()
-			g.release(pc)
+			g.release(pc, reserved)
 		})
 	}
 	resp, err := g.base.RoundTrip(req.WithContext(httptrace.WithClientTrace(req.Context(), trace)))
@@ -297,6 +322,9 @@ func asPoolConn(c net.Conn) *poolConn {
 
 // trackConnections makes tr report the connections it dials to the gate.
 func (g *poolGate) trackConnections(tr *http.Transport) {
+	g.mu.Lock()
+	g.tracking = true
+	g.mu.Unlock()
 	dial := tr.DialContext
 	if dial == nil {
 		dial = (&net.Dialer{}).DialContext
@@ -334,6 +362,10 @@ type sizedTransport struct {
 func newSizedTransport(tr *http.Transport, gate *poolGate, fixedIdle, fixedIdlePerHost bool) *sizedTransport {
 	s := &sizedTransport{fixedIdle: fixedIdle, fixedIdlePerHost: fixedIdlePerHost}
 	gate.trackConnections(tr)
+	// One call per connection (poolStreamsPerConnection): pin HTTP/1.1 so
+	// the connection accounting matches the wire.
+	tr.ForceAttemptHTTP2 = false
+	tr.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
 	tr.MaxConnsPerHost = gate.snapshot().Connections
 	s.cur.Store(tr)
 	return s

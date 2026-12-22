@@ -340,7 +340,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			}
 			// Stop when the request itself is done; a transport-local
 			// deadline (e.g. ResponseHeaderTimeout) follows the retry rule.
-			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+			if ctx.Err() != nil || errors.Is(err, context.Canceled) || IsTerminalError(err) {
 				return nil, err
 			}
 			if step(attempt, 0, outcome == OutcomeUnknown, false).Action != contract.ActionRetry {

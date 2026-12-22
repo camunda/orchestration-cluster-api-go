@@ -244,3 +244,97 @@ func TestPoolOverflowEnv(t *testing.T) {
 }
 
 var _ net.Conn = (*poolConn)(nil)
+
+type closeTrackingBody struct {
+	io.Reader
+	closed atomic.Bool
+}
+
+func (b *closeTrackingBody) Close() error { b.closed.Store(true); return nil }
+
+// A rejected admission (pool full or the caller's context done) closes the
+// request body, as a RoundTripper must on failure.
+func TestPoolGateRejectClosesBody(t *testing.T) {
+	srv := newBlockingServer(t, true)
+	c, hc := gateClient(t, PoolOverflowFailFast, 0, 1)
+	go func() { _ = get(hc, context.Background(), srv.URL) }()
+	<-srv.arrived
+	defer close(srv.release)
+	for name, ctx := range map[string]context.Context{"full": context.Background()} {
+		body := &closeTrackingBody{Reader: http.NoBody}
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL, body)
+		if _, err := c.gate.RoundTrip(req); !errors.Is(err, ErrTransportPoolFull) {
+			t.Fatalf("%s: err = %v", name, err)
+		}
+		if !body.closed.Load() {
+			t.Errorf("%s: request body not closed on rejection", name)
+		}
+	}
+	cb, _ := gateClient(t, PoolOverflowBlock, 5*time.Second, 1)
+	go func() { _ = get(&http.Client{Transport: cb.gate}, context.Background(), srv.URL) }()
+	<-srv.arrived
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	body := &closeTrackingBody{Reader: http.NoBody}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL, body)
+	if _, err := cb.gate.RoundTrip(req); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled: err = %v", err)
+	}
+	if !body.closed.Load() {
+		t.Error("cancelled: request body not closed on rejection")
+	}
+}
+
+// A pool rejection is terminal: the assembled client does not retry it.
+func TestPoolGateRejectNotRetriedByClient(t *testing.T) {
+	srv := newBlockingServer(t, true)
+	c, hc := gateClient(t, PoolOverflowFailFast, 0, 1)
+	go func() { _ = get(hc, context.Background(), srv.URL) }()
+	<-srv.arrived
+	defer close(srv.release)
+	full := c.raw.GetConfig().HTTPClient
+	start := time.Now()
+	err := get(full, context.Background(), srv.URL)
+	if !errors.Is(err, ErrTransportPoolFull) {
+		t.Fatalf("err = %v, want ErrTransportPoolFull", err)
+	}
+	if d := time.Since(start); d > 500*time.Millisecond {
+		t.Errorf("rejection took %v: it was retried with backoff", d)
+	}
+}
+
+// A dial that fails leaves no connection counted as open.
+func TestPoolGateFailedDialRollsBackOpen(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	_ = l.Close()
+	c, hc := gateClient(t, PoolOverflowFailFast, 0, 4)
+	for i := 0; i < 3; i++ {
+		if err := get(hc, context.Background(), "http://"+addr); err == nil {
+			t.Fatal("want dial error")
+		}
+	}
+	if st := c.gate.snapshot(); st.Open != 0 || st.InFlight != 0 {
+		t.Fatalf("after failed dials: Open=%d InFlight=%d, want 0/0", st.Open, st.InFlight)
+	}
+}
+
+// The SDK-owned transport is pinned to HTTP/1.1 (one call per connection),
+// and the gate times on the wall clock whatever clock is injected.
+func TestPoolGateHTTP1AndWallClock(t *testing.T) {
+	c := newPoolTestClient(t, map[string]string{}, WithClock(stuckClock{}))
+	tr := c.pool.transport()
+	if tr.ForceAttemptHTTP2 || tr.TLSNextProto == nil || len(tr.TLSNextProto) != 0 {
+		t.Fatalf("HTTP/2 not disabled: force=%v nextProto=%v", tr.ForceAttemptHTTP2, tr.TLSNextProto)
+	}
+	if _, ok := c.gate.clock.(LiveClock); !ok {
+		t.Fatalf("gate clock = %T, want LiveClock", c.gate.clock)
+	}
+}
+
+type stuckClock struct{ LiveClock }
+
+func (stuckClock) Now() time.Time { return time.Unix(0, 0) }
