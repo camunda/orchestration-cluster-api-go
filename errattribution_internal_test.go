@@ -784,9 +784,6 @@ func TestIncompleteAttributionShapesSendNoFailJob(t *testing.T) {
 		{"mixed As and multi-Unwrap", func(u string) error {
 			return &multiAsErr{stale: stale, parts: []error{stale, ownTimeout(u)}}
 		}},
-		{"mixed As hiding own timeout behind plain detail", func(u string) error {
-			return &multiAsErr{stale: ownTimeout(u), parts: []error{errors.New("detail")}}
-		}},
 		{"As-only back-edge yield", func(u string) error { return &backEdgeAs{own: ownTimeout(u)} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -810,5 +807,74 @@ func TestIncompleteAttributionShapesSendNoFailJob(t *testing.T) {
 				t.Fatalf("failJob sent %d times, want 0", got)
 			}
 		})
+	}
+}
+
+// An As hook counts as possibly hiding a command error only when the
+// activation's trace holds a command that failed or whose outcome is unknown.
+// With no command sent, a business-outcome adapter (BpmnError, JobFailure)
+// still leads to throwError / failJob; after the handler's own command timed
+// out, the worker sends no automatic command.
+func TestAsHookAttributionFollowsTrace(t *testing.T) {
+	adapters := []struct {
+		name string
+		wrap func(error) error
+		path string
+	}{
+		{"asBpmnErr", func(error) error { return asBpmnErr{&BpmnError{Code: "E"}} }, "/error"},
+		{"asFailErr", func(error) error { return asFailErr{&JobFailure{Cause: errors.New("f")}} }, "/failure"},
+		{"mixed As hiding own timeout behind plain detail", func(own error) error {
+			if own == nil {
+				own = errors.New("plain")
+			}
+			return &multiAsErr{stale: own, parts: []error{errors.New("detail")}}
+		}, "/failure"},
+	}
+	for _, a := range adapters {
+		for _, sendCmd := range []bool{false, true} {
+			name := a.name + "/no command sent"
+			if sendCmd {
+				name = a.name + "/own command timed out"
+			}
+			t.Run(name, func(t *testing.T) {
+				var acks atomic.Int32
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if strings.HasSuffix(r.URL.Path, "/completion") {
+						select { // outlast the handler's 50ms deadline
+						case <-r.Context().Done():
+						case <-time.After(500 * time.Millisecond):
+						}
+						return
+					}
+					if strings.HasSuffix(r.URL.Path, a.path) {
+						acks.Add(1)
+					}
+					w.WriteHeader(http.StatusNoContent)
+				}))
+				t.Cleanup(srv.Close)
+				c, _ := newAckClient(t, srv.URL)
+				jc := c.resolveJobCommandRetry(nil)
+				job := &Job{key: "9", retries: 3, leaseToken: "B"}
+				vars, err := c.invokeHandler(context.Background(), func(ctx context.Context, _ *Job) (map[string]any, error) {
+					var own error
+					if sendCmd {
+						cctx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+						defer cancel()
+						if own = c.CompleteJob(cctx, "9", camundaapi.JobCompletionRequest{}); own == nil {
+							t.Fatal("completion did not time out")
+						}
+					}
+					return nil, a.wrap(own)
+				}, job, jc)
+				c.restAck(context.Background(), job, vars, err, jc)
+				want := int32(1)
+				if sendCmd {
+					want = 0
+				}
+				if got := acks.Load(); got != want {
+					t.Fatalf("%s sent %d times, want %d", a.path, got, want)
+				}
+			})
+		}
 	}
 }
