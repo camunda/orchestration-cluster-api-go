@@ -118,6 +118,16 @@ func (g *poolGate) resize(capacity int) int {
 	return g.state.Connections
 }
 
+// connectionsFor is the connection count resize(capacity) results in.
+func (g *poolGate) connectionsFor(capacity int) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if capacity > g.state.Cap {
+		return contract.PoolSizeFor(capacity, g.state.Streams)
+	}
+	return g.state.Connections
+}
+
 func (g *poolGate) broadcastLocked() {
 	close(g.wake)
 	g.wake = make(chan struct{})
@@ -181,20 +191,57 @@ func (g *poolGate) release(pc *poolConn, reserved bool) {
 }
 
 // connectionClosed is Pool_Connection_Closed.
+//
+// A connection no call ever obtained (its TLS handshake failed, say) is not
+// reported: the call that reserved it rolls the reservation back in release,
+// so the close is accounted exactly once.
 func (g *poolGate) connectionClosed(pc *poolConn) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if !pc.used {
+		return
+	}
 	g.state = g.state.ConnectionClosed(g.conns[pc])
 	g.broadcastLocked()
 }
 
-func (g *poolGate) gotConn(pc *poolConn) {
+// gotConn associates the call with pc. prev is the connection the same
+// attempt obtained before (net/http retries a request on a stale keep-alive
+// connection within one RoundTrip): its association is retired, and when it
+// was closed with this call on it, the call is live again on pc, so the close
+// is accounted as a reconnect rather than leaving the call orphaned.
+func (g *poolGate) gotConn(prev, pc *poolConn) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if prev != nil && prev != pc {
+		if n, ok := g.conns[prev]; ok {
+			if n <= 1 {
+				delete(g.conns, prev)
+			} else {
+				g.conns[prev] = n - 1
+			}
+		}
+		if prev.closed.Load() && prev.used {
+			if g.state.Orphaned > 0 {
+				g.state.Orphaned--
+			}
+			if !pc.used && g.state.Open < g.state.Connections {
+				g.state.Open++
+				if g.state.Lost > 0 {
+					g.state.Lost--
+				}
+				g.state.Reconnects = min(g.state.Reconnects+1, maxPoolReconnects)
+			}
+		}
+	}
 	if !pc.closed.Load() {
+		pc.used = true
 		g.conns[pc]++
 	}
 }
+
+// maxPoolReconnects bounds the reconnect counter like the kernel does.
+const maxPoolReconnects = 1_000_000_000
 
 // RoundTrip implements http.RoundTripper.
 func (g *poolGate) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -217,22 +264,27 @@ func (g *poolGate) RoundTrip(req *http.Request) (*http.Response, error) {
 		conn   *poolConn
 		sentAt time.Time
 	)
+	markSent := func() {
+		mu.Lock()
+		if sentAt.IsZero() {
+			sentAt = g.clock.Now()
+		}
+		mu.Unlock()
+	}
 	trace := &httptrace.ClientTrace{
 		GotConn: func(info httptrace.GotConnInfo) {
 			if pc := asPoolConn(info.Conn); pc != nil {
-				g.gotConn(pc)
 				mu.Lock()
+				prev := conn
 				conn = pc
 				mu.Unlock()
+				g.gotConn(prev, pc)
 			}
 		},
-		WroteRequest: func(httptrace.WroteRequestInfo) {
-			mu.Lock()
-			if sentAt.IsZero() {
-				sentAt = g.clock.Now()
-			}
-			mu.Unlock()
-		},
+		// The request is on the wire once its headers are written; a slow
+		// upload can draw an early response before WroteRequest runs.
+		WroteHeaders: markSent,
+		WroteRequest: func(httptrace.WroteRequestInfo) { markSent() },
 	}
 	var once sync.Once
 	done := func() {
@@ -296,6 +348,7 @@ type poolConn struct {
 	net.Conn
 	gate   *poolGate
 	closed atomic.Bool
+	used   bool // a call obtained it (GotConn); guarded by gate.mu
 }
 
 func (c *poolConn) Close() error {
@@ -431,8 +484,10 @@ func (c *CamundaClient) registerWorkerCapacity(maxConcurrent int) {
 	c.poolMu.Lock()
 	defer c.poolMu.Unlock()
 	c.poolDemand += maxConcurrent + workerPoolHeadroom
-	conns := c.gate.resize(c.poolDemand)
+	// Publish the enlarged transport before the kernel admits more calls, so
+	// no newly admitted call queues inside the old, saturated transport.
 	if c.pool != nil {
-		c.pool.grow(c.poolDemand, conns)
+		c.pool.grow(c.poolDemand, c.gate.connectionsFor(c.poolDemand))
 	}
+	c.gate.resize(c.poolDemand)
 }

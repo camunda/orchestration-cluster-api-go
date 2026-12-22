@@ -18,6 +18,7 @@ import (
 type blockingServer struct {
 	*httptest.Server
 	release  chan struct{}
+	unblockO sync.Once
 	inFlight atomic.Int32
 	peak     atomic.Int32
 	arrived  chan struct{}
@@ -28,7 +29,7 @@ type blockingServer struct {
 func newBlockingServer(t *testing.T, block bool) *blockingServer {
 	s := &blockingServer{release: make(chan struct{}), arrived: make(chan struct{}, 1024), conns: map[string]bool{}}
 	if !block {
-		close(s.release)
+		s.unblock()
 	}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
@@ -46,9 +47,14 @@ func newBlockingServer(t *testing.T, block bool) *blockingServer {
 		s.inFlight.Add(-1)
 		_, _ = io.WriteString(w, "ok")
 	}))
-	t.Cleanup(s.Close)
+	// Unblock the handlers before closing: a test that fails while calls are
+	// held must not deadlock in Server.Close.
+	t.Cleanup(func() { s.unblock(); s.Close() })
 	return s
 }
+
+// unblock lets every held and future handler answer. It is idempotent.
+func (s *blockingServer) unblock() { s.unblockO.Do(func() { close(s.release) }) }
 
 func (s *blockingServer) connCount() int {
 	s.mu.Lock()
@@ -95,7 +101,7 @@ func TestPoolGateFailFastOverCap(t *testing.T) {
 	if err := get(hc, context.Background(), srv.URL); !errors.Is(err, ErrTransportPoolFull) {
 		t.Fatalf("call over cap: err = %v, want ErrTransportPoolFull", err)
 	}
-	close(srv.release)
+	srv.unblock()
 	wg.Wait()
 	close(errs)
 	for err := range errs {
@@ -134,7 +140,7 @@ func TestPoolGateBlockWaitsForSlot(t *testing.T) {
 		t.Fatal("a third call reached the wire over cap 2")
 	case <-time.After(100 * time.Millisecond):
 	}
-	close(srv.release)
+	srv.unblock()
 	wg.Wait()
 	if p := srv.peak.Load(); p > 2 {
 		t.Errorf("peak = %d, want <= 2", p)
@@ -152,7 +158,7 @@ func TestPoolGateBlockWaitsForSlot(t *testing.T) {
 	if time.Since(start) < 50*time.Millisecond {
 		t.Errorf("rejected before maxWait")
 	}
-	close(srv2.release)
+	srv2.unblock()
 }
 
 // TestPoolGateReusesConnections pins transport.reuse: sequential calls reuse
@@ -259,7 +265,7 @@ func TestPoolGateRejectClosesBody(t *testing.T) {
 	c, hc := gateClient(t, PoolOverflowFailFast, 0, 1)
 	go func() { _ = get(hc, context.Background(), srv.URL) }()
 	<-srv.arrived
-	defer close(srv.release)
+	defer srv.unblock()
 	for name, ctx := range map[string]context.Context{"full": context.Background()} {
 		body := &closeTrackingBody{Reader: http.NoBody}
 		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL, body)
@@ -291,7 +297,7 @@ func TestPoolGateRejectNotRetriedByClient(t *testing.T) {
 	c, hc := gateClient(t, PoolOverflowFailFast, 0, 1)
 	go func() { _ = get(hc, context.Background(), srv.URL) }()
 	<-srv.arrived
-	defer close(srv.release)
+	defer srv.unblock()
 	full := c.raw.GetConfig().HTTPClient
 	start := time.Now()
 	err := get(full, context.Background(), srv.URL)
@@ -338,3 +344,99 @@ func TestPoolGateHTTP1AndWallClock(t *testing.T) {
 type stuckClock struct{ LiveClock }
 
 func (stuckClock) Now() time.Time { return time.Unix(0, 0) }
+
+// trackedGate is a gate that observes its base transport's dials.
+func trackedGate(capacity int) *poolGate {
+	g := newPoolGate(http.DefaultTransport, LiveClock{}, capacity, PoolOverflowFailFast, 0)
+	g.tracking = true
+	return g
+}
+
+// TestPoolGateUnusedDialClosedCountedOnce: a dialed socket closed before any
+// call obtained it (a failed TLS handshake) is accounted once, by the
+// reservation's rollback, not again by its close, while another call is live.
+func TestPoolGateUnusedDialClosedCountedOnce(t *testing.T) {
+	g := trackedGate(2)
+	a, _ := g.acquire(context.Background())
+	pa := &poolConn{Conn: nopConn{}, gate: g}
+	g.gotConn(nil, pa)
+	b, _ := g.acquire(context.Background())
+	if !a || !b {
+		t.Fatalf("reservations = %v %v, want both new connections", a, b)
+	}
+	pb := &poolConn{Conn: nopConn{}, gate: g}
+	_ = pb.Close() // TLS failed: closed before GotConn
+	g.release(nil, b)
+	st := g.snapshot()
+	if st.Open != 1 || st.Lost != 0 || st.Orphaned != 0 || st.InFlight != 1 {
+		t.Fatalf("after failed handshake: %+v, want Open 1, Lost 0, Orphaned 0, InFlight 1", st)
+	}
+	g.release(pa, a)
+	if st := g.snapshot(); st.Open != 1 || st.InFlight != 0 || len(g.conns) != 0 {
+		t.Fatalf("after healthy release: %+v conns %d", st, len(g.conns))
+	}
+}
+
+// TestPoolGateRepeatedGotConnRetiresStale: net/http retrying on a stale
+// keep-alive connection calls GotConn twice in one RoundTrip; the stale
+// association is retired and the replacement accounted as a reconnect.
+func TestPoolGateRepeatedGotConnRetiresStale(t *testing.T) {
+	g := trackedGate(1)
+	reserved, _ := g.acquire(context.Background())
+	stale := &poolConn{Conn: nopConn{}, gate: g}
+	g.gotConn(nil, stale)
+	_ = stale.Close()
+	fresh := &poolConn{Conn: nopConn{}, gate: g}
+	g.gotConn(stale, fresh)
+	if _, ok := g.conns[stale]; ok {
+		t.Fatal("stale connection still associated")
+	}
+	st := g.snapshot()
+	if st.Open != 1 || st.Lost != 0 || st.Orphaned != 0 || st.Reconnects != 1 {
+		t.Fatalf("after replacement: %+v, want Open 1, Lost 0, Orphaned 0, Reconnects 1", st)
+	}
+	g.release(fresh, reserved)
+	if st := g.snapshot(); st.InFlight != 0 || st.Open != 1 || len(g.conns) != 0 {
+		t.Fatalf("after release: %+v conns %d", st, len(g.conns))
+	}
+}
+
+// TestPoolGateEarlyResponseDuringUploadIsServerTime: a response that arrives
+// while the body is still uploading counts as server time, not queued.
+func TestPoolGateEarlyResponseDuringUploadIsServerTime(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(60 * time.Millisecond)
+		w.Header().Set("Connection", "close")
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+	}))
+	defer srv.Close()
+	_, hc := gateClient(t, PoolOverflowFailFast, 0, 2)
+	pr, pw := io.Pipe()
+	go func() { _, _ = pw.Write([]byte("x")) }() // first bytes, then the upload stalls
+	defer pw.Close()
+	var got CallTiming
+	ctx := ContextWithCallTimingObserver(context.Background(), func(ct CallTiming) { got = ct })
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL, pr)
+	resp, err := hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if got.Server < 40*time.Millisecond {
+		t.Fatalf("timing = %+v, want the early response's wait as server time", got)
+	}
+}
+
+// TestPoolGateGrowPublishesTransportFirst: the larger transport is in place
+// before the kernel admits calls under the raised cap.
+func TestPoolGateGrowPublishesTransportFirst(t *testing.T) {
+	c := newPoolTestClient(t, map[string]string{}, WithMaxIdleConnsPerHost(2))
+	c.registerWorkerCapacity(8)
+	if got, want := c.pool.transport().MaxConnsPerHost, c.gate.snapshot().Connections; got != want || want < 9 {
+		t.Fatalf("MaxConnsPerHost = %d, want the kernel's grown connection count %d", got, want)
+	}
+}
+
+type nopConn struct{ net.Conn }
+
+func (nopConn) Close() error { return nil }
