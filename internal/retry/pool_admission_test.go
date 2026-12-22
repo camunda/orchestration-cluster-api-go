@@ -142,3 +142,36 @@ func TestPoolRejectedAttemptsCountInOnSettled(t *testing.T) {
 		t.Fatalf("OnSettled attempts = %d calls = %d, want 3", got, rt.calls.Load())
 	}
 }
+
+// rejectThenBlockRT rejects the first call locally; later calls wait in the
+// pool (wait runs) and then apply the admission check.
+type rejectThenBlockRT struct {
+	blockingPoolRT
+	n atomic.Int32
+}
+
+func (r *rejectThenBlockRT) RoundTrip(req *http.Request) (*http.Response, error) {
+	if r.n.Add(1) == 1 {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, MarkPoolRejected(errPoolFull)
+	}
+	return r.blockingPoolRT.RoundTrip(req)
+}
+
+// With within-lease retries off (the default), a pool-rejected unfenced
+// command that waits in a blocking pool past the job deadline is not sent.
+func TestPoolRejectionRetryAdmissionPastDeadlineNotSent(t *testing.T) {
+	clk := &steppingClock{now: time.Unix(0, 0)}
+	rt := &rejectThenBlockRT{}
+	rt.wait = func() { clk.now = clk.now.Add(10 * time.Second) }
+	r := jobCommandReq(t, "http://example")
+	r = r.WithContext(WithJobCommandPolicy(r.Context(), JobCommandPolicy{
+		Deadline: clk.now.Add(time.Second), Now: func() time.Time { return clk.now },
+	}))
+	_, err := poolRejectionTransport(rt, clk).RoundTrip(r)
+	if !errors.Is(err, ErrAdmissionCutoff) || rt.sent.Load() != 0 {
+		t.Fatalf("err = %v sent = %d, want ErrAdmissionCutoff and nothing sent", err, rt.sent.Load())
+	}
+}

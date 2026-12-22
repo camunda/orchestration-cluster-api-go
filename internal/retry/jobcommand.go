@@ -294,11 +294,24 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	// An unfenced command may wait in a blocking transport pool: the pool
 	// rechecks the cutoff and the activation once it admits the request, so
 	// a slot granted late cannot send a stale command.
+	// After a pool rejection the command is retried until the job's
+	// effective deadline whatever the unknown-outcome policy, so admission of
+	// such a retry also enforces that deadline.
+	poolRetry := false
 	sendCtx := ctx
 	if !fenced {
+		// Supersession already known when the command started does not stop
+		// its first send (only a retry after an unknown outcome); a newer
+		// activation that arrives while the command waits for a slot does.
+		supersededAtStart := policy.superseded()
 		sendCtx = WithAdmissionCheck(ctx, func() error {
-			if policy.superseded() || (leaseBound && !policy.Now().Before(stopAt)) {
+			if (policy.superseded() && (!supersededAtStart || result.Unknown)) || (leaseBound && !policy.Now().Before(stopAt)) {
 				return ErrAdmissionCutoff
+			}
+			if poolRetry {
+				if _, ok := t.poolDeadlineMs(policy, leaseBound, stopAt); !ok {
+					return ErrAdmissionCutoff
+				}
 			}
 			return nil
 		})
@@ -361,8 +374,10 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			if !ok {
 				break
 			}
+			poolRetry = true
 			resp, err = roundTrip()
 		}
+		poolRetry = false
 		if err != nil {
 			lastErr, lastResp = err, nil
 			outcome := Classify(Evidence{Err: err})
