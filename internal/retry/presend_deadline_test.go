@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptrace"
@@ -61,9 +62,11 @@ func TestPreSendTracerExpiredContextBeforeAttempt(t *testing.T) {
 	}
 }
 
-// An HTTP/2 stream wait: the connection is obtained (GotConn) but the
-// deadline fires before any header is written.
-func TestPreSendTracerDeadlineAfterGotConnBeforeHeaders(t *testing.T) {
+// Once a connection is obtained (GotConn) the transport's writer runs
+// concurrently with RoundTrip (HTTP/1 write loop, HTTP/2 stream writer) and
+// may have sent the request before WroteHeaders fires, so the outcome must
+// stay unknown.
+func TestPreSendTracerDeadlineAfterGotConnBeforeHeadersIsUnknown(t *testing.T) {
 	tr := &PreSendTracer{Base: rtFunc(func(r *http.Request) (*http.Response, error) {
 		ct := httptrace.ContextClientTrace(r.Context())
 		ct.GetConn("example.com:443")
@@ -73,9 +76,65 @@ func TestPreSendTracerDeadlineAfterGotConnBeforeHeaders(t *testing.T) {
 		return nil, context.DeadlineExceeded
 	})}
 	req, _ := http.NewRequest(http.MethodPost, "https://example.com/", nil)
-	if _, err := tr.RoundTrip(req); !IsPreSendError(err) {
-		t.Fatalf("err = %v, want pre-send", err)
+	_, err := tr.RoundTrip(req)
+	if IsPreSendError(err) {
+		t.Fatalf("err = %v marked pre-send after GotConn", err)
 	}
+	if got := Classify(Evidence{Err: err}); got != OutcomeUnknown {
+		t.Fatalf("Classify = %v, want UNKNOWN", got)
+	}
+}
+
+type closeTrackBody struct{ closed bool }
+
+func (b *closeTrackBody) Read([]byte) (int, error) { return 0, io.EOF }
+func (b *closeTrackBody) Close() error             { b.closed = true; return nil }
+
+func TestPreSendTracerExpiredContextClosesBody(t *testing.T) {
+	tr := &PreSendTracer{Base: rtFunc(func(*http.Request) (*http.Response, error) { return nil, errors.New("unreachable") })}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	body := &closeTrackBody{}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://example.com/", body)
+	if _, err := tr.RoundTrip(req); err == nil {
+		t.Fatal("want error")
+	}
+	if !body.closed {
+		t.Fatal("request body not closed on expired-context return")
+	}
+}
+
+type tlsTimeoutErr struct{}
+
+func (tlsTimeoutErr) Error() string   { return "tls: handshake timeout" }
+func (tlsTimeoutErr) Timeout() bool   { return true }
+func (tlsTimeoutErr) Temporary() bool { return true }
+
+func TestPreSendErrorPreservesTimeout(t *testing.T) {
+	for _, inner := range []error{tlsTimeoutErr{}, context.DeadlineExceeded} {
+		ue := &url.Error{Op: "Post", URL: "https://example.com/", Err: MarkPreSend(inner)}
+		if !ue.Timeout() {
+			t.Fatalf("url.Error.Timeout() = false for marked %v", inner)
+		}
+	}
+	ue := &url.Error{Op: "Post", URL: "https://example.com/", Err: MarkPreSend(errors.New("x"))}
+	if ue.Timeout() {
+		t.Fatal("non-timeout reported as timeout")
+	}
+}
+
+type idleCounter struct{ n int }
+
+func (c *idleCounter) RoundTrip(*http.Request) (*http.Response, error) { return nil, errors.New("x") }
+func (c *idleCounter) CloseIdleConnections()                           { c.n++ }
+
+func TestPreSendTracerForwardsCloseIdleConnections(t *testing.T) {
+	base := &idleCounter{}
+	(&http.Client{Transport: &PreSendTracer{Base: base}}).CloseIdleConnections()
+	if base.n != 1 {
+		t.Fatalf("CloseIdleConnections forwarded %d times, want 1", base.n)
+	}
+	(&PreSendTracer{}).CloseIdleConnections() // default transport: must not panic
 }
 
 func TestPreSendTracerDeadlineAfterHeadersIsUnknown(t *testing.T) {
