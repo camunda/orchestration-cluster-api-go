@@ -1111,7 +1111,7 @@ func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandT
 		// As(any) bool hook: traverse the subtree it wraps when the hook
 		// yields it (keeping every sibling and activation boundary), else
 		// attribute what the hook projects.
-		_, cands, ambiguous := asHookAnalysis(err)
+		cands, ambiguous, _ := asHookAnalysis(err)
 		if ambiguous {
 			// Disjoint or incompletely walked yields: attribute every
 			// yield and projection on its own, so a stale command cannot
@@ -1265,15 +1265,16 @@ func withoutNestedParts(parts []error) []error {
 	return out
 }
 
-// asHookIncomplete reports whether a yield of err's hook (other than a
-// self-copy cycle) has a tree wider than the node budget.
+// asHookIncomplete reports whether a yield of err's hook has a tree wider
+// than the node budget. Any such yield, including a repeated or same-type
+// yield whose walk does not finish, makes the outcome unknown.
 func asHookIncomplete(err error) bool {
 	a, ok := err.(interface{ As(any) bool })
 	if !ok {
 		return false
 	}
 	for _, e := range hookYields(a) {
-		if _, exhausted := descendableBudget(e, err); exhausted && !isSelfCopyYield(e, err) {
+		if _, exhausted := descendableBudget(e, err); exhausted {
 			return true
 		}
 	}
@@ -1672,7 +1673,7 @@ func ownJobCommandErrBudget(err error, job *Job, budget *int) (*jobCommandError,
 // projecting single types through the hook would lose. Nil when the hook
 // yields none (or yields the adapter itself).
 func asHookSubtree(err error) error {
-	sub, _, ambiguous := asHookAnalysis(err)
+	_, ambiguous, sub := asHookAnalysis(err)
 	if ambiguous {
 		return nil
 	}
@@ -1685,24 +1686,24 @@ func asHookSubtree(err error) error {
 // others). Such an adapter is never attributed as a whole: it is not foreign
 // and not a single chain, so each yield is attributed on its own.
 func asHookAmbiguous(err error) bool {
-	_, _, ambiguous := asHookAnalysis(err)
+	_, ambiguous, _ := asHookAnalysis(err)
 	return ambiguous
 }
 
-// asHookAnalysis returns asHookSubtree's selection, every descendable yield,
+// asHookAnalysis returns asHookSubtree's selection, every walkable yield,
 // and whether the selection is ambiguous (see asHookAmbiguous).
-func asHookAnalysis(err error) (best error, cands []error, ambiguous bool) {
+func asHookAnalysis(err error) (cands []error, ambiguous bool, best error) {
 	a, ok := err.(interface{ As(any) bool })
 	if !ok {
-		return nil, nil, false
+		return nil, false, nil
 	}
 	for _, e := range hookYields(a) {
 		ok, exhausted := descendableBudget(e, err)
-		// A self-copy yield that never ends is a cycle equality cannot see
-		// (refused); any other exhausted tree, including a distinct nested
-		// adapter of the same type, is too wide to know what it holds:
-		// attribution is incomplete.
-		if exhausted && !isSelfCopyYield(e, err) {
+		// An opaque adapter is attributed only when every walk finishes
+		// within the budget: any exhausted yield (a self-copy cycle, a
+		// nested adapter of the same type, or a merely wide tree) makes
+		// the outcome unknown.
+		if exhausted {
 			ambiguous = true
 		}
 		if ok {
@@ -1736,7 +1737,7 @@ func asHookAnalysis(err error) (best error, cands []error, ambiguous bool) {
 	if len(cands) > 1 && bestN < len(cands)-1 {
 		ambiguous = true
 	}
-	return best, cands, ambiguous
+	return cands, ambiguous, best
 }
 
 // walkTree visits every distinct node of root's tree (Unwrap, Unwrap []error
@@ -1809,33 +1810,6 @@ func treeContains(root, x error) bool {
 // Unwrap() error target, in that order. A hook that declines *error but
 // delegates other targets to errors.As on what it wraps must not expose a
 // nested join before the request or activation wrapper enclosing it.
-// isSelfCopyYield reports whether e, a yield of err's As hook, is a copy of
-// the adapter err itself rather than a distinct (possibly nested) adapter of
-// the same type: it has err's type and its hook yields the same types in the
-// same order. A nested adapter of the same type yields a different shape
-// (its own wrapped tree), so it is not mistaken for a cycle and an exhausted
-// walk of it fails closed as incomplete.
-func isSelfCopyYield(e, err error) bool {
-	if reflect.TypeOf(e) != reflect.TypeOf(err) {
-		return false
-	}
-	ae, ok1 := e.(interface{ As(any) bool })
-	aa, ok2 := err.(interface{ As(any) bool })
-	if !ok1 || !ok2 {
-		return false
-	}
-	ye, ya := hookYields(ae), hookYields(aa)
-	if len(ye) != len(ya) {
-		return false
-	}
-	for i := range ye {
-		if reflect.TypeOf(ye[i]) != reflect.TypeOf(ya[i]) {
-			return false
-		}
-	}
-	return true
-}
-
 func hookYields(a interface{ As(any) bool }) []error {
 	var out []error
 	var root error
@@ -1876,23 +1850,10 @@ func hookYields(a interface{ As(any) bool }) []error {
 // cannot identify, e.g. a non-nil func field defeats reflect.DeepEqual).
 const maxHookWalkNodes = 256
 
-// descendable reports whether hook yield e of adapter err can be walked
-// without looping. It walks every edge of e's tree (Unwrap, Unwrap []error
-// and As hook yields) and refuses e when that tree leads back to err (A
-// yields B and B yields A, or a yielded wrapper unwraps to its adapter) or
-// does not end within maxHookWalkNodes nodes (a cycle through copies that
-// equality cannot detect, e.g. reflect.DeepEqual is not reflexive for a
-// non-nil func field). Each distinct node counts once, so an acyclic tree of
-// alternating adapters and wrappers does not exhaust the budget. A refused yield fails closed to the hook's
-// projections. A distinct nested adapter of the same type (asA{asA{x}}) is
-// still walked, keeping the enclosing request's attribution.
-func descendable(e, err error) bool {
-	ok, _ := descendableBudget(e, err)
-	return ok
-}
-
-// descendableBudget is descendable that also reports whether e's tree
-// exhausted the node budget before its walk completed.
+// descendableBudget reports whether hook yield e of adapter err can be
+// walked without looping (its tree ends within maxHookWalkNodes nodes and
+// never leads back to err), and whether e's tree exhausted the node budget
+// before its walk completed.
 func descendableBudget(e, err error) (ok, exhausted bool) {
 	back := false
 	complete := walkTree(e, func(cur error) bool {

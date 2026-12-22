@@ -64,7 +64,7 @@ func (e selfAsFuncErr) As(target any) bool {
 		*p = e
 		return true
 	case *interface{ Unwrap() error }:
-		*p = selfUnwrapFuncErr{cb: e.cb}
+		*p = selfUnwrapFuncErr(e)
 		return true
 	}
 	return false
@@ -80,10 +80,10 @@ func (e selfUnwrapFuncErr) Unwrap() error { return nil }
 // func field) must not make the walkers loop forever.
 func TestSelfYieldingAdapterWithCallbackTerminates(t *testing.T) {
 	adapter := selfAsFuncErr{cb: func() {}}
-	if sub := asHookSubtree(adapter); sub == nil {
-		t.Fatal("want the distinct-typed Unwrap yield, got nil")
-	} else if _, ok := sub.(selfUnwrapFuncErr); !ok {
-		t.Fatalf("subtree = %T, want selfUnwrapFuncErr", sub)
+	// Its self-copy yield never finishes within the budget, so the adapter
+	// is opaque: no subtree is chosen and the outcome is unknown.
+	if sub := asHookSubtree(adapter); sub != nil {
+		t.Fatalf("self-yielding adapter subtree = %v, want nil (unknown)", sub)
 	}
 	onlySelf := selfAsFuncOnly{cb: func() {}}
 	if sub := asHookSubtree(onlySelf); sub != nil {
