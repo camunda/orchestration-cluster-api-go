@@ -1,0 +1,42 @@
+package camunda_test
+
+import (
+	"encoding/json"
+	"testing"
+
+	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
+)
+
+// Issue #232: an enum value added by a newer server must not fail decoding.
+func TestResponseEnumKeepsUnknownValue(t *testing.T) {
+	var s camundaapi.ProcessInstanceStateEnum
+	if err := json.Unmarshal([]byte(`"FUTURE_STATE"`), &s); err != nil {
+		t.Fatalf("decode unknown enum value: %v", err)
+	}
+	if s != "FUTURE_STATE" || s.IsValid() {
+		t.Fatalf("got %q valid=%v, want kept unknown value", s, s.IsValid())
+	}
+	if err := json.Unmarshal([]byte(`"ACTIVE"`), &s); err != nil || s != camundaapi.PROCESSINSTANCESTATEENUM_ACTIVE {
+		t.Fatalf("known value: %q %v", s, err)
+	}
+	if err := json.Unmarshal([]byte(`42`), &s); err == nil {
+		t.Fatal("non-string must still fail")
+	}
+}
+
+func TestResponseModelWithUnknownEnumDecodes(t *testing.T) {
+	var items []camundaapi.ProcessInstanceStateEnum
+	if err := json.Unmarshal([]byte(`["ACTIVE","NEW_ONE"]`), &items); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	var n camundaapi.NullableProcessInstanceStateEnum
+	if err := json.Unmarshal([]byte(`"NEW_ONE"`), &n); err != nil || *n.Get() != "NEW_ONE" {
+		t.Fatalf("nullable decode: %v", err)
+	}
+}
+
+func TestEnumFromValueStillValidates(t *testing.T) {
+	if _, err := camundaapi.NewProcessInstanceStateEnumFromValue("FUTURE_STATE"); err == nil {
+		t.Fatal("constructor must reject unknown values")
+	}
+}
