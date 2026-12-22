@@ -10,6 +10,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -105,10 +107,17 @@ type poolGate struct {
 	// closed). Such a call is live again once it obtains a socket, and ends
 	// its orphan when it releases without one.
 	pendingOrphans int
+	// live are the tracked sockets a call obtained that have not closed,
+	// and reserves the admitted calls holding a new-connection reservation
+	// not yet resolved to a socket. With tracking on, the kernel's Open is
+	// derived from them (syncOpenLocked) after every change, so a socket
+	// that closed or was swapped can never leave Open counting it.
+	live     map[*poolConn]struct{}
+	reserves int
 }
 
 func newPoolGate(base http.RoundTripper, clock Clock, capacity int, overflow PoolOverflow, maxWait time.Duration) *poolGate {
-	return &poolGate{base: base, clock: clock, wake: make(chan struct{}), conns: map[*poolConn]int{},
+	return &poolGate{base: base, clock: clock, wake: make(chan struct{}), conns: map[*poolConn]int{}, live: map[*poolConn]struct{}{},
 		state: contract.NewTransportPool(max(capacity, 1), poolStreamsPerConnection, overflow.kernel(), int(maxWait.Milliseconds()))}
 }
 
@@ -168,6 +177,14 @@ func (g *poolGate) connectionsFor(capacity int) int {
 	return g.state.Connections
 }
 
+// syncOpenLocked derives the kernel's Open from the tracked live sockets and
+// the outstanding reservations. Untracked gates keep the kernel's own count.
+func (g *poolGate) syncOpenLocked() {
+	if g.tracking {
+		g.state.Open = min(len(g.live)+g.reserves, g.state.Connections)
+	}
+}
+
 func (g *poolGate) broadcastLocked() {
 	close(g.wake)
 	g.wake = make(chan struct{})
@@ -192,6 +209,10 @@ func (g *poolGate) acquire(ctx context.Context) (bool, error) {
 		switch adm {
 		case contract.Admitted:
 			g.state = next
+			if opened && g.tracking {
+				g.reserves++
+			}
+			g.syncOpenLocked()
 			g.mu.Unlock()
 			return opened, nil
 		case contract.AdmissionRejected:
@@ -220,8 +241,9 @@ func (g *poolGate) acquire(ctx context.Context) (bool, error) {
 func (g *poolGate) release(pc *poolConn, reserved bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if reserved && pc == nil && g.tracking && g.state.Open > 0 {
-		g.state.Open--
+	if reserved && g.tracking && g.reserves > 0 {
+		// The call ended without a socket: its reservation never existed.
+		g.reserves--
 	}
 	closed := false
 	if pc == nil && g.pendingOrphans > 0 {
@@ -242,7 +264,11 @@ func (g *poolGate) release(pc *poolConn, reserved bool) {
 	}
 	g.state = g.state.Release(closed)
 	g.pendingOrphans = min(g.pendingOrphans, g.state.Orphaned)
+	g.syncOpenLocked()
 	g.broadcastLocked()
+	if pc != nil && !closed && g.conns[pc] == 0 {
+		g.scheduleIdleExpiryLocked(pc)
+	}
 }
 
 // connectionClosed is Pool_Connection_Closed.
@@ -262,6 +288,8 @@ func (g *poolGate) connectionClosed(pc *poolConn) {
 	if extra := g.state.Orphaned - before - calls; extra > 0 {
 		g.pendingOrphans += extra
 	}
+	delete(g.live, pc)
+	g.syncOpenLocked()
 	g.broadcastLocked()
 }
 
@@ -281,6 +309,8 @@ func (g *poolGate) connectionClosed(pc *poolConn) {
 func (g *poolGate) gotConn(prev, pc *poolConn, reserved bool) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	closed := pc.closed.Load()
+	fresh := !pc.used
 	reconnected := false
 	if prev != nil && prev != pc {
 		if n, ok := g.conns[prev]; ok {
@@ -294,58 +324,106 @@ func (g *poolGate) gotConn(prev, pc *poolConn, reserved bool) bool {
 			if g.state.Orphaned > 0 {
 				g.state.Orphaned--
 			}
-			if !pc.used && g.state.Open < g.state.Connections {
-				g.state.Open++
-				if g.state.Lost > 0 {
-					g.state.Lost--
-				}
-				g.state.Reconnects = min(g.state.Reconnects+1, maxPoolReconnects)
-			}
 			reconnected = true
 		}
 	}
-	fresh := !pc.used
-	if !reconnected && g.tracking {
-		switch {
-		case reserved && fresh && pc.closed.Load():
-			// The socket this call reserved closed before net/http handed
-			// it over. connectionClosed skipped it (never used), so roll the
-			// reservation back here, exactly once, like a failed dial.
-			if g.state.Open > 0 {
-				g.state.Open--
-			}
-			reserved = false
-			g.broadcastLocked()
-		case reserved && !fresh:
-			if g.state.Open > 0 {
-				g.state.Open--
-			}
-			reserved = false
-			g.broadcastLocked()
-		case !reserved && fresh && !pc.closed.Load():
-			if g.state.Open < g.state.Connections {
-				g.state.Open++
-				if g.state.Lost > 0 {
-					g.state.Lost--
-					g.state.Reconnects = min(g.state.Reconnects+1, maxPoolReconnects)
-				}
-			}
-			reserved = true
+	if g.tracking {
+		// A fresh live socket replacing a lost connection is a reconnect,
+		// unless this call's admission already counted it as one.
+		if fresh && !closed && (reconnected || !reserved) && g.state.Lost > 0 {
+			g.state.Lost--
+			g.state.Reconnects = min(g.state.Reconnects+1, maxPoolReconnects)
 		}
+		// The reservation is resolved now, whatever socket net/http handed
+		// over: the socket itself is what is counted from here on.
+		if reserved && g.reserves > 0 {
+			g.reserves--
+		}
+		reserved = false
 	}
 	// A call admitted onto a connection that closed before it was handed a
 	// socket was orphaned by that close; it is live again on pc.
-	if prev == nil && g.pendingOrphans > 0 && !pc.closed.Load() {
+	if prev == nil && g.pendingOrphans > 0 && !closed {
 		g.pendingOrphans--
 		if g.state.Orphaned > 0 {
 			g.state.Orphaned--
 		}
 	}
-	if !pc.closed.Load() {
+	if !closed {
 		pc.used = true
+		pc.idleGen++ // in use: cancels a pending idle expiry
 		g.conns[pc]++
+		if g.tracking {
+			g.live[pc] = struct{}{}
+		}
 	}
+	g.syncOpenLocked()
+	g.broadcastLocked()
 	return reserved
+}
+
+// keepAliveMargin is how long before the server's advertised keep-alive
+// timeout an idle socket is retired, as Node's agent and undici do: a request
+// written on a socket the server closes at the same moment fails with EOF
+// after it may have been sent, which a non-idempotent call cannot retry.
+const keepAliveMargin = time.Second
+
+// noteKeepAlive records the server's advertised keep-alive timeout
+// (Keep-Alive: timeout=N) for pc.
+func (g *poolGate) noteKeepAlive(pc *poolConn, h http.Header) {
+	timeout, ok := keepAliveTimeout(h)
+	if !ok {
+		return
+	}
+	g.mu.Lock()
+	pc.idleTTL = max(timeout-keepAliveMargin, 0)
+	pc.hasIdleTTL = true
+	g.mu.Unlock()
+}
+
+// keepAliveTimeout parses the timeout parameter of a Keep-Alive header.
+func keepAliveTimeout(h http.Header) (time.Duration, bool) {
+	for _, v := range h.Values("Keep-Alive") {
+		for _, part := range strings.Split(v, ",") {
+			k, val, ok := strings.Cut(strings.TrimSpace(part), "=")
+			if !ok || !strings.EqualFold(strings.TrimSpace(k), "timeout") {
+				continue
+			}
+			n, err := strconv.Atoi(strings.TrimSpace(val))
+			if err != nil || n < 0 {
+				return 0, false
+			}
+			return time.Duration(n) * time.Second, true
+		}
+	}
+	return 0, false
+}
+
+// testHookIdleExpired, when set, observes an idle socket retired before the
+// server's keep-alive timeout (tests only).
+var testHookIdleExpired func()
+
+// scheduleIdleExpiryLocked retires pc, now idle, before the server closes it.
+// A socket that a call obtains again first is kept (idleGen changed).
+func (g *poolGate) scheduleIdleExpiryLocked(pc *poolConn) {
+	if !pc.hasIdleTTL {
+		return
+	}
+	pc.idleGen++
+	gen := pc.idleGen
+	expire := func() {
+		g.mu.Lock()
+		stale := pc.idleGen == gen && g.conns[pc] == 0 && !pc.closed.Load()
+		g.mu.Unlock()
+		if stale {
+			_ = pc.Close()
+			if testHookIdleExpired != nil {
+				testHookIdleExpired()
+			}
+		}
+	}
+	// Run outside g.mu: Close reports to the gate.
+	time.AfterFunc(pc.idleTTL, expire)
 }
 
 // callDials counts the dials one call started that are still running. net/http
@@ -627,6 +705,14 @@ func (g *poolGate) RoundTrip(req *http.Request) (*http.Response, error) {
 		t := contract.SplitTiming(0, int(sent.Sub(admittedAt).Milliseconds()), int(respondedAt.Sub(admittedAt).Milliseconds()))
 		fn(CallTiming{Queued: time.Duration(t.QueuedMs) * time.Millisecond, Server: time.Duration(t.ServerMs) * time.Millisecond})
 	}
+	if err == nil && resp != nil {
+		mu.Lock()
+		pc := conn
+		mu.Unlock()
+		if pc != nil {
+			g.noteKeepAlive(pc, resp.Header)
+		}
+	}
 	if err != nil || resp == nil || resp.Body == nil || resp.Body == http.NoBody {
 		done()
 		return resp, err
@@ -669,6 +755,13 @@ type poolConn struct {
 	gate   *poolGate
 	closed atomic.Bool
 	used   bool // a call obtained it (GotConn); guarded by gate.mu
+	// idleTTL is how long it may sit idle before it is retired ahead of the
+	// server's keep-alive timeout (hasIdleTTL: the server advertised one);
+	// idleGen invalidates a pending retirement once a call obtains it again.
+	// All guarded by gate.mu.
+	idleTTL    time.Duration
+	hasIdleTTL bool
+	idleGen    uint64
 	// established, when set, ends the dialing call's hold on admission; it is
 	// idempotent and runs at the latest when the socket closes (a handshake
 	// that failed or was abandoned).

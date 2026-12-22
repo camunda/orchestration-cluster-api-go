@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -361,10 +362,10 @@ func TestPoolGateUnusedDialClosedCountedOnce(t *testing.T) {
 	g := trackedGate(2)
 	a, _ := g.acquire(context.Background())
 	pa := &poolConn{Conn: nopConn{}, gate: g}
-	g.gotConn(nil, pa, a)
+	a = g.gotConn(nil, pa, a)
 	b, _ := g.acquire(context.Background())
-	if !a || !b {
-		t.Fatalf("reservations = %v %v, want both new connections", a, b)
+	if a || !b {
+		t.Fatalf("reservations = %v %v, want A resolved and B a new connection", a, b)
 	}
 	pb := &poolConn{Conn: nopConn{}, gate: g}
 	_ = pb.Close() // TLS failed: closed before GotConn
@@ -506,10 +507,11 @@ func TestPoolGateReusedSocketReconcilesReservation(t *testing.T) {
 	g := trackedGate(2)
 	a, _ := g.acquire(context.Background())
 	pa := &poolConn{Conn: nopConn{}, gate: g}
+	a0 := a
 	a = g.gotConn(nil, pa, a)
 	b, _ := g.acquire(context.Background())
-	if !a || !b {
-		t.Fatalf("reservations = %v %v, want both new", a, b)
+	if !a0 || !b {
+		t.Fatalf("reservations = %v %v, want both new", a0, b)
 	}
 	g.release(pa, a)
 	b = g.gotConn(nil, pa, b) // B reuses A's socket
@@ -529,9 +531,7 @@ func TestPoolGateReusedSocketReconcilesReservation(t *testing.T) {
 	g2 := trackedGate(2)
 	g2.state.Open = 0
 	pc := &poolConn{Conn: nopConn{}, gate: g2}
-	if !g2.gotConn(nil, pc, false) {
-		t.Fatal("first use of a fresh socket not counted")
-	}
+	g2.gotConn(nil, pc, false)
 	if st := g2.snapshot(); st.Open != 1 {
 		t.Fatalf("Open=%d, want 1", st.Open)
 	}
@@ -1225,5 +1225,128 @@ func TestPoolGateReservedSocketClosedBeforeGotConn(t *testing.T) {
 	g.release(p2, r2)
 	if st := g.snapshot(); st.Open != 1 || st.InFlight != 0 {
 		t.Fatalf("after reconnect: %+v, want Open 1", st)
+	}
+}
+
+// assertOpenMatchesLive checks the derived invariant: Open counts exactly the
+// tracked live sockets plus the outstanding reservations.
+func assertOpenMatchesLive(t *testing.T, g *poolGate, want int) {
+	t.Helper()
+	st := g.snapshot()
+	g.mu.Lock()
+	live, res := len(g.live), g.reserves
+	g.mu.Unlock()
+	if st.Open != want || st.Open != min(live+res, st.Connections) {
+		t.Fatalf("Open=%d (live %d, reserves %d), want %d", st.Open, live, res, want)
+	}
+}
+
+// TestPoolGateClosedReplacementNotCounted: a stale socket is replaced by one
+// that closes before its GotConn; the closed replacement must not be counted
+// open, so after release nothing is open.
+func TestPoolGateClosedReplacementNotCounted(t *testing.T) {
+	g := trackedGate(1)
+	reserved, _ := g.acquire(context.Background())
+	stale := &poolConn{Conn: nopConn{}, gate: g}
+	reserved = g.gotConn(nil, stale, reserved)
+	_ = stale.Close()
+	repl := &poolConn{Conn: nopConn{}, gate: g}
+	_ = repl.Close() // closes before its GotConn
+	reserved = g.gotConn(stale, repl, reserved)
+	assertOpenMatchesLive(t, g, 0)
+	g.release(repl, reserved)
+	if st := g.snapshot(); st.InFlight != 0 || st.Orphaned != 0 || st.Reconnects != 0 || len(g.conns) != 0 {
+		t.Fatalf("after release: %+v conns %d, want nothing open or reconnected", st, len(g.conns))
+	}
+	assertOpenMatchesLive(t, g, 0)
+}
+
+// TestPoolGateOutOfOrderGotConnKeepsOpenExact: with cap 2 and one idle
+// socket, A is admitted onto the idle stream and B reserves a new connection;
+// net/http hands B the idle socket and A a fresh one, and B's GotConn
+// reconciles last. Both live sockets must stay counted.
+func TestPoolGateOutOfOrderGotConnKeepsOpenExact(t *testing.T) {
+	g := trackedGate(2)
+	r0, _ := g.acquire(context.Background())
+	idle := &poolConn{Conn: nopConn{}, gate: g}
+	r0 = g.gotConn(nil, idle, r0)
+	g.release(idle, r0)
+	assertOpenMatchesLive(t, g, 1)
+
+	a, _ := g.acquire(context.Background())
+	b, _ := g.acquire(context.Background())
+	if a || !b {
+		t.Fatalf("reservations = %v %v, want A on the idle stream, B a new connection", a, b)
+	}
+	fresh := &poolConn{Conn: nopConn{}, gate: g}
+	a = g.gotConn(nil, fresh, a) // A first, on a fresh socket
+	b = g.gotConn(nil, idle, b)  // B reconciles last, on the idle one
+	assertOpenMatchesLive(t, g, 2)
+	g.release(fresh, a)
+	g.release(idle, b)
+	assertOpenMatchesLive(t, g, 2)
+	_ = fresh.Close()
+	assertOpenMatchesLive(t, g, 1)
+	_ = idle.Close()
+	assertOpenMatchesLive(t, g, 0)
+}
+
+// TestPoolGateRetiresIdleSocketBeforeServerKeepAlive reproduces a server that
+// advertises Keep-Alive: timeout=1 and closes an idle socket 2 s after a
+// response (Node's keep-alive timeout plus its 1 s buffer), with the next
+// single-attempt POST about 2 s later. Reusing that socket races the
+// server's close and surfaces EOF; the gate must retire it first.
+func TestPoolGateRetiresIdleSocketBeforeServerKeepAlive(t *testing.T) {
+	if testing.Short() {
+		t.Skip("timing test")
+	}
+	const pairs = 16
+	var fails atomic.Int32
+	var wg sync.WaitGroup
+	for k := 0; k < pairs; k++ {
+		wg.Add(1)
+		go func(k int) {
+			defer wg.Done()
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				w.Header().Set("Keep-Alive", "timeout=1")
+				_, _ = w.Write([]byte(`{"jobs":[]}`))
+			}))
+			srv.Config.ConnState = func(c net.Conn, st http.ConnState) {
+				if st == http.StateIdle {
+					time.AfterFunc(2*time.Second, func() { _ = c.Close() })
+				}
+			}
+			srv.Start()
+			defer srv.Close()
+			_, hc := gateClient(t, PoolOverflowFailFast, 0, 4)
+			for i := 0; i < 2; i++ {
+				req, _ := http.NewRequest(http.MethodPost, srv.URL+"/v2/jobs/activation", strings.NewReader(`{}`))
+				resp, err := hc.Do(req)
+				if err != nil {
+					fails.Add(1)
+					t.Errorf("pair %d call %d: %v", k, i, err)
+					continue
+				}
+				_, _ = io.Copy(io.Discard, resp.Body)
+				_ = resp.Body.Close()
+				time.Sleep(2*time.Second + time.Duration(k%8-4)*time.Millisecond)
+			}
+		}(k)
+	}
+	wg.Wait()
+}
+
+func TestKeepAliveTimeoutParse(t *testing.T) {
+	for in, want := range map[string]time.Duration{"timeout=5": 5 * time.Second, "max=100, timeout=1": time.Second, " Timeout = 2 ": 2 * time.Second} {
+		h := http.Header{"Keep-Alive": {in}}
+		if got, ok := keepAliveTimeout(h); !ok || got != want {
+			t.Errorf("%q: %v %v, want %v", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{"", "max=5", "timeout=x", "timeout=-1"} {
+		if _, ok := keepAliveTimeout(http.Header{"Keep-Alive": {in}}); ok {
+			t.Errorf("%q parsed", in)
+		}
 	}
 }
