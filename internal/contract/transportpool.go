@@ -118,3 +118,35 @@ type CallTiming struct {
 func SplitTiming(admittedAtMs, sentAtMs, respondedAtMs int) CallTiming {
 	return CallTiming{QueuedMs: sentAtMs - admittedAtMs, ServerMs: respondedAtMs - sentAtMs}
 }
+
+// PoolCallKind is Pool_Call_Kind: what a call that Pool_Acquire rejected
+// locally was.
+type PoolCallKind int
+
+// Pool call kinds.
+const (
+	// PoolCallOrdinary is a user's request: a local rejection is final.
+	PoolCallOrdinary PoolCallKind = iota
+	// PoolCallJobCommand is a terminal job command (complete / fail / throw
+	// error): retried until the job's lease deadline.
+	PoolCallJobCommand
+)
+
+// PoolRejectionStep is Pool_Rejection_Step (decision
+// transport.pool-rejected-command). A rejected call was never sent. An
+// ordinary call gives up at once (ReasonTerminal). A job command is retried
+// after RetryDelay(attempt, baseMs, maxDelayMs) while that retry would be sent
+// before deadlineMs (nowMs + delay < deadlineMs); otherwise it gives up with
+// ReasonExhausted. nowMs and deadlineMs share one clock; a deadline at or
+// before nowMs (or unknown, passed as 0) never retries. attempt is the
+// rejected attempt (1 = the first send).
+func PoolRejectionStep(kind PoolCallKind, attempt int, nowMs, deadlineMs int64, baseMs, maxDelayMs int64) Decision {
+	if kind == PoolCallOrdinary {
+		return Decision{Action: ActionGiveUp, Reason: ReasonTerminal, NextAttempt: attempt}
+	}
+	d := RetryDelay(attempt, baseMs, maxDelayMs)
+	if deadlineMs > nowMs && d < deadlineMs-nowMs {
+		return Decision{Action: ActionRetry, Reason: ReasonNone, Delay: d, NextAttempt: min(attempt+1, MaxAttemptCount)}
+	}
+	return Decision{Action: ActionGiveUp, Reason: ReasonExhausted, NextAttempt: attempt}
+}
