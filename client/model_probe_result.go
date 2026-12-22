@@ -20,6 +20,9 @@ type ProbeResult struct {
 	ProbeErrorResult       *ProbeErrorResult
 	ProbeOkResult          *ProbeOkResult
 	ProbeUnsupportedResult *ProbeUnsupportedResult
+	// UnknownVariant holds the raw JSON of a variant this SDK does not know
+	// (a newer server). It is nil when a known variant is set.
+	UnknownVariant *json.RawMessage
 }
 
 // ProbeErrorResultAsProbeResult is a convenience function that returns ProbeErrorResult wrapped in ProbeResult
@@ -93,6 +96,12 @@ func (dst *ProbeResult) UnmarshalJSON(data []byte) error {
 		}
 	}
 
+	// hook_13: a response union keeps a variant it does not know, raw.
+	if jsonDict == nil || jsonDict["outcome"] == nil {
+		return fmt.Errorf("data failed to match schemas in oneOf(ProbeResult): missing outcome")
+	}
+	raw := json.RawMessage(append([]byte(nil), data...))
+	dst.UnknownVariant = &raw
 	return nil
 }
 
@@ -110,7 +119,12 @@ func (src ProbeResult) MarshalJSON() ([]byte, error) {
 		return json.Marshal(&src.ProbeUnsupportedResult)
 	}
 
-	return nil, nil // no data in oneOf schemas
+	if src.UnknownVariant != nil {
+		return *src.UnknownVariant, nil
+	}
+
+	// hook_13: an empty wrapper is an error, not empty output.
+	return nil, fmt.Errorf("ProbeResult: no oneOf variant is set")
 }
 
 // Get the actual instance

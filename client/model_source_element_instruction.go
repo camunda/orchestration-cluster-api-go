@@ -87,7 +87,8 @@ func (src SourceElementInstruction) MarshalJSON() ([]byte, error) {
 		return json.Marshal(&src.SourceElementInstanceKeyInstruction)
 	}
 
-	return nil, nil // no data in oneOf schemas
+	// hook_13: an empty wrapper is an error, not empty output.
+	return nil, fmt.Errorf("SourceElementInstruction: no oneOf variant is set")
 }
 
 // Get the actual instance
