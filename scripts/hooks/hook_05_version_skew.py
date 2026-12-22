@@ -106,6 +106,11 @@ MODEL_SCOPED_OPTIONAL = {
     # is genuinely required on UserTaskResult (since 8.8).
     "model_create_process_instance_result.go": ["processName"],
     "model_deployment_process_result.go": ["processName"],
+    # TEMPORARY: wait-state `startDate` added after the 8.10 endpoint shipped and
+    # required on its result; servers predating it omit it. Absent means unknown, the
+    # same as the spec's null for wait states created before the field existed. Scoped
+    # because `startDate` is genuinely required on other result models.
+    "model_element_instance_wait_state_result.go": ["startDate"],
 }
 
 

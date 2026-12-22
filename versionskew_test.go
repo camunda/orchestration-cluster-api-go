@@ -252,3 +252,16 @@ func TestUserTaskResultsDecodeWithoutDisplayName(t *testing.T) {
 		})
 	}
 }
+
+// Wait-state search shipped in 8.10; `startDate` was added (and made required) later,
+// so 8.10 servers omit it. Their results must still decode.
+func TestElementInstanceWaitStateResultDecodesWithoutStartDate(t *testing.T) {
+	in := `{"bpmnProcessId": "order", "elementId": "wait", "elementInstanceKey": "2251799813685251",
+		"elementType": "INTERMEDIATE_CATCH_EVENT", "processInstanceKey": "2251799813685250",
+		"rootProcessInstanceKey": "2251799813685250", "tenantId": "<default>",
+		"details": {"waitStateType": "SIGNAL", "signalName": "go"}}`
+	var r camundaapi.ElementInstanceWaitStateResult
+	if err := json.Unmarshal([]byte(in), &r); err != nil {
+		t.Fatalf("a wait-state result without startDate must decode: %v", err)
+	}
+}
