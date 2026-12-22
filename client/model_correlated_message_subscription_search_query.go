@@ -156,7 +156,7 @@ func (o CorrelatedMessageSubscriptionSearchQuery) ToMap() (map[string]interface{
 	if !IsNil(o.Sort) {
 		toSerialize["sort"] = o.Sort
 	}
-	if !IsNil(o.Filter) {
+	if !IsNil(o.Filter) && !isUnsetOnWire(o.Filter) {
 		toSerialize["filter"] = o.Filter
 	}
 	return toSerialize, nil

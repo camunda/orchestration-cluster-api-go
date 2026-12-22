@@ -252,22 +252,22 @@ func (o ElementInstanceWaitStateFilter) MarshalJSON() ([]byte, error) {
 
 func (o ElementInstanceWaitStateFilter) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.ElementInstanceKey) {
+	if !IsNil(o.ElementInstanceKey) && !isUnsetOnWire(o.ElementInstanceKey) {
 		toSerialize["elementInstanceKey"] = o.ElementInstanceKey
 	}
-	if !IsNil(o.ProcessInstanceKey) {
+	if !IsNil(o.ProcessInstanceKey) && !isUnsetOnWire(o.ProcessInstanceKey) {
 		toSerialize["processInstanceKey"] = o.ProcessInstanceKey
 	}
-	if !IsNil(o.RootProcessInstanceKey) {
+	if !IsNil(o.RootProcessInstanceKey) && !isUnsetOnWire(o.RootProcessInstanceKey) {
 		toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey
 	}
-	if !IsNil(o.ElementId) {
+	if !IsNil(o.ElementId) && !isUnsetOnWire(o.ElementId) {
 		toSerialize["elementId"] = o.ElementId
 	}
-	if !IsNil(o.ElementType) {
+	if !IsNil(o.ElementType) && !isUnsetOnWire(o.ElementType) {
 		toSerialize["elementType"] = o.ElementType
 	}
-	if !IsNil(o.WaitStateType) {
+	if !IsNil(o.WaitStateType) && !isUnsetOnWire(o.WaitStateType) {
 		toSerialize["waitStateType"] = o.WaitStateType
 	}
 	return toSerialize, nil
@@ -307,4 +307,14 @@ func (v NullableElementInstanceWaitStateFilter) MarshalJSON() ([]byte, error) {
 func (v *NullableElementInstanceWaitStateFilter) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *ElementInstanceWaitStateFilter) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }

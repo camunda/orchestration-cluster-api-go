@@ -766,64 +766,64 @@ func (o ProcessDefinitionStatisticsFilter) MarshalJSON() ([]byte, error) {
 
 func (o ProcessDefinitionStatisticsFilter) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.StartDate) {
+	if !IsNil(o.StartDate) && !isUnsetOnWire(o.StartDate) {
 		toSerialize["startDate"] = o.StartDate
 	}
-	if !IsNil(o.EndDate) {
+	if !IsNil(o.EndDate) && !isUnsetOnWire(o.EndDate) {
 		toSerialize["endDate"] = o.EndDate
 	}
-	if !IsNil(o.State) {
+	if !IsNil(o.State) && !isUnsetOnWire(o.State) {
 		toSerialize["state"] = o.State
 	}
 	if !IsNil(o.HasIncident) {
 		toSerialize["hasIncident"] = o.HasIncident
 	}
-	if !IsNil(o.SuspendedDate) {
+	if !IsNil(o.SuspendedDate) && !isUnsetOnWire(o.SuspendedDate) {
 		toSerialize["suspendedDate"] = o.SuspendedDate
 	}
-	if !IsNil(o.TenantId) {
+	if !IsNil(o.TenantId) && !isUnsetOnWire(o.TenantId) {
 		toSerialize["tenantId"] = o.TenantId
 	}
 	if !IsNil(o.Variables) {
 		toSerialize["variables"] = o.Variables
 	}
-	if !IsNil(o.ProcessInstanceKey) {
+	if !IsNil(o.ProcessInstanceKey) && !isUnsetOnWire(o.ProcessInstanceKey) {
 		toSerialize["processInstanceKey"] = o.ProcessInstanceKey
 	}
-	if !IsNil(o.ParentProcessInstanceKey) {
+	if !IsNil(o.ParentProcessInstanceKey) && !isUnsetOnWire(o.ParentProcessInstanceKey) {
 		toSerialize["parentProcessInstanceKey"] = o.ParentProcessInstanceKey
 	}
-	if !IsNil(o.ParentElementInstanceKey) {
+	if !IsNil(o.ParentElementInstanceKey) && !isUnsetOnWire(o.ParentElementInstanceKey) {
 		toSerialize["parentElementInstanceKey"] = o.ParentElementInstanceKey
 	}
-	if !IsNil(o.BatchOperationId) {
+	if !IsNil(o.BatchOperationId) && !isUnsetOnWire(o.BatchOperationId) {
 		toSerialize["batchOperationId"] = o.BatchOperationId
 	}
-	if !IsNil(o.BatchOperationKey) {
+	if !IsNil(o.BatchOperationKey) && !isUnsetOnWire(o.BatchOperationKey) {
 		toSerialize["batchOperationKey"] = o.BatchOperationKey
 	}
-	if !IsNil(o.ErrorMessage) {
+	if !IsNil(o.ErrorMessage) && !isUnsetOnWire(o.ErrorMessage) {
 		toSerialize["errorMessage"] = o.ErrorMessage
 	}
 	if !IsNil(o.HasRetriesLeft) {
 		toSerialize["hasRetriesLeft"] = o.HasRetriesLeft
 	}
-	if !IsNil(o.ElementInstanceState) {
+	if !IsNil(o.ElementInstanceState) && !isUnsetOnWire(o.ElementInstanceState) {
 		toSerialize["elementInstanceState"] = o.ElementInstanceState
 	}
-	if !IsNil(o.ElementId) {
+	if !IsNil(o.ElementId) && !isUnsetOnWire(o.ElementId) {
 		toSerialize["elementId"] = o.ElementId
 	}
 	if !IsNil(o.HasElementInstanceIncident) {
 		toSerialize["hasElementInstanceIncident"] = o.HasElementInstanceIncident
 	}
-	if !IsNil(o.IncidentErrorHashCode) {
+	if !IsNil(o.IncidentErrorHashCode) && !isUnsetOnWire(o.IncidentErrorHashCode) {
 		toSerialize["incidentErrorHashCode"] = o.IncidentErrorHashCode
 	}
 	if !IsNil(o.Tags) {
 		toSerialize["tags"] = o.Tags
 	}
-	if !IsNil(o.BusinessId) {
+	if !IsNil(o.BusinessId) && !isUnsetOnWire(o.BusinessId) {
 		toSerialize["businessId"] = o.BusinessId
 	}
 	if !IsNil(o.Or) {
@@ -866,4 +866,14 @@ func (v NullableProcessDefinitionStatisticsFilter) MarshalJSON() ([]byte, error)
 func (v *NullableProcessDefinitionStatisticsFilter) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *ProcessDefinitionStatisticsFilter) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }

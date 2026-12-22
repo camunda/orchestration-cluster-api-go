@@ -116,10 +116,10 @@ func (o CaseStageFilter) MarshalJSON() ([]byte, error) {
 
 func (o CaseStageFilter) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.ElementId) {
+	if !IsNil(o.ElementId) && !isUnsetOnWire(o.ElementId) {
 		toSerialize["elementId"] = o.ElementId
 	}
-	if !IsNil(o.State) {
+	if !IsNil(o.State) && !isUnsetOnWire(o.State) {
 		toSerialize["state"] = o.State
 	}
 	return toSerialize, nil
@@ -159,4 +159,14 @@ func (v NullableCaseStageFilter) MarshalJSON() ([]byte, error) {
 func (v *NullableCaseStageFilter) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *CaseStageFilter) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }

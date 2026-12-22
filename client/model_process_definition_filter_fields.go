@@ -354,7 +354,7 @@ func (o ProcessDefinitionFilterFields) MarshalJSON() ([]byte, error) {
 
 func (o ProcessDefinitionFilterFields) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.Name) {
+	if !IsNil(o.Name) && !isUnsetOnWire(o.Name) {
 		toSerialize["name"] = o.Name
 	}
 	if !IsNil(o.ResourceName) {
@@ -366,7 +366,7 @@ func (o ProcessDefinitionFilterFields) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.VersionTag) {
 		toSerialize["versionTag"] = o.VersionTag
 	}
-	if !IsNil(o.ProcessDefinitionId) {
+	if !IsNil(o.ProcessDefinitionId) && !isUnsetOnWire(o.ProcessDefinitionId) {
 		toSerialize["processDefinitionId"] = o.ProcessDefinitionId
 	}
 	if !IsNil(o.TenantId) {
@@ -418,4 +418,14 @@ func (v NullableProcessDefinitionFilterFields) MarshalJSON() ([]byte, error) {
 func (v *NullableProcessDefinitionFilterFields) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *ProcessDefinitionFilterFields) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }

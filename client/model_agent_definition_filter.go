@@ -354,31 +354,31 @@ func (o AgentDefinitionFilter) MarshalJSON() ([]byte, error) {
 
 func (o AgentDefinitionFilter) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.AgentDefinitionKey) {
+	if !IsNil(o.AgentDefinitionKey) && !isUnsetOnWire(o.AgentDefinitionKey) {
 		toSerialize["agentDefinitionKey"] = o.AgentDefinitionKey
 	}
-	if !IsNil(o.AgentType) {
+	if !IsNil(o.AgentType) && !isUnsetOnWire(o.AgentType) {
 		toSerialize["agentType"] = o.AgentType
 	}
-	if !IsNil(o.Name) {
+	if !IsNil(o.Name) && !isUnsetOnWire(o.Name) {
 		toSerialize["name"] = o.Name
 	}
-	if !IsNil(o.ElementId) {
+	if !IsNil(o.ElementId) && !isUnsetOnWire(o.ElementId) {
 		toSerialize["elementId"] = o.ElementId
 	}
-	if !IsNil(o.ProcessDefinitionId) {
+	if !IsNil(o.ProcessDefinitionId) && !isUnsetOnWire(o.ProcessDefinitionId) {
 		toSerialize["processDefinitionId"] = o.ProcessDefinitionId
 	}
-	if !IsNil(o.ProcessDefinitionKey) {
+	if !IsNil(o.ProcessDefinitionKey) && !isUnsetOnWire(o.ProcessDefinitionKey) {
 		toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey
 	}
-	if !IsNil(o.ProcessDefinitionVersion) {
+	if !IsNil(o.ProcessDefinitionVersion) && !isUnsetOnWire(o.ProcessDefinitionVersion) {
 		toSerialize["processDefinitionVersion"] = o.ProcessDefinitionVersion
 	}
-	if !IsNil(o.ProcessDefinitionVersionTag) {
+	if !IsNil(o.ProcessDefinitionVersionTag) && !isUnsetOnWire(o.ProcessDefinitionVersionTag) {
 		toSerialize["processDefinitionVersionTag"] = o.ProcessDefinitionVersionTag
 	}
-	if !IsNil(o.TenantId) {
+	if !IsNil(o.TenantId) && !isUnsetOnWire(o.TenantId) {
 		toSerialize["tenantId"] = o.TenantId
 	}
 	return toSerialize, nil
@@ -418,4 +418,14 @@ func (v NullableAgentDefinitionFilter) MarshalJSON() ([]byte, error) {
 func (v *NullableAgentDefinitionFilter) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *AgentDefinitionFilter) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }

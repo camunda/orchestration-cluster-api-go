@@ -82,7 +82,7 @@ func (o RoleUserFilterRequest) MarshalJSON() ([]byte, error) {
 
 func (o RoleUserFilterRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.Username) {
+	if !IsNil(o.Username) && !isUnsetOnWire(o.Username) {
 		toSerialize["username"] = o.Username
 	}
 	return toSerialize, nil
@@ -122,4 +122,14 @@ func (v NullableRoleUserFilterRequest) MarshalJSON() ([]byte, error) {
 func (v *NullableRoleUserFilterRequest) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *RoleUserFilterRequest) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }

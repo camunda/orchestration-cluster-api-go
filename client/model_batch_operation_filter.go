@@ -218,19 +218,19 @@ func (o BatchOperationFilter) MarshalJSON() ([]byte, error) {
 
 func (o BatchOperationFilter) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.BatchOperationKey) {
+	if !IsNil(o.BatchOperationKey) && !isUnsetOnWire(o.BatchOperationKey) {
 		toSerialize["batchOperationKey"] = o.BatchOperationKey
 	}
-	if !IsNil(o.OperationType) {
+	if !IsNil(o.OperationType) && !isUnsetOnWire(o.OperationType) {
 		toSerialize["operationType"] = o.OperationType
 	}
-	if !IsNil(o.State) {
+	if !IsNil(o.State) && !isUnsetOnWire(o.State) {
 		toSerialize["state"] = o.State
 	}
 	if !IsNil(o.ActorType) {
 		toSerialize["actorType"] = o.ActorType
 	}
-	if !IsNil(o.ActorId) {
+	if !IsNil(o.ActorId) && !isUnsetOnWire(o.ActorId) {
 		toSerialize["actorId"] = o.ActorId
 	}
 	return toSerialize, nil
@@ -270,4 +270,14 @@ func (v NullableBatchOperationFilter) MarshalJSON() ([]byte, error) {
 func (v *NullableBatchOperationFilter) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *BatchOperationFilter) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }

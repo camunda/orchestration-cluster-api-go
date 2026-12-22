@@ -185,3 +185,9 @@ func (v *NullableAuditLogResultFilterProperty) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
 }
+
+// isUnsetOnWire reports whether no branch is set, so a parent omits the key
+// instead of sending `null` (orchestration-cluster-api-go#167).
+func (obj *AuditLogResultFilterProperty) isUnsetOnWire() bool {
+	return obj == nil || obj.GetActualInstance() == nil
+}

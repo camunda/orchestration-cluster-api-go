@@ -190,7 +190,7 @@ func (o UserTaskSearchQuery) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.Sort) {
 		toSerialize["sort"] = o.Sort
 	}
-	if !IsNil(o.Filter) {
+	if !IsNil(o.Filter) && !isUnsetOnWire(o.Filter) {
 		toSerialize["filter"] = o.Filter
 	}
 	if !IsNil(o.IncludeVariables) {

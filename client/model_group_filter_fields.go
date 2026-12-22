@@ -116,10 +116,10 @@ func (o GroupFilterFields) MarshalJSON() ([]byte, error) {
 
 func (o GroupFilterFields) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.GroupId) {
+	if !IsNil(o.GroupId) && !isUnsetOnWire(o.GroupId) {
 		toSerialize["groupId"] = o.GroupId
 	}
-	if !IsNil(o.Name) {
+	if !IsNil(o.Name) && !isUnsetOnWire(o.Name) {
 		toSerialize["name"] = o.Name
 	}
 	return toSerialize, nil
@@ -159,4 +159,14 @@ func (v NullableGroupFilterFields) MarshalJSON() ([]byte, error) {
 func (v *NullableGroupFilterFields) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *GroupFilterFields) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }

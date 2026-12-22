@@ -286,25 +286,25 @@ func (o AgentInstanceHistoryFilter) MarshalJSON() ([]byte, error) {
 
 func (o AgentInstanceHistoryFilter) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.HistoryItemKey) {
+	if !IsNil(o.HistoryItemKey) && !isUnsetOnWire(o.HistoryItemKey) {
 		toSerialize["historyItemKey"] = o.HistoryItemKey
 	}
-	if !IsNil(o.Role) {
+	if !IsNil(o.Role) && !isUnsetOnWire(o.Role) {
 		toSerialize["role"] = o.Role
 	}
-	if !IsNil(o.ElementInstanceKey) {
+	if !IsNil(o.ElementInstanceKey) && !isUnsetOnWire(o.ElementInstanceKey) {
 		toSerialize["elementInstanceKey"] = o.ElementInstanceKey
 	}
-	if !IsNil(o.JobKey) {
+	if !IsNil(o.JobKey) && !isUnsetOnWire(o.JobKey) {
 		toSerialize["jobKey"] = o.JobKey
 	}
-	if !IsNil(o.LoopIteration) {
+	if !IsNil(o.LoopIteration) && !isUnsetOnWire(o.LoopIteration) {
 		toSerialize["loopIteration"] = o.LoopIteration
 	}
-	if !IsNil(o.CommitStatus) {
+	if !IsNil(o.CommitStatus) && !isUnsetOnWire(o.CommitStatus) {
 		toSerialize["commitStatus"] = o.CommitStatus
 	}
-	if !IsNil(o.ProducedAt) {
+	if !IsNil(o.ProducedAt) && !isUnsetOnWire(o.ProducedAt) {
 		toSerialize["producedAt"] = o.ProducedAt
 	}
 	return toSerialize, nil
@@ -344,4 +344,14 @@ func (v NullableAgentInstanceHistoryFilter) MarshalJSON() ([]byte, error) {
 func (v *NullableAgentInstanceHistoryFilter) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *AgentInstanceHistoryFilter) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }

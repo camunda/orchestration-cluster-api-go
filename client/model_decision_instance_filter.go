@@ -625,16 +625,16 @@ func (o DecisionInstanceFilter) MarshalJSON() ([]byte, error) {
 
 func (o DecisionInstanceFilter) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.DecisionEvaluationInstanceKey) {
+	if !IsNil(o.DecisionEvaluationInstanceKey) && !isUnsetOnWire(o.DecisionEvaluationInstanceKey) {
 		toSerialize["decisionEvaluationInstanceKey"] = o.DecisionEvaluationInstanceKey
 	}
-	if !IsNil(o.State) {
+	if !IsNil(o.State) && !isUnsetOnWire(o.State) {
 		toSerialize["state"] = o.State
 	}
 	if !IsNil(o.EvaluationFailure) {
 		toSerialize["evaluationFailure"] = o.EvaluationFailure
 	}
-	if !IsNil(o.EvaluationDate) {
+	if !IsNil(o.EvaluationDate) && !isUnsetOnWire(o.EvaluationDate) {
 		toSerialize["evaluationDate"] = o.EvaluationDate
 	}
 	if !IsNil(o.DecisionDefinitionId) {
@@ -661,19 +661,19 @@ func (o DecisionInstanceFilter) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.ProcessInstanceKey) {
 		toSerialize["processInstanceKey"] = o.ProcessInstanceKey
 	}
-	if !IsNil(o.BusinessId) {
+	if !IsNil(o.BusinessId) && !isUnsetOnWire(o.BusinessId) {
 		toSerialize["businessId"] = o.BusinessId
 	}
-	if !IsNil(o.DecisionDefinitionKey) {
+	if !IsNil(o.DecisionDefinitionKey) && !isUnsetOnWire(o.DecisionDefinitionKey) {
 		toSerialize["decisionDefinitionKey"] = o.DecisionDefinitionKey
 	}
-	if !IsNil(o.ElementInstanceKey) {
+	if !IsNil(o.ElementInstanceKey) && !isUnsetOnWire(o.ElementInstanceKey) {
 		toSerialize["elementInstanceKey"] = o.ElementInstanceKey
 	}
-	if !IsNil(o.RootDecisionDefinitionKey) {
+	if !IsNil(o.RootDecisionDefinitionKey) && !isUnsetOnWire(o.RootDecisionDefinitionKey) {
 		toSerialize["rootDecisionDefinitionKey"] = o.RootDecisionDefinitionKey
 	}
-	if !IsNil(o.DecisionRequirementsKey) {
+	if !IsNil(o.DecisionRequirementsKey) && !isUnsetOnWire(o.DecisionRequirementsKey) {
 		toSerialize["decisionRequirementsKey"] = o.DecisionRequirementsKey
 	}
 	return toSerialize, nil
@@ -713,4 +713,14 @@ func (v NullableDecisionInstanceFilter) MarshalJSON() ([]byte, error) {
 func (v *NullableDecisionInstanceFilter) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *DecisionInstanceFilter) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }
