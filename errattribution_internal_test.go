@@ -810,11 +810,12 @@ func TestIncompleteAttributionShapesSendNoFailJob(t *testing.T) {
 	}
 }
 
-// Any error tree containing an As hook, with or without Unwrap, counts as
-// possibly carrying a command error, whatever the trace holds: the worker
-// sends no automatic command for it. The mixed adapter covers an own
-// completion timeout exposed only through As beside plain Unwrap details.
-func TestAsHookCountsAsPossibleCommandErr(t *testing.T) {
+// An As hook counts as possibly hiding a command error only when the
+// activation's trace holds a command that failed or whose outcome is unknown.
+// With no command sent, a business-outcome adapter (BpmnError, JobFailure)
+// still leads to throwError / failJob; after the handler's own command timed
+// out, the worker sends no automatic command.
+func TestAsHookAttributionFollowsTrace(t *testing.T) {
 	adapters := []struct {
 		name string
 		wrap func(error) error
@@ -866,7 +867,10 @@ func TestAsHookCountsAsPossibleCommandErr(t *testing.T) {
 					return nil, a.wrap(own)
 				}, job, jc)
 				c.restAck(context.Background(), job, vars, err, jc)
-				const want = int32(0)
+				want := int32(1)
+				if sendCmd {
+					want = 0
+				}
 				if got := acks.Load(); got != want {
 					t.Fatalf("%s sent %d times, want %d", a.path, got, want)
 				}
