@@ -1491,12 +1491,90 @@ func asHookSubtree(err error) error {
 	// An *error target matches the first node of the adapted tree: its root,
 	// so the enclosing request and activation wrappers (and every sibling of
 	// a join) are kept, not only the first nested join or wrapper.
+	// A selective hook that declines *error yields nested nodes (a foreign
+	// command or request inside a join) before the tree enclosing them, so
+	// select by containment: the descendable yield whose tree holds the most
+	// other yields encloses them, keeping every sibling of an outer join and
+	// the request boundary around a joined transport cause.
+	var cands []error
 	for _, e := range hookYields(a) {
 		if descendable(e, err) {
-			return e
+			cands = append(cands, e)
 		}
 	}
-	return nil
+	var best error
+	bestN := -1
+	for _, c := range cands {
+		n := 0
+		for _, o := range cands {
+			if o != nil && !sameError(o, c) && treeContains(c, o) {
+				n++
+			}
+		}
+		if n > bestN {
+			best, bestN = c, n
+		}
+	}
+	return best
+}
+
+// walkTree visits every distinct node of root's tree (Unwrap, Unwrap []error
+// and As hook yields) once, stopping when visit returns false. It reports
+// false when the tree has more than maxHookWalkNodes distinct nodes. Nodes are
+// deduplicated, so an acyclic tree reached through repeated projections (an
+// adapter's hook yields the same subtree for several targets) is not counted
+// more than once per node.
+func walkTree(root error, visit func(error) bool) bool {
+	var seen []error
+	stack := []error{root}
+	for len(stack) > 0 {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if cur == nil {
+			continue
+		}
+		dup := false
+		for _, v := range seen {
+			if sameError(v, cur) {
+				dup = true
+				break
+			}
+		}
+		if dup {
+			continue
+		}
+		if len(seen) >= maxHookWalkNodes {
+			return false
+		}
+		seen = append(seen, cur)
+		if !visit(cur) {
+			return true
+		}
+		switch u := cur.(type) {
+		case interface{ Unwrap() []error }:
+			stack = append(stack, u.Unwrap()...)
+		case interface{ Unwrap() error }:
+			stack = append(stack, u.Unwrap())
+		default:
+			if a, ok := cur.(interface{ As(any) bool }); ok {
+				stack = append(stack, hookYields(a)...)
+			}
+		}
+	}
+	return true
+}
+
+// treeContains reports whether x is a node of root's tree other than root.
+func treeContains(root, x error) bool {
+	found := false
+	walkTree(root, func(e error) bool {
+		if !sameError(e, root) && sameError(e, x) {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
 }
 
 // hookYields returns what the hook yields for an *error target, then for the
@@ -1536,8 +1614,9 @@ func hookYields(a interface{ As(any) bool }) []error {
 	return out
 }
 
-// maxHookWalkNodes bounds the traversal descendable does over a hook yield's
-// tree; a tree that does not end within it is treated as a cycle.
+// maxHookWalkNodes bounds the distinct nodes walkTree visits in a hook
+// yield's tree; a tree with more is treated as a cycle (copies that equality
+// cannot identify, e.g. a non-nil func field defeats reflect.DeepEqual).
 const maxHookWalkNodes = 256
 
 // descendable reports whether hook yield e of adapter err can be walked
@@ -1546,39 +1625,20 @@ const maxHookWalkNodes = 256
 // yields B and B yields A, or a yielded wrapper unwraps to its adapter) or
 // does not end within maxHookWalkNodes nodes (a cycle through copies that
 // equality cannot detect, e.g. reflect.DeepEqual is not reflexive for a
-// non-nil func field). A refused yield fails closed to the hook's
+// non-nil func field). Each distinct node counts once, so an acyclic tree of
+// alternating adapters and wrappers does not exhaust the budget. A refused yield fails closed to the hook's
 // projections. A distinct nested adapter of the same type (asA{asA{x}}) is
 // still walked, keeping the enclosing request's attribution.
 func descendable(e, err error) bool {
-	stack := []error{e}
-	for n := 0; len(stack) > 0; n++ {
-		if n >= maxHookWalkNodes {
-			return false
-		}
-		cur := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		if cur == nil {
-			continue
-		}
+	back := false
+	complete := walkTree(e, func(cur error) bool {
 		if sameError(cur, err) {
+			back = true
 			return false
 		}
-		switch u := cur.(type) {
-		case interface{ Unwrap() []error }:
-			stack = append(stack, u.Unwrap()...)
-		case interface{ Unwrap() error }:
-			stack = append(stack, u.Unwrap())
-		default:
-			if a, ok := cur.(interface{ As(any) bool }); ok {
-				for _, y := range hookYields(a) {
-					if !sameError(y, cur) {
-						stack = append(stack, y)
-					}
-				}
-			}
-		}
-	}
-	return true
+		return true
+	})
+	return complete && !back
 }
 
 // sameError reports whether a and b are the same error value without

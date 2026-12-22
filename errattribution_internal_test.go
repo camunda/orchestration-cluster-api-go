@@ -157,6 +157,25 @@ func TestAsOnlyAdapterKeepsOwnCommandAttribution(t *testing.T) {
 		{"nested non-comparable adapters", func(s, c error) error {
 			return asOnlySliceErr{inner: asOnlySliceErr{inner: errors.Join(s, c), tags: []string{"in"}}, tags: []string{"out"}}
 		}},
+		{"selective hook around join, foreign command first", func(s, c error) error {
+			return selectiveAs{inner: errors.Join(s, c)}
+		}},
+		{"selective hook around join, foreign request first", func(_, c error) error {
+			other := &testSDKRequestError{err: errors.New("rejected"), method: http.MethodPost,
+				url: "http://other.example.com/v2/jobs/8/completion"}
+			return selectiveAs{inner: errors.Join(other, c)}
+		}},
+		{"eight nested adapters and wrappers", func(s, c error) error {
+			e := errors.Join(s, c)
+			for i := 0; i < 8; i++ {
+				if i%2 == 0 {
+					e = asOnlyNoIs{fmt.Errorf("w%d: %w", i, e)}
+				} else {
+					e = selectiveAs{inner: fmt.Errorf("w%d: %w", i, e)}
+				}
+			}
+			return e
+		}},
 		{"wrapped adapter in join", func(s, c error) error {
 			return fmt.Errorf("h: %w", errors.Join(s, fmt.Errorf("w: %w", asOnlyNoIs{c})))
 		}},
