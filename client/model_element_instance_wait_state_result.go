@@ -325,7 +325,6 @@ func (o *ElementInstanceWaitStateResult) UnmarshalJSON(data []byte) (err error) 
 		"tenantId",
 		"bpmnProcessId",
 		"details",
-		"startDate",
 	}
 
 	allProperties := make(map[string]interface{})
