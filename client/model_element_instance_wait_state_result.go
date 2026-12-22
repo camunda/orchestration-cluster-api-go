@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"time"
 )
 
 // checks if the ElementInstanceWaitStateResult type satisfies the MappedNullable interface at compile time
@@ -37,6 +38,8 @@ type ElementInstanceWaitStateResult struct {
 	BpmnProcessId string `json:"bpmnProcessId"`
 	// Wait-state-specific details, resolved by waitStateType.
 	Details WaitStateDetails `json:"details"`
+	// The date when the element instance entered this wait state. Can be null for wait states that were created before this property was introduced.
+	StartDate NullableTime `json:"startDate"`
 }
 
 type _ElementInstanceWaitStateResult ElementInstanceWaitStateResult
@@ -45,7 +48,7 @@ type _ElementInstanceWaitStateResult ElementInstanceWaitStateResult
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewElementInstanceWaitStateResult(rootProcessInstanceKey NullableProcessInstanceKey, processInstanceKey ProcessInstanceKey, elementInstanceKey ElementInstanceKey, elementId ElementId, elementType WaitStateElementTypeEnum, tenantId TenantId, bpmnProcessId string, details WaitStateDetails) *ElementInstanceWaitStateResult {
+func NewElementInstanceWaitStateResult(rootProcessInstanceKey NullableProcessInstanceKey, processInstanceKey ProcessInstanceKey, elementInstanceKey ElementInstanceKey, elementId ElementId, elementType WaitStateElementTypeEnum, tenantId TenantId, bpmnProcessId string, details WaitStateDetails, startDate NullableTime) *ElementInstanceWaitStateResult {
 	this := ElementInstanceWaitStateResult{}
 	this.RootProcessInstanceKey = rootProcessInstanceKey
 	this.ProcessInstanceKey = processInstanceKey
@@ -55,6 +58,7 @@ func NewElementInstanceWaitStateResult(rootProcessInstanceKey NullableProcessIns
 	this.TenantId = tenantId
 	this.BpmnProcessId = bpmnProcessId
 	this.Details = details
+	this.StartDate = startDate
 	return &this
 }
 
@@ -260,6 +264,32 @@ func (o *ElementInstanceWaitStateResult) SetDetails(v WaitStateDetails) {
 	o.Details = v
 }
 
+// GetStartDate returns the StartDate field value
+// If the value is explicit nil, the zero value for time.Time will be returned
+func (o *ElementInstanceWaitStateResult) GetStartDate() time.Time {
+	if o == nil || o.StartDate.Get() == nil {
+		var ret time.Time
+		return ret
+	}
+
+	return *o.StartDate.Get()
+}
+
+// GetStartDateOk returns a tuple with the StartDate field value
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *ElementInstanceWaitStateResult) GetStartDateOk() (*time.Time, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.StartDate.Get(), o.StartDate.IsSet()
+}
+
+// SetStartDate sets field value
+func (o *ElementInstanceWaitStateResult) SetStartDate(v time.Time) {
+	o.StartDate.Set(&v)
+}
+
 func (o ElementInstanceWaitStateResult) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -278,6 +308,9 @@ func (o ElementInstanceWaitStateResult) ToMap() (map[string]interface{}, error) 
 	toSerialize["tenantId"] = o.TenantId
 	toSerialize["bpmnProcessId"] = o.BpmnProcessId
 	toSerialize["details"] = o.Details
+	if o.StartDate.IsSet() {
+		toSerialize["startDate"] = o.StartDate.Get()
+	}
 	return toSerialize, nil
 }
 
