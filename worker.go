@@ -76,11 +76,17 @@ func WithRequestTimeout(d time.Duration) WorkerOption {
 // re-polls at once, and a worker at capacity does not wait this interval
 // either; it polls again as soon as enough slots free up.
 //
-// Failed activations do not follow this cadence. They back off by the kernel
-// RetryDelay: an exponential delay starting at 2s and capped at 60s, with
-// equal jitter, floored at the poll interval. The backoff resets on the next
-// successful poll. An authentication failure holds for the poll interval, and
-// a backpressure answer for max(poll interval, 100ms).
+// Failed activations do not follow this cadence; the wait depends on the
+// failure class:
+//   - Other errors back off by the kernel RetryDelay: an exponential delay
+//     starting at 2s and capped at 60s, with equal jitter, floored at the poll
+//     interval. The backoff resets on the next successful poll.
+//   - A backpressure answer holds for a fixed max(poll interval, 100ms); it
+//     does not grow the exponential backoff.
+//   - An authentication failure (401/403) also opens the client-wide auth
+//     gate shared by all workers: a non-jittered window of 2s, 4s, 8s…
+//     capped at 60s. The worker waits the longer of that window and the poll
+//     interval, or less if a successful request elsewhere clears the gate.
 func WithPollInterval(d time.Duration) WorkerOption {
 	return func(w *JobWorker) { w.pollInterval = d }
 }
