@@ -1406,3 +1406,19 @@ func TestPoolGateRetiringIdleSocketReplaysRacingCall(t *testing.T) {
 		t.Fatalf("server saw %d connections, want 2 (racing call on a new socket)", got)
 	}
 }
+
+// A socket its dialing call abandoned (handoffClosing) is being closed by the
+// pool: a Write racing that close must fail with nothing written.
+func TestPoolConnWriteFailsWhenHandoffClosing(t *testing.T) {
+	a, b := net.Pipe()
+	defer a.Close()
+	defer b.Close()
+	pc := &poolConn{Conn: a}
+	if !pc.handoff.CompareAndSwap(handoffSetup, handoffClosing) {
+		t.Fatal("handoff CAS failed")
+	}
+	n, err := pc.Write([]byte("GET / HTTP/1.1\r\n"))
+	if n != 0 || !errors.Is(err, errConnRetired) {
+		t.Fatalf("Write = %d, %v; want 0, errConnRetired", n, err)
+	}
+}

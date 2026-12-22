@@ -815,8 +815,13 @@ const (
 	handoffClosing
 )
 
+// Write fails, with nothing written, once the pool itself is closing the
+// socket: retired as idle, or abandoned by its dialing call (handoffClosing).
+// Both states are decided atomically before Close, so a call that obtained
+// the socket in that window gets an unsent-request error and net/http
+// replays it on another connection.
 func (c *poolConn) Write(b []byte) (int, error) {
-	if c.retired.Load() {
+	if c.retired.Load() || c.handoff.Load() == handoffClosing {
 		return 0, errConnRetired
 	}
 	return c.Conn.Write(b)
