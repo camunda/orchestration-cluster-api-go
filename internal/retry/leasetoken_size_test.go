@@ -2,6 +2,7 @@ package retry
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -43,6 +44,20 @@ func TestTopLevelLeaseTokenEdgeCases(t *testing.T) {
 	for in, want := range cases {
 		if got := topLevelLeaseToken(strings.NewReader(in)); got != want {
 			t.Errorf("%s: got %q, want %q", in, got, want)
+		}
+	}
+}
+
+// The scanner's nesting limit must agree with json.Unmarshal's, counting the
+// top-level object as one level.
+func TestTopLevelLeaseTokenNestingLimitMatchesUnmarshal(t *testing.T) {
+	for _, n := range []int{9998, 9999, 10000} {
+		body := `{"jobLeaseToken":"tok","v":` + strings.Repeat("[", n) + strings.Repeat("]", n) + `}`
+		var v map[string]any
+		wantOK := json.Unmarshal([]byte(body), &v) == nil
+		got := topLevelLeaseToken(strings.NewReader(body))
+		if (got == "tok") != wantOK {
+			t.Errorf("nested %d: scanner token %q, json.Unmarshal ok=%v", n, got, wantOK)
 		}
 	}
 }

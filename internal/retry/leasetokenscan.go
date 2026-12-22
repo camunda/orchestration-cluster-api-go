@@ -66,7 +66,7 @@ func topLevelLeaseToken(r io.Reader) string {
 					return "" // json.Unmarshal would fail on a non-string token
 				}
 			} else {
-				if c, ok = s.next(); !ok || !s.value(c, 0) {
+				if c, ok = s.next(); !ok || !s.value(c, 1) {
 					return ""
 				}
 			}
