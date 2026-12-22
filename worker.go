@@ -1076,7 +1076,7 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 		whole.err = err
 		return &whole
 	}
-	if budget <= 0 || (!plainTree(err) && carriesCommandErr(err, trace.FailedOrUnknownActivation(job.key, job.leaseToken))) {
+	if budget <= 0 || (!plainTree(err) && carriesCommandErr(err)) {
 		return ambiguousOwn(job)
 	}
 	return marked
@@ -1117,20 +1117,16 @@ func plainTree(err error) bool {
 }
 
 // carriesCommandErr reports whether err's tree has (or may have, when the
-// walk cannot finish, or an As hook may hide it) an error a job command can
-// fail with: a *jobCommandError, an error the SDK attributed to its request,
-// or an *APIError. An As hook counts as possibly hiding one only when
-// hookMayHide: the activation's trace holds a command that failed or whose
-// outcome is unknown. With no such command nothing can be hidden, so a
-// business-outcome adapter (BpmnError, JobFailure) keeps its meaning.
-func carriesCommandErr(err error, hookMayHide bool) bool {
+// walk cannot finish) an error a job command can fail with: a
+// *jobCommandError, an error the SDK attributed to its request, or an
+// *APIError. Any node with an As hook counts as possibly carrying one,
+// whether or not it also has Unwrap: the hook may hide a command error.
+func carriesCommandErr(err error) bool {
 	found := false
 	complete := walkTree(err, func(e error) bool {
 		switch e.(type) {
-		case *jobCommandError, *APIError, interface{ SDKRequest() (string, string) }:
+		case *jobCommandError, *APIError, interface{ SDKRequest() (string, string) }, interface{ As(any) bool }:
 			found = true
-		case interface{ As(any) bool }:
-			found = hookMayHide // an As hook may hide this activation's failed command
 		}
 		return !found
 	})
