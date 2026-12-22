@@ -566,3 +566,26 @@ func (e *tokenSDKRequestError) SDKRequestLeaseToken() (string, bool) { return e.
 type fixedNow struct{}
 
 func (fixedNow) Now() time.Time { return time.Unix(0, 0) }
+
+// selfUnwrapErr unwraps to itself: a cycle wholly inside a hook yield.
+type selfUnwrapErr struct{}
+
+func (e *selfUnwrapErr) Error() string { return "self" }
+func (e *selfUnwrapErr) Unwrap() error { return e }
+
+// TestSelfUnwrappingChainsTerminate: chain walkers must not hang on a
+// wrapper whose Unwrap returns itself.
+func TestSelfUnwrappingChainsTerminate(t *testing.T) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e := &selfUnwrapErr{}
+		_ = isJoinedErr(e)
+		_ = foreignJobCommandErr(e, &Job{key: "1"})
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("chain walk did not terminate on a self-unwrapping wrapper")
+	}
+}

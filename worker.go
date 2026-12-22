@@ -1163,6 +1163,8 @@ func (c *CamundaClient) ownAmbiguousAdapter(err error, cands []error, job *Job, 
 		return nil, false
 	}
 	var jce *jobCommandError
+	// The walk was truncated, so a traced command does not prove that every
+	// unknown outcome in err was reported: always warn (logged: false).
 	_, traced := trace.FailedWith(job.key, err)
 	// A raw request error of this job's command (attributed by its request,
 	// not wrapped as a *jobCommandError) counts too, whatever its lease
@@ -1173,7 +1175,7 @@ func (c *CamundaClient) ownAmbiguousAdapter(err error, cands []error, job *Job, 
 	_, rawOwn := ownJobCommandErr(c.markUntracedJobCommandErr(err, &anyLease), &anyLease)
 	if traced || rawOwn || (errors.As(err, &jce) && jce != nil && jce.jobKey == job.key) {
 		return &jobCommandError{command: "job command", jobKey: job.key, leaseToken: job.leaseToken, err: err,
-			unknown: true, possiblyApplied: true, logged: traced}, true
+			unknown: true, possiblyApplied: true}, true
 	}
 	return nil, false
 }
@@ -1229,7 +1231,10 @@ func asHookIncomplete(err error) bool {
 // cause may itself be a join), and is attributed as a whole so its request URL
 // is not lost.
 func isJoinedErr(err error) bool {
-	for e := err; e != nil; {
+	for e, steps := err, 0; e != nil; steps++ {
+		if steps >= maxHookWalkNodes {
+			return true // a cycle (e.g. a self-unwrapping wrapper): attribute part by part, where walks are bounded
+		}
 		if _, ok := e.(interface{ SDKRequest() (string, string) }); ok {
 			return false
 		}
@@ -1266,7 +1271,10 @@ func (c *CamundaClient) foreignTracedErr(err error, job *Job, trace *retry.Comma
 	// own subtree is foreign: a join (possibly wrapped) whose match comes from
 	// one of its parts is not, so its independent siblings are still
 	// inspected.
-	for e := err; e != nil; {
+	for e, steps := err, 0; e != nil; steps++ {
+		if steps >= maxHookWalkNodes {
+			return false // a cycle: not provably wholly foreign
+		}
 		switch u := e.(type) {
 		case interface{ Unwrap() []error }:
 			for _, part := range u.Unwrap() {
@@ -1298,7 +1306,10 @@ func (c *CamundaClient) foreignTracedErr(err error, job *Job, trace *retry.Comma
 // wrappers only) a *jobCommandError that records another activation of job.
 // A join is not foreign as a whole: its parts are attributed independently.
 func foreignJobCommandErr(err error, job *Job) bool {
-	for e := err; e != nil; {
+	for e, steps := err, 0; e != nil; steps++ {
+		if steps >= maxHookWalkNodes {
+			return false // a cycle: not provably foreign
+		}
 		if jce, ok := e.(*jobCommandError); ok {
 			return jce.jobKey == job.key && !jce.sameActivation(job)
 		}
