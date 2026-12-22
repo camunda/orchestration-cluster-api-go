@@ -2176,25 +2176,15 @@ func transientActivationError(err error) bool {
 }
 
 // classifyActivationError maps an activation error to the kernel class
-// (contract.ClassifyActivateError): 401/403 auth, 429 or a RESOURCE_EXHAUSTED
-// 503 backpressure, everything else (no status, other statuses) transient.
+// (contract.ClassifyActivateError): 401/403 auth, everything else (no status,
+// 429, any 5xx including a RESOURCE_EXHAUSTED 503, other statuses) transient,
+// so backpressure advances the error backoff like any other transient error.
 func classifyActivationError(err error) contract.ActivateErrorClass {
 	status, ok := StatusCode(err)
 	if !ok {
 		return contract.ErrTransient
 	}
-	exhausted := false
-	var apiErr *APIError
-	if errors.As(err, &apiErr) {
-		// The kernel keys backpressure on the decoded problem title, exactly.
-		var problem struct {
-			Title string `json:"title"`
-		}
-		if json.Unmarshal([]byte(apiErr.Body), &problem) == nil {
-			exhausted = problem.Title == "RESOURCE_EXHAUSTED"
-		}
-	}
-	return contract.ClassifyActivateError(status, exhausted)
+	return contract.ClassifyActivateError(status, false)
 }
 
 // pollWait draws the next activation wait uniformly from the kernel poll
