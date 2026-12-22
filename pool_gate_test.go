@@ -648,7 +648,7 @@ func TestPoolGateHTTPSProxyHoldsAdmissionThroughOriginHandshake(t *testing.T) {
 	c1, c2 := net.Pipe()
 	defer c2.Close()
 	pc := &poolConn{Conn: c1, gate: g}
-	pc.established = d.awaitHandshake(pc)
+	d.awaitHandshake(pc, 0)
 	released := false
 	d.release(func() { released = true })
 	d.handshakeDone() // the proxy's
@@ -669,7 +669,7 @@ func TestPoolGateReuseAbandonsSpeculativeDials(t *testing.T) {
 	g := newPoolGate(nil, LiveClock{}, 2, PoolOverflowFailFast, 0)
 	d := &callDials{tls: 1}
 	canceled := false
-	id, ok := d.dialStarted(func() { canceled = true })
+	id, _, ok := d.dialStarted(func() { canceled = true })
 	if !ok {
 		t.Fatal("dial refused")
 	}
@@ -678,7 +678,7 @@ func TestPoolGateReuseAbandonsSpeculativeDials(t *testing.T) {
 	c1, c2 := net.Pipe()
 	defer c2.Close()
 	pending := &poolConn{Conn: c1, gate: g}
-	pending.established = d.awaitHandshake(pending)
+	d.awaitHandshake(pending, 0)
 	r1, r2 := net.Pipe()
 	defer r1.Close()
 	defer r2.Close()
@@ -696,7 +696,70 @@ func TestPoolGateReuseAbandonsSpeculativeDials(t *testing.T) {
 	if !released {
 		t.Fatal("admission still held by abandoned dials")
 	}
-	if _, ok := d.dialStarted(func() {}); ok {
+	if _, _, ok := d.dialStarted(func() {}); ok {
 		t.Fatal("dial started after the call reused a socket")
+	}
+}
+
+// TestPoolGateRedialAfterReuseIsAllowed: net/http acquires a connection
+// again (GetConn) when a reused keep-alive socket was stale; the replacement
+// dial of that new acquisition must run, while a dial of the abandoned
+// acquisition that finishes late is still dropped.
+func TestPoolGateRedialAfterReuseIsAllowed(t *testing.T) {
+	g := newPoolGate(nil, LiveClock{}, 2, PoolOverflowFailFast, 0)
+	d := &callDials{tls: 1}
+	d.getConn()
+	oldID, oldEpoch, ok := d.dialStarted(func() {})
+	if !ok {
+		t.Fatal("dial refused")
+	}
+	d.start()
+	r1, r2 := net.Pipe()
+	defer r1.Close()
+	defer r2.Close()
+	d.gotConn(&poolConn{Conn: r1, gate: g}) // reused a stale socket
+	d.getConn()                             // net/http retries the acquisition
+	id, _, ok := d.dialStarted(func() {})
+	if !ok {
+		t.Fatal("replacement dial after a stale reused socket refused")
+	}
+	d.dialEnded(id)
+	// The abandoned acquisition's dial completes late: it is dropped.
+	d.dialEnded(oldID)
+	c1, c2 := net.Pipe()
+	defer c2.Close()
+	late := &poolConn{Conn: c1, gate: g}
+	d.awaitHandshake(late, oldEpoch)
+	if !late.closed.Load() {
+		t.Fatal("late speculative socket of the abandoned acquisition kept")
+	}
+}
+
+// TestPoolGateAwaitHandshakeRacesReuse: the close-side finisher is set before
+// the socket is published, so a concurrent reuse closing it always releases
+// the dial (run with -race).
+func TestPoolGateAwaitHandshakeRacesReuse(t *testing.T) {
+	g := newPoolGate(nil, LiveClock{}, 2, PoolOverflowFailFast, 0)
+	for i := 0; i < 200; i++ {
+		d := &callDials{tls: 1}
+		d.start()
+		c1, c2 := net.Pipe()
+		pc := &poolConn{Conn: c1, gate: g}
+		r1, r2 := net.Pipe()
+		done := make(chan struct{})
+		go func() { d.gotConn(&poolConn{Conn: r1, gate: g}); close(done) }()
+		d.awaitHandshake(pc, 0)
+		<-done
+		if !pc.closed.Load() {
+			_ = pc.Close()
+		}
+		released := false
+		d.release(func() { released = true })
+		if !released {
+			t.Fatal("dial finisher skipped when reuse raced publication")
+		}
+		c2.Close()
+		r1.Close()
+		r2.Close()
 	}
 }

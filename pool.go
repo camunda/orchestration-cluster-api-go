@@ -295,11 +295,23 @@ type callDials struct {
 	// (whose handshake precedes CONNECT and the origin handshake).
 	tls        int
 	handshakes []*pendingHandshake // dialed sockets awaiting their handshakes
-	// dialing are the dials still in progress, by cancel func; reused marks
-	// that the call was handed a socket it did not dial, so its speculative
-	// dials are abandoned rather than left holding a MaxConnsPerHost slot.
+	// dialing are the dials still in progress, by cancel func. Once the call
+	// is handed a socket it did not dial, its speculative dials are abandoned
+	// rather than left holding a MaxConnsPerHost slot.
 	dialing map[*int]context.CancelFunc
-	reused  bool
+	// epoch counts net/http's connection acquisitions for the call
+	// (GetConn): a stale keep-alive socket makes it acquire again. Reuse
+	// abandons only the dials started before it (epoch < abandonedBelow),
+	// so a replacement dial in a later acquisition still runs.
+	epoch          int
+	abandonedBelow int
+}
+
+// getConn starts a new connection acquisition for the call.
+func (d *callDials) getConn() {
+	d.mu.Lock()
+	d.epoch++
+	d.mu.Unlock()
 }
 
 type pendingHandshake struct {
@@ -311,11 +323,14 @@ type pendingHandshake struct {
 // awaitHandshake defers the finish of a dial until its TLS handshake ended
 // (handshakeDone) or its socket closed, whichever is first; it returns the
 // close-side finisher.
-func (d *callDials) awaitHandshake(pc *poolConn) func() {
+func (d *callDials) awaitHandshake(pc *poolConn, epoch int) {
 	var once sync.Once
 	fin := func() { once.Do(d.finish) }
+	// Set before pc is published to handshakes, where a concurrent gotConn
+	// may close it.
+	pc.established = fin
 	d.mu.Lock()
-	reused := d.reused
+	reused := epoch < d.abandonedBelow
 	if !reused {
 		d.handshakes = append(d.handshakes, &pendingHandshake{left: d.tls, fin: fin, pc: pc})
 	}
@@ -323,10 +338,8 @@ func (d *callDials) awaitHandshake(pc *poolConn) func() {
 	if reused {
 		// The call already got another socket: this one would only sit
 		// in net/http's slot accounting, so drop it.
-		pc.established = fin
 		_ = pc.Close()
 	}
-	return fin
 }
 
 // handshakeDone counts one handshake on the oldest dial awaiting its
@@ -350,18 +363,18 @@ func (d *callDials) handshakeDone() {
 
 // dialStarted registers a running dial's cancel; it reports false (and the
 // dial must not run) once the call was handed a socket it did not dial.
-func (d *callDials) dialStarted(cancel context.CancelFunc) (*int, bool) {
+func (d *callDials) dialStarted(cancel context.CancelFunc) (*int, int, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.reused {
-		return nil, false
+	if d.epoch < d.abandonedBelow {
+		return nil, 0, false
 	}
 	if d.dialing == nil {
 		d.dialing = map[*int]context.CancelFunc{}
 	}
 	id := new(int)
 	d.dialing[id] = cancel
-	return id, true
+	return id, d.epoch, true
 }
 
 func (d *callDials) dialEnded(id *int) {
@@ -382,7 +395,7 @@ func (d *callDials) gotConn(pc *poolConn) {
 			return // its own dial
 		}
 	}
-	d.reused = true
+	d.abandonedBelow = d.epoch + 1
 	cancels := make([]context.CancelFunc, 0, len(d.dialing))
 	for _, c := range d.dialing {
 		cancels = append(cancels, c)
@@ -466,6 +479,7 @@ func (g *poolGate) RoundTrip(req *http.Request) (*http.Response, error) {
 		mu.Unlock()
 	}
 	trace := &httptrace.ClientTrace{
+		GetConn: func(string) { dials.getConn() },
 		GotConn: func(info httptrace.GotConnInfo) {
 			if pc := asPoolConn(info.Conn); pc != nil {
 				mu.Lock()
@@ -613,14 +627,16 @@ func (g *poolGate) trackConnections(tr *http.Transport) {
 	}
 	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		d, _ := ctx.Value(callDialsKey{}).(*callDials)
+		epoch := 0
 		if d != nil {
 			dctx, cancel := context.WithCancel(ctx)
 			defer cancel()
-			id, ok := d.dialStarted(cancel)
+			id, e, ok := d.dialStarted(cancel)
 			if !ok {
 				return nil, errSpeculativeDialAbandoned
 			}
 			d.start()
+			epoch = e
 			ctx = dctx
 			defer d.dialEnded(id)
 		}
@@ -636,7 +652,7 @@ func (g *poolGate) trackConnections(tr *http.Transport) {
 			if d.tls > 0 {
 				// The connection is not established until its TLS
 				// handshakes ended; hold admission until then.
-				pc.established = d.awaitHandshake(pc)
+				d.awaitHandshake(pc, epoch)
 			} else {
 				d.finish()
 			}
