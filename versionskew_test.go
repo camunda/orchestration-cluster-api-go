@@ -269,3 +269,53 @@ func TestConfigurationResponsesDecodeWithoutFieldsAddedAfter810(t *testing.T) {
 		t.Fatal("canLogout predates 8.10 and must stay required")
 	}
 }
+
+// Issue #458: a property the spec dates after its operation (x-properties-added-in-version)
+// may be missing from an older server's response. It must decode, read as absent rather
+// than as an invented zero value, and stay out of the re-encoded JSON.
+func TestVersionAddedPropertyAbsentIsDistinguishable(t *testing.T) {
+	body := `{"username":"demo","displayName":"Demo","email":null,"authorizedComponents":[],"tenants":[],"groups":[],"roles":[],"salesPlanType":null,"c8Links":{},"canLogout":true}`
+	var u camundaapi.CamundaUserResult
+	if err := json.Unmarshal([]byte(body), &u); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if u.HasIsAnonymous() {
+		t.Fatal("HasIsAnonymous must be false when the server omitted isAnonymous")
+	}
+	if _, ok := u.GetIsAnonymousOk(); ok {
+		t.Fatal("GetIsAnonymousOk must report the omitted isAnonymous as unset")
+	}
+	out, err := json.Marshal(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	_ = json.Unmarshal(out, &m)
+	if _, ok := m["isAnonymous"]; ok {
+		t.Fatalf("re-encoded response must not invent isAnonymous: %s", out)
+	}
+	u.SetIsAnonymous(false)
+	if !u.HasIsAnonymous() {
+		t.Fatal("SetIsAnonymous must mark the property present")
+	}
+
+	var sent camundaapi.CamundaUserResult
+	if err := json.Unmarshal([]byte(body[:len(body)-1]+`,"isAnonymous":false}`), &sent); err != nil {
+		t.Fatal(err)
+	}
+	if !sent.HasIsAnonymous() {
+		t.Fatal("a sent isAnonymous=false must read as present")
+	}
+	if !camundaapi.NewCamundaUserResultWithDefaults().HasIsAnonymous() {
+		t.Fatal("a value built by the caller has every property present")
+	}
+}
+
+// A required property the spec does not date keeps its presence check.
+func TestUndatedRequiredPropertyStillChecked(t *testing.T) {
+	var u camundaapi.CamundaUserResult
+	err := json.Unmarshal([]byte(`{"isAnonymous":false,"displayName":"Demo","email":null,"authorizedComponents":[],"tenants":[],"groups":[],"roles":[],"salesPlanType":null,"c8Links":{},"canLogout":true}`), &u)
+	if err == nil {
+		t.Fatal("username is not version-marked and must stay required")
+	}
+}

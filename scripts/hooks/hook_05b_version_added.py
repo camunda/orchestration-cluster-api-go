@@ -1,19 +1,24 @@
-"""Hook 05b — tolerate response fields added after the oldest supported server.
+"""Hook 05b — tolerate response fields added after the operation that returns them.
 
-The bundled spec tracks camunda ``main``, ahead of released servers, and records when
-each property appeared: a schema may carry ``x-properties-added-in-version`` entries
-(``{propertyName, addedInVersion | addedInVersionOverride}``). A required response field
-added after ``OLDEST_SUPPORTED_SERVER`` is missing from that server's responses, and the
-generated presence check (``no value given for required property ...``) then fails the
-whole call. This hook drops that check for every such field of every model a response
-reaches, with no hand-maintained list: an absent field decodes to its zero value, the
-same as the spec's null or empty default for data that predates the field.
+The spec records when each property appeared: a schema may carry
+``x-properties-added-in-version`` entries (``{propertyName, addedInVersion |
+addedInVersionOverride}``), and each operation its own ``x-added-in-version``. The oldest
+server that has an operation omits every property added after it, and the generated
+presence check (``no value given for required property ...``) then fails the whole call.
 
-Fields added in ``OLDEST_SUPPORTED_SERVER`` itself or earlier stay required, since every
-supported server sends them. Properties listed on ``allOf`` parents count for the schemas
-that inherit them. Request-only models keep their checks: the SDK builds those itself.
-Generation fails if a listed field is absent from its generated model, so an upstream
-rename or a generator change cannot silently drop the tolerance.
+For every model a response reaches, this hook takes the oldest operation that returns it
+and, for each listed property dated after that operation:
+
+* drops the required-presence check, so a response without it decodes;
+* for a non-pointer, non-``Nullable`` field (which would otherwise read as its zero
+  value, e.g. ``isAnonymous`` as ``false``), records its absence in an unexported
+  bitmask: ``Has<Field>()`` reports it, ``Get<Field>Ok()`` returns ``false``,
+  ``Set<Field>`` clears it, and ``ToMap``/``MarshalJSON`` leave the property out rather
+  than invent a value.
+
+Required properties the spec does not date keep their checks. Request-only models are
+untouched: the SDK builds those itself. Generation fails if a listed field is absent from
+its generated model, so an upstream rename cannot silently drop the tolerance.
 
 Hook 05's lists stay for fields the spec does not date (alpha servers, union-shaped
 models).
@@ -24,10 +29,6 @@ import importlib.util
 import json
 import re
 from pathlib import Path
-
-# The oldest Camunda server this branch's SDK must decode responses from. A stable
-# branch sets its own.
-OLDEST_SUPPORTED_SERVER = "8.10"
 
 EXTENSION = "x-properties-added-in-version"
 _VAR = re.compile(r"var\w+ := _(\w+)\{\}")
@@ -80,13 +81,74 @@ def version_added(schemas: dict) -> dict[str, dict[str, str]]:
     return result
 
 
-def tolerated(spec: dict, response_schemas: set[str], floor: str = OLDEST_SUPPORTED_SERVER) -> dict[str, list[str]]:
-    """Response schema -> wire names added after ``floor``."""
-    limit = _version(floor)
+def _op_floors(spec: dict) -> dict[str, tuple[int, ...]]:
+    """Schema name -> the oldest ``x-added-in-version`` of the operations whose responses
+    reach it. That operation's oldest server is the oldest one the schema is decoded from."""
+    schemas = spec.get("components", {}).get("schemas", {})
+    responses = spec.get("components", {}).get("responses", {})
+    floors: dict[str, tuple[int, ...]] = {}
+    for item in spec.get("paths", {}).values():
+        for op in item.values():
+            if not isinstance(op, dict) or "responses" not in op:
+                continue
+            added = op.get("x-added-in-version")
+            version = _version(str(added)) if added else (0,)
+            todo: set[str] = set()
+            _refs(op["responses"], todo)
+            seen: set[str] = set()
+            stack = list(todo)
+            while stack:
+                name = stack.pop()
+                if name in seen:
+                    continue
+                seen.add(name)
+                node = schemas.get(name, responses.get(name))
+                if node is not None:
+                    nxt: set[str] = set()
+                    _refs(node, nxt)
+                    stack.extend(nxt)
+            for name in seen:
+                if name not in floors or version < floors[name]:
+                    floors[name] = version
+    # A refinement (allOf-extension) is decoded from the same output as its base.
+    grew = True
+    while grew:
+        grew = False
+        for name, node in schemas.items():
+            if not isinstance(node, dict):
+                continue
+            bases: set[str] = set()
+            _refs(node.get("allOf", []), bases)
+            for base in bases:
+                if base in floors and (name not in floors or floors[base] < floors[name]):
+                    floors[name] = floors[base]
+                    grew = True
+    return floors
+
+
+def _refs(node, acc: set[str]) -> None:
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k == "$ref" and isinstance(v, str):
+                acc.add(_ref_name(v))
+            else:
+                _refs(v, acc)
+    elif isinstance(node, list):
+        for v in node:
+            _refs(v, acc)
+
+
+def tolerated(spec: dict, response_schemas: set[str]) -> dict[str, list[str]]:
+    """Response schema -> wire names added after the oldest operation that returns it.
+
+    A schema no dated operation reaches (a refinement only, say) tolerates every listed
+    property: some older server omits each of them."""
+    floors = _op_floors(spec)
     out = {}
     for name, props in version_added(spec.get("components", {}).get("schemas", {})).items():
         if name not in response_schemas:
             continue
+        limit = floors.get(name, (0,))
         newer = sorted(p for p, v in props.items() if v and _version(v) > limit)
         if newer:
             out[name] = newer
@@ -101,6 +163,73 @@ def _response_schemas(spec: dict) -> set[str]:
     return mod.response_schemas(spec)
 
 
+PRESENCE = "versionAddedAbsent"
+
+
+def _field_decl(text: str, wire: str):
+    """(Go name, Go type) of the struct field for ``wire``."""
+    m = re.search(r'^\t(\w+) (\S+) `json:"' + re.escape(wire) + r'(?:,[^"]*)?"[^`]*`', text, re.MULTILINE)
+    return (m.group(1), m.group(2)) if m else None
+
+
+def _track_presence(model: str, text: str, fields: list[tuple[str, str]]) -> str:
+    """Record which of ``fields`` (Go name, wire name) the decoded JSON lacked, so the
+    caller can tell an absent property from its zero value, and leave them out of
+    ``ToMap``/``MarshalJSON`` instead of inventing a value."""
+    if len(fields) > 64:
+        raise RuntimeError(f"hook_05b: {model} tracks {len(fields)} version-added fields, more than 64")
+    # 1. The bitmask. An unexported integer keeps the struct comparable.
+    struct = re.compile(r"^(type " + re.escape(model) + r" struct \{\n)", re.MULTILINE)
+    text, n = struct.subn(
+        r"\1\t// " + PRESENCE + " has bit i set when the decoded response lacked the i-th\n"
+        "\t// property the spec dates after this operation (an older server omits it).\n"
+        "\t" + PRESENCE + " uint64\n",
+        text,
+        count=1,
+    )
+    if n != 1:
+        raise RuntimeError(f"hook_05b: no struct for {model}")
+    # 2. Decoding: mark the missing keys.
+    assign = re.compile(r"^(\t\*o = " + re.escape(model) + r"\(var" + re.escape(model) + r"\)\n)", re.MULTILINE)
+    marks = "".join(
+        f'\tif _, ok := allProperties["{wire}"]; !ok {{\n\t\to.{PRESENCE} |= {1 << i}\n\t}}\n'
+        for i, (_, wire) in enumerate(fields)
+    )
+    text, n = assign.subn(lambda m: m.group(1) + marks, text, count=1)
+    if n != 1 or "allProperties := " not in text:
+        raise RuntimeError(f"hook_05b: unexpected UnmarshalJSON shape in {model}")
+    for i, (go, wire) in enumerate(fields):
+        bit = 1 << i
+        # 3. Has<Field>, GetOk reports absence, Set clears it.
+        if re.search(r"\) Has" + go + r"\(\)", text):
+            raise RuntimeError(f"hook_05b: {model} already has Has{go}")
+        ok = re.compile(
+            r"(func \(o \*" + re.escape(model) + r"\) Get" + go + r"Ok\(\) \([^)]*\) \{\n(?:.*\n)*?\treturn (&?o\." + go + r"), )true\n"
+        )
+        text, n = ok.subn(lambda m: m.group(1) + f"o.{PRESENCE}&{bit} == 0\n", text, count=1)
+        if n != 1:
+            raise RuntimeError(f"hook_05b: unexpected Get{go}Ok in {model}")
+        setter = re.compile(r"(func \(o \*" + re.escape(model) + r"\) Set" + go + r"\(v [^)]*\) \{\n(?:.*\n)*?)\}\n")
+        has = (
+            f"// Has{go} reports whether the server sent {wire}. A server older than the\n"
+            f"// version that added it omits it, and Get{go} then returns the zero value.\n"
+            f"func (o *{model}) Has{go}() bool {{\n\treturn o != nil && o.{PRESENCE}&{bit} == 0\n}}\n\n"
+        )
+        text, n = setter.subn(lambda m: m.group(1) + f"\to.{PRESENCE} &^= {bit}\n}}\n\n" + has, text, count=1)
+        if n != 1:
+            raise RuntimeError(f"hook_05b: unexpected Set{go} in {model}")
+        # 4. Encoding: leave an absent property out.
+        put = re.compile(r'^\ttoSerialize\["' + re.escape(wire) + r'"\] = (.*)\n', re.MULTILINE)
+        text, n = put.subn(
+            lambda m: f"\tif o.{PRESENCE}&{bit} == 0 {{\n\t\ttoSerialize[\"{wire}\"] = {m.group(1)}\n\t}}\n",
+            text,
+            count=1,
+        )
+        if n != 1:
+            raise RuntimeError(f"hook_05b: unexpected ToMap entry for {wire} in {model}")
+    return text
+
+
 def run(ctx) -> None:
     spec = json.loads(Path(ctx["spec_path"]).read_text(encoding="utf-8"))
     wanted = tolerated(spec, _response_schemas(spec))
@@ -109,20 +238,29 @@ def run(ctx) -> None:
         m = _VAR.search(path.read_text(encoding="utf-8"))
         if m:
             models[m.group(1)] = path
-    relaxed = 0
+    relaxed = tracked = 0
     for name, fields in sorted(wanted.items()):
         path = models.get(name)
         if path is None:
             continue  # a schema the generator inlines (no model of its own)
         text = path.read_text(encoding="utf-8")
+        track = []
         for field in fields:
-            if f'json:"{field}"' not in text and f'json:"{field},' not in text:
+            decl = _field_decl(text, field)
+            if decl is None:
                 raise RuntimeError(
-                    f"hook_05b: {path.name} has no field {field!r}, which the spec lists as "
-                    f"added after {OLDEST_SUPPORTED_SERVER}; the model or field was renamed"
+                    f"hook_05b: {path.name} has no field {field!r}, which the spec lists in "
+                    f"{EXTENSION}; the model or field was renamed"
                 )
             line = re.compile(r'^[ \t]*"' + re.escape(field) + r'",[ \t]*\r?\n', re.MULTILINE)
             text, n = line.subn("", text)
             relaxed += n
+            go, typ = decl
+            # Optional (pointer) and Nullable fields already tell absence apart.
+            if not typ.startswith("*") and not typ.startswith("Nullable"):
+                track.append((go, field))
+        if track:
+            text = _track_presence(name, text, track)
+            tracked += len(track)
         path.write_text(text, encoding="utf-8")
-    print(f"    relaxed {relaxed} required check(s) on fields added after {OLDEST_SUPPORTED_SERVER}")
+    print(f"    relaxed {relaxed} required check(s) on version-added fields; tracked presence of {tracked}")
