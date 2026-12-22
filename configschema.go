@@ -79,6 +79,8 @@ var ConfigSchema = []ConfigField{
 
 	{Keys: []string{"CAMUNDA_SDK_HTTP_MAX_IDLE_CONNS"}, Default: "256", Description: "Max idle (keep-alive) HTTP connections across all hosts."},
 	{Keys: []string{"CAMUNDA_SDK_HTTP_MAX_IDLE_CONNS_PER_HOST"}, Default: "256", Description: "Max idle (keep-alive) HTTP connections per host. Size to at least the sum of the workers' max concurrent jobs plus pollers; raise CAMUNDA_SDK_HTTP_MAX_IDLE_CONNS too (or set it to 0), since it caps the idle pool across all hosts."},
+	{Keys: []string{"CAMUNDA_SDK_HTTP_POOL_OVERFLOW"}, Default: "FAIL_FAST", Description: "REST call over the transport pool's in-flight cap (the per-host pool size): FAIL_FAST (fail at once) or BLOCK (wait up to CAMUNDA_SDK_HTTP_POOL_MAX_WAIT_MS)."},
+	{Keys: []string{"CAMUNDA_SDK_HTTP_POOL_MAX_WAIT_MS"}, Default: "0", Description: "With BLOCK, how long a REST call waits for a transport pool slot, in milliseconds."},
 
 	{Keys: []string{"CAMUNDA_WORKER_TIMEOUT"}, Description: "Default job activation timeout, in milliseconds."},
 	{Keys: []string{"CAMUNDA_WORKER_MAX_CONCURRENT_JOBS", "CAMUNDA_WORKER_MAX_JOBS_ACTIVE"}, Description: "Default max concurrently-activated jobs per worker."},

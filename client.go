@@ -47,6 +47,11 @@ type CamundaClient struct {
 	// pool is the SDK-owned base transport, sized from job-worker capacity;
 	// nil when the user supplied WithTransport / WithHTTPClient.
 	pool *sizedTransport
+	// gate is the kernel transport pool every REST attempt is admitted
+	// through; nil with WithHTTPClient.
+	gate       *poolGate
+	poolMu     sync.Mutex
+	poolDemand int
 
 	// cmdRetry and jobCmdRetry are copies of cfg.Retry and cfg.JobCommandRetry
 	// taken when the client is built (see snapshotJobCommandConfig).
@@ -120,9 +125,17 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		return nil, err
 	}
 	var pool *sizedTransport
-	if tr, ok := base.(*http.Transport); ok && cfg.Transport == nil {
-		pool = newSizedTransport(tr, cfg.MaxIdleConnsPinned, cfg.MaxIdleConnsPerHostPinned)
-		base = pool
+	var gate *poolGate
+	if base != nil {
+		// Every REST attempt is admitted through the kernel transport pool;
+		// an SDK-owned transport is also sized from it.
+		gate = newPoolGate(nil, clk, poolCap(cfg), cfg.PoolOverflow, cfg.PoolMaxWait)
+		if tr, ok := base.(*http.Transport); ok && cfg.Transport == nil {
+			pool = newSizedTransport(tr, gate, cfg.MaxIdleConnsPinned, cfg.MaxIdleConnsPerHostPinned)
+			base = pool
+		}
+		gate.base = base
+		base = gate
 	}
 	bp := backpressure.New(backpressureProfile(cfg.BackpressureProfile), clk)
 	// The client is built after the transport chain, which logs through it.
@@ -190,6 +203,7 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 	cc.clock = clk
 	cc.random = rnd
 	cc.pool = pool
+	cc.gate = gate
 	return cc, nil
 }
 

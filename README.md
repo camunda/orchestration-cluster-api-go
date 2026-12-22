@@ -263,6 +263,8 @@ A set, non-empty `CAMUNDA_SDK_*` or `CAMUNDA_JOB_COMMAND_*` variable whose name 
 | `CAMUNDA_FORCE_REST` | — | Force the pure-REST path even when the gateway advertises FALCON. |
 | `CAMUNDA_SDK_HTTP_MAX_IDLE_CONNS` | `256`, grown to fit workers | Max idle (keep-alive) HTTP connections across all hosts. Setting it pins the value. |
 | `CAMUNDA_SDK_HTTP_MAX_IDLE_CONNS_PER_HOST` | `256`, grown to fit workers | Max idle (keep-alive) HTTP connections per host. Setting it pins the value. |
+| `CAMUNDA_SDK_HTTP_POOL_OVERFLOW` | `FAIL_FAST` | A REST call over the transport pool's in-flight cap: `FAIL_FAST` fails it at once with `ErrTransportPoolFull`; `BLOCK` waits for a slot. |
+| `CAMUNDA_SDK_HTTP_POOL_MAX_WAIT_MS` | `0` | With `BLOCK`, how long a call waits for a slot before it fails. |
 
 The SDK never uses `http.DefaultTransport` directly: it clones it and sizes the
 idle-connection pool for job-worker workloads. Go's default pool keeps only 2
@@ -281,10 +283,24 @@ in-flight requests are never disturbed. The pool never shrinks.
 Explicit settings always win: a value set through
 `CAMUNDA_SDK_HTTP_MAX_IDLE_CONNS(_PER_HOST)` or `WithMaxIdleConns(PerHost)` pins
 that limit and turns off automatic growth for it. A transport supplied with
-`WithTransport` / `WithHTTPClient` is never touched. When pinning
+`WithTransport` / `WithHTTPClient` is never resized. When pinning
 `CAMUNDA_SDK_HTTP_MAX_IDLE_CONNS_PER_HOST`, remember that
 `CAMUNDA_SDK_HTTP_MAX_IDLE_CONNS` caps the idle pool across all hosts, so raise
 it too (or set `0` for no global limit).
+
+Every REST call is admitted through the SDK's transport pool (the contract's
+`transport.pool-overflow`, `transport.capacity` and `transport.reuse`). Its
+in-flight cap is the per-host pool size above (grown with your workers even when
+the idle pool is pinned), and the SDK's own transport opens at most that many
+connections per host, so no call waits in `net/http`'s hidden queue. A call over
+the cap fails at once with `ErrTransportPoolFull` (never sent), or with
+`WithPoolOverflow(camunda.PoolOverflowBlock, maxWait)` waits for a slot up to
+`maxWait`. A new connection is opened only when every open one is busy;
+keep-alive reuses the rest. To see where a call spent its time, pass
+`camunda.ContextWithCallTimingObserver(ctx, fn)`: `fn` receives each attempt's
+`Queued` (admission until the request is on the wire) and `Server` (on the wire
+until the response) times. A transport supplied with `WithTransport` is still
+admitted through the pool but not resized; `WithHTTPClient` bypasses it.
 
 For full control, supply your own HTTP plumbing:
 

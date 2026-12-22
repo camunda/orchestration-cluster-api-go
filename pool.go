@@ -1,9 +1,18 @@
 package camunda
 
 import (
+	"context"
+	"fmt"
+	"io"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"sync"
 	"sync/atomic"
+	"time"
+
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
 )
 
 // workerPoolHeadroom is the per-worker connection allowance added on top of
@@ -11,10 +20,303 @@ import (
 // long-poll (or, for a streaming worker, its REST sidecar poll).
 const workerPoolHeadroom = 1
 
+// poolStreamsPerConnection is the streams one connection carries in the
+// kernel's wire capacity. HTTP/1.1 carries one request per connection; an
+// HTTP/2 connection carries more, so counting one is the conservative bound.
+const poolStreamsPerConnection = 1
+
+// PoolOverflow is the transport pool's overflow policy (contract
+// transport.pool-overflow).
+type PoolOverflow int
+
+// Transport pool overflow policies.
+const (
+	// PoolOverflowFailFast fails a call over the cap at once.
+	PoolOverflowFailFast PoolOverflow = iota
+	// PoolOverflowBlock waits in the kernel for a slot, up to the max wait.
+	PoolOverflowBlock
+)
+
+func (o PoolOverflow) String() string {
+	if o == PoolOverflowBlock {
+		return "BLOCK"
+	}
+	return "FAIL_FAST"
+}
+
+func (o PoolOverflow) kernel() contract.Overflow {
+	if o == PoolOverflowBlock {
+		return contract.OverflowBlock
+	}
+	return contract.OverflowFailFast
+}
+
+// CallTiming is one REST attempt's time split (contract Call_Timing): Queued
+// from admission by the transport pool until the request is on the wire,
+// Server from then until the response headers arrived.
+type CallTiming struct {
+	Queued time.Duration
+	Server time.Duration
+}
+
+type callTimingKey struct{}
+
+// ContextWithCallTimingObserver returns a context whose REST calls report each
+// attempt's [CallTiming] to fn once its response (or error) arrived. fn runs
+// on the calling goroutine and must not block.
+func ContextWithCallTimingObserver(ctx context.Context, fn func(CallTiming)) context.Context {
+	return context.WithValue(ctx, callTimingKey{}, fn)
+}
+
+// poolGate admits every REST attempt through the kernel transport pool
+// (contract.TransportPool): admitted in-flight never exceeds the pool's wire
+// capacity, overflow is decided by the kernel, connections opened and closed
+// are reported to it, and each attempt's queued/server time is split by it.
+type poolGate struct {
+	base  http.RoundTripper
+	clock Clock
+
+	mu    sync.Mutex
+	state contract.TransportPool
+	wake  chan struct{}
+	conns map[*poolConn]int // calls in flight per connection
+}
+
+func newPoolGate(base http.RoundTripper, clock Clock, capacity int, overflow PoolOverflow, maxWait time.Duration) *poolGate {
+	return &poolGate{base: base, clock: clock, wake: make(chan struct{}), conns: map[*poolConn]int{},
+		state: contract.NewTransportPool(max(capacity, 1), poolStreamsPerConnection, overflow.kernel(), int(maxWait.Milliseconds()))}
+}
+
+// snapshot returns the kernel state.
+func (g *poolGate) snapshot() contract.TransportPool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.state
+}
+
+// resize re-sizes the pool from a larger cap (Make_Transport_Pool), keeping
+// the live counters, and returns the resulting connection count. It never
+// shrinks.
+func (g *poolGate) resize(capacity int) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if capacity > g.state.Cap {
+		next := contract.NewTransportPool(capacity, g.state.Streams, g.state.Overflow, g.state.MaxWaitMs)
+		next.InFlight, next.Open, next.Lost, next.Orphaned, next.Reconnects = g.state.InFlight, g.state.Open, g.state.Lost, g.state.Orphaned, g.state.Reconnects
+		g.state = next
+		g.broadcastLocked()
+	}
+	return g.state.Connections
+}
+
+func (g *poolGate) broadcastLocked() {
+	close(g.wake)
+	g.wake = make(chan struct{})
+}
+
+// acquire is Pool_Acquire, waiting in the kernel while it answers Wait.
+func (g *poolGate) acquire(ctx context.Context) error {
+	start := g.clock.Now()
+	for {
+		g.mu.Lock()
+		waited := int(g.clock.Now().Sub(start).Milliseconds())
+		adm, _, next := g.state.Acquire(waited)
+		switch adm {
+		case contract.Admitted:
+			g.state = next
+			g.mu.Unlock()
+			return nil
+		case contract.AdmissionRejected:
+			limit, ov := g.state.Cap, g.state.Overflow
+			g.mu.Unlock()
+			if ov == contract.OverflowBlock {
+				return fmt.Errorf("%w (cap %d, waited %d ms)", ErrTransportPoolFull, limit, waited)
+			}
+			return fmt.Errorf("%w (cap %d)", ErrTransportPoolFull, limit)
+		}
+		wake, remaining := g.wake, time.Duration(g.state.MaxWaitMs-waited)*time.Millisecond
+		g.mu.Unlock()
+		select {
+		case <-wake:
+		case <-g.clock.After(max(remaining, time.Millisecond)):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+// release is Pool_Release.
+func (g *poolGate) release(pc *poolConn) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	closed := false
+	if pc != nil {
+		closed = pc.closed.Load()
+		if n, ok := g.conns[pc]; ok {
+			if n <= 1 {
+				delete(g.conns, pc)
+			} else {
+				g.conns[pc] = n - 1
+			}
+		}
+	}
+	g.state = g.state.Release(closed)
+	g.broadcastLocked()
+}
+
+// connectionClosed is Pool_Connection_Closed.
+func (g *poolGate) connectionClosed(pc *poolConn) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.state = g.state.ConnectionClosed(g.conns[pc])
+	g.broadcastLocked()
+}
+
+func (g *poolGate) gotConn(pc *poolConn) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !pc.closed.Load() {
+		g.conns[pc]++
+	}
+}
+
+// RoundTrip implements http.RoundTripper.
+func (g *poolGate) RoundTrip(req *http.Request) (*http.Response, error) {
+	if err := g.acquire(req.Context()); err != nil {
+		// Nothing was written: a not-sent failure.
+		return nil, retry.MarkPreSend(err)
+	}
+	admittedAt := g.clock.Now()
+	var (
+		mu     sync.Mutex
+		conn   *poolConn
+		sentAt time.Time
+	)
+	trace := &httptrace.ClientTrace{
+		GotConn: func(info httptrace.GotConnInfo) {
+			if pc := asPoolConn(info.Conn); pc != nil {
+				g.gotConn(pc)
+				mu.Lock()
+				conn = pc
+				mu.Unlock()
+			}
+		},
+		WroteRequest: func(httptrace.WroteRequestInfo) {
+			mu.Lock()
+			if sentAt.IsZero() {
+				sentAt = g.clock.Now()
+			}
+			mu.Unlock()
+		},
+	}
+	var once sync.Once
+	done := func() {
+		once.Do(func() {
+			mu.Lock()
+			pc := conn
+			mu.Unlock()
+			g.release(pc)
+		})
+	}
+	resp, err := g.base.RoundTrip(req.WithContext(httptrace.WithClientTrace(req.Context(), trace)))
+	if fn, ok := req.Context().Value(callTimingKey{}).(func(CallTiming)); ok && fn != nil {
+		respondedAt := g.clock.Now()
+		mu.Lock()
+		sent := sentAt
+		mu.Unlock()
+		if sent.IsZero() {
+			sent = respondedAt // never on the wire: all of it was queued
+		}
+		t := contract.SplitTiming(0, int(sent.Sub(admittedAt).Milliseconds()), int(respondedAt.Sub(admittedAt).Milliseconds()))
+		fn(CallTiming{Queued: time.Duration(t.QueuedMs) * time.Millisecond, Server: time.Duration(t.ServerMs) * time.Millisecond})
+	}
+	if err != nil || resp == nil || resp.Body == nil || resp.Body == http.NoBody {
+		done()
+		return resp, err
+	}
+	// The connection stays busy until the body is consumed or closed.
+	resp.Body = &releasingBody{ReadCloser: resp.Body, done: done}
+	return resp, nil
+}
+
+// CloseIdleConnections forwards to the base.
+func (g *poolGate) CloseIdleConnections() {
+	if c, ok := g.base.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
+}
+
+// releasingBody releases the pool slot at EOF or Close, whichever is first.
+type releasingBody struct {
+	io.ReadCloser
+	done func()
+}
+
+func (b *releasingBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err == io.EOF {
+		b.done()
+	}
+	return n, err
+}
+
+func (b *releasingBody) Close() error {
+	err := b.ReadCloser.Close()
+	b.done()
+	return err
+}
+
+// poolConn is a dialed connection that reports its close to the kernel.
+type poolConn struct {
+	net.Conn
+	gate   *poolGate
+	closed atomic.Bool
+}
+
+func (c *poolConn) Close() error {
+	err := c.Conn.Close()
+	if c.closed.CompareAndSwap(false, true) {
+		c.gate.connectionClosed(c)
+	}
+	return err
+}
+
+func asPoolConn(c net.Conn) *poolConn {
+	for c != nil {
+		if pc, ok := c.(*poolConn); ok {
+			return pc
+		}
+		u, ok := c.(interface{ NetConn() net.Conn })
+		if !ok {
+			return nil
+		}
+		c = u.NetConn()
+	}
+	return nil
+}
+
+// trackConnections makes tr report the connections it dials to the gate.
+func (g *poolGate) trackConnections(tr *http.Transport) {
+	dial := tr.DialContext
+	if dial == nil {
+		dial = (&net.Dialer{}).DialContext
+	}
+	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		c, err := dial(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		return &poolConn{Conn: c, gate: g}, nil
+	}
+}
+
 // sizedTransport is the SDK-owned base RoundTripper. It wraps the SDK's own
 // *http.Transport and grows its idle-connection pool to cover the in-flight
 // capacity of the client's job workers
-// (camunda/orchestration-cluster-api-go#196).
+// (camunda/orchestration-cluster-api-go#196). Its connection limit per host is
+// the kernel transport pool's connection count (Pool_Size_For its cap), so the
+// HTTP library never opens more connections than the kernel sized, and its
+// dialed connections report their close to the kernel.
 //
 // http.Transport fields must not be mutated while the transport is in use, so
 // growing swaps in a resized clone atomically. Requests already in flight finish
@@ -25,13 +327,14 @@ type sizedTransport struct {
 	cur atomic.Pointer[http.Transport]
 
 	mu               sync.Mutex
-	demand           int // sum over workers of MaxConcurrentJobs + headroom
 	fixedIdle        bool
 	fixedIdlePerHost bool
 }
 
-func newSizedTransport(tr *http.Transport, fixedIdle, fixedIdlePerHost bool) *sizedTransport {
+func newSizedTransport(tr *http.Transport, gate *poolGate, fixedIdle, fixedIdlePerHost bool) *sizedTransport {
 	s := &sizedTransport{fixedIdle: fixedIdle, fixedIdlePerHost: fixedIdlePerHost}
+	gate.trackConnections(tr)
+	tr.MaxConnsPerHost = gate.snapshot().Connections
 	s.cur.Store(tr)
 	return s
 }
@@ -51,36 +354,53 @@ func (s *sizedTransport) transport() *http.Transport {
 	return s.cur.Load()
 }
 
-// addWorker registers a worker's in-flight capacity and grows the pool when
-// the total exceeds the current (non-explicit) pool size. It never shrinks.
-func (s *sizedTransport) addWorker(maxConcurrent int) {
-	if maxConcurrent < 1 {
-		maxConcurrent = 1
-	}
+// grow sizes the pool for demand in-flight calls and conns connections. It
+// never shrinks.
+func (s *sizedTransport) grow(demand, conns int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.demand += maxConcurrent + workerPoolHeadroom
 	old := s.cur.Load()
 	idle, perHost := old.MaxIdleConns, old.MaxIdleConnsPerHost
-	if !s.fixedIdle && idle != 0 && idle < s.demand {
-		idle = s.demand // 0 means unlimited; never lower that
+	if !s.fixedIdle && idle != 0 && idle < demand {
+		idle = demand // 0 means unlimited; never lower that
 	}
-	if !s.fixedIdlePerHost && perHost < s.demand {
-		perHost = s.demand
+	if !s.fixedIdlePerHost && perHost < demand {
+		perHost = demand
 	}
-	if idle == old.MaxIdleConns && perHost == old.MaxIdleConnsPerHost {
+	if idle == old.MaxIdleConns && perHost == old.MaxIdleConnsPerHost && conns == old.MaxConnsPerHost {
 		return
 	}
 	next := old.Clone()
-	next.MaxIdleConns, next.MaxIdleConnsPerHost = idle, perHost
+	next.MaxIdleConns, next.MaxIdleConnsPerHost, next.MaxConnsPerHost = idle, perHost, conns
 	s.cur.Store(next)
 	old.CloseIdleConnections()
 }
 
-// registerWorkerCapacity grows the SDK-owned connection pool for a new worker.
-// It is a no-op when the user supplied the HTTP plumbing.
+// poolCap is the kernel transport pool's initial in-flight cap: the per-host
+// pool size, or the SDK default when that is 0 (Go's "default idle" value,
+// which does not limit connections).
+func poolCap(cfg *Config) int {
+	if cfg.MaxIdleConnsPerHost > 0 {
+		return cfg.MaxIdleConnsPerHost
+	}
+	return defaultMaxIdleConnsPerHost
+}
+
+// registerWorkerCapacity grows the kernel transport pool (and, when the SDK
+// owns it, the HTTP connection pool) for a new worker, so its in-flight jobs
+// and poll fit under the cap.
 func (c *CamundaClient) registerWorkerCapacity(maxConcurrent int) {
+	if c.gate == nil {
+		return
+	}
+	if maxConcurrent < 1 {
+		maxConcurrent = 1
+	}
+	c.poolMu.Lock()
+	defer c.poolMu.Unlock()
+	c.poolDemand += maxConcurrent + workerPoolHeadroom
+	conns := c.gate.resize(c.poolDemand)
 	if c.pool != nil {
-		c.pool.addWorker(maxConcurrent)
+		c.pool.grow(c.poolDemand, conns)
 	}
 }

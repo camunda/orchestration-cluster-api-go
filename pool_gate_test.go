@@ -1,0 +1,246 @@
+package camunda
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// blockingServer answers every request once release is closed, counting the
+// peak in flight and the distinct connections used.
+type blockingServer struct {
+	*httptest.Server
+	release  chan struct{}
+	inFlight atomic.Int32
+	peak     atomic.Int32
+	arrived  chan struct{}
+	mu       sync.Mutex
+	conns    map[string]bool
+}
+
+func newBlockingServer(t *testing.T, block bool) *blockingServer {
+	s := &blockingServer{release: make(chan struct{}), arrived: make(chan struct{}, 1024), conns: map[string]bool{}}
+	if !block {
+		close(s.release)
+	}
+	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		s.conns[r.RemoteAddr] = true
+		s.mu.Unlock()
+		n := s.inFlight.Add(1)
+		for {
+			p := s.peak.Load()
+			if n <= p || s.peak.CompareAndSwap(p, n) {
+				break
+			}
+		}
+		s.arrived <- struct{}{}
+		<-s.release
+		s.inFlight.Add(-1)
+		_, _ = io.WriteString(w, "ok")
+	}))
+	t.Cleanup(s.Close)
+	return s
+}
+
+func (s *blockingServer) connCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.conns)
+}
+
+func gateClient(t *testing.T, overflow PoolOverflow, maxWait time.Duration, capacity int) (*CamundaClient, *http.Client) {
+	t.Helper()
+	c := newPoolTestClient(t, map[string]string{}, WithMaxIdleConnsPerHost(capacity), WithPoolOverflow(overflow, maxWait))
+	if c.gate == nil {
+		t.Fatal("REST calls must be admitted through the kernel transport pool")
+	}
+	return c, &http.Client{Transport: c.gate}
+}
+
+func get(hc *http.Client, ctx context.Context, url string) error {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	resp, err := hc.Do(req)
+	if err != nil {
+		return err
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return resp.Body.Close()
+}
+
+// TestPoolGateFailFastOverCap pins transport.pool-overflow (FAIL_FAST): the
+// wire never sees more than the cap, and a call over it fails at once, unsent.
+func TestPoolGateFailFastOverCap(t *testing.T) {
+	srv := newBlockingServer(t, true)
+	c, hc := gateClient(t, PoolOverflowFailFast, 0, 4)
+	if got := c.pool.transport().MaxConnsPerHost; got != 4 {
+		t.Fatalf("MaxConnsPerHost = %d, want the kernel's connection count 4", got)
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, 4)
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() { defer wg.Done(); errs <- get(hc, context.Background(), srv.URL) }()
+	}
+	for i := 0; i < 4; i++ {
+		<-srv.arrived
+	}
+	if err := get(hc, context.Background(), srv.URL); !errors.Is(err, ErrTransportPoolFull) {
+		t.Fatalf("call over cap: err = %v, want ErrTransportPoolFull", err)
+	}
+	close(srv.release)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Errorf("admitted call failed: %v", err)
+		}
+	}
+	if p := srv.peak.Load(); p > 4 {
+		t.Errorf("peak on the wire = %d, want <= cap 4", p)
+	}
+	if st := c.gate.snapshot(); st.InFlight != 0 {
+		t.Errorf("in flight after all calls = %d, want 0", st.InFlight)
+	}
+}
+
+// TestPoolGateBlockWaitsForSlot pins BLOCK: a call over the cap waits in the
+// kernel and is admitted once a slot frees, and is rejected after maxWait.
+func TestPoolGateBlockWaitsForSlot(t *testing.T) {
+	srv := newBlockingServer(t, true)
+	_, hc := gateClient(t, PoolOverflowBlock, 5*time.Second, 2)
+	var wg sync.WaitGroup
+	for i := 0; i < 5; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := get(hc, context.Background(), srv.URL); err != nil {
+				t.Errorf("blocked call failed: %v", err)
+			}
+		}()
+	}
+	for i := 0; i < 2; i++ {
+		<-srv.arrived
+	}
+	select {
+	case <-srv.arrived:
+		t.Fatal("a third call reached the wire over cap 2")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(srv.release)
+	wg.Wait()
+	if p := srv.peak.Load(); p > 2 {
+		t.Errorf("peak = %d, want <= 2", p)
+	}
+
+	srv2 := newBlockingServer(t, true)
+	_, hc2 := gateClient(t, PoolOverflowBlock, 50*time.Millisecond, 1)
+	go func() { _ = get(hc2, context.Background(), srv2.URL) }()
+	<-srv2.arrived
+	start := time.Now()
+	err := get(hc2, context.Background(), srv2.URL)
+	if !errors.Is(err, ErrTransportPoolFull) {
+		t.Fatalf("err = %v, want ErrTransportPoolFull after maxWait", err)
+	}
+	if time.Since(start) < 50*time.Millisecond {
+		t.Errorf("rejected before maxWait")
+	}
+	close(srv2.release)
+}
+
+// TestPoolGateReusesConnections pins transport.reuse: sequential calls reuse
+// one keep-alive connection, and the kernel saw one connection opened.
+func TestPoolGateReusesConnections(t *testing.T) {
+	srv := newBlockingServer(t, false)
+	c, hc := gateClient(t, PoolOverflowFailFast, 0, 8)
+	for i := 0; i < 20; i++ {
+		if err := get(hc, context.Background(), srv.URL); err != nil {
+			t.Fatal(err)
+		}
+		<-srv.arrived
+	}
+	if n := srv.connCount(); n != 1 {
+		t.Errorf("connections = %d, want 1 (keep-alive reuse)", n)
+	}
+	st := c.gate.snapshot()
+	if st.Open != 1 || st.InFlight != 0 {
+		t.Errorf("kernel open=%d inFlight=%d, want 1/0", st.Open, st.InFlight)
+	}
+	c.pool.CloseIdleConnections()
+	if st := c.gate.snapshot(); st.Open != 0 || st.Lost != 1 {
+		t.Errorf("after close: open=%d lost=%d, want 0/1", st.Open, st.Lost)
+	}
+	if err := get(hc, context.Background(), srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	if st := c.gate.snapshot(); st.Reconnects != 1 {
+		t.Errorf("reconnects = %d, want 1", st.Reconnects)
+	}
+}
+
+// TestPoolGateReportsCallTiming pins Call_Timing: queued and server time are
+// reported apart.
+func TestPoolGateReportsCallTiming(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(30 * time.Millisecond)
+	}))
+	defer srv.Close()
+	_, hc := gateClient(t, PoolOverflowFailFast, 0, 4)
+	var got []CallTiming
+	ctx := ContextWithCallTimingObserver(context.Background(), func(ct CallTiming) { got = append(got, ct) })
+	if err := get(hc, ctx, srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("timings = %d, want 1", len(got))
+	}
+	if got[0].Server < 30*time.Millisecond || got[0].Queued < 0 || got[0].Queued > got[0].Server {
+		t.Errorf("timing = %+v, want server >= 30ms and a small queued time", got[0])
+	}
+}
+
+// TestPoolGateGrowsWithWorkers: worker capacity raises the kernel cap and the
+// library's connection limit with it, even when the idle pool is pinned.
+func TestPoolGateGrowsWithWorkers(t *testing.T) {
+	c := newPoolTestClient(t, map[string]string{}, WithMaxIdleConnsPerHost(16))
+	c.NewJobWorker("t", noopHandler, WithMaxConcurrentJobs(99))
+	if st := c.gate.snapshot(); st.Cap != 100 || st.Connections != 100 {
+		t.Errorf("kernel cap/connections = %d/%d, want 100/100", st.Cap, st.Connections)
+	}
+	if got := c.pool.transport().MaxConnsPerHost; got != 100 {
+		t.Errorf("MaxConnsPerHost = %d, want 100", got)
+	}
+}
+
+func TestPoolGateUserTransportAdmitted(t *testing.T) {
+	c := newPoolTestClient(t, map[string]string{}, WithTransport(poolTestRT{}))
+	if c.gate == nil {
+		t.Fatal("a user transport is still admitted through the kernel")
+	}
+	c.NewJobWorker("t", noopHandler, WithMaxConcurrentJobs(1000))
+	if st := c.gate.snapshot(); st.Cap != 1001 {
+		t.Errorf("cap = %d, want 1001", st.Cap)
+	}
+}
+
+func TestPoolOverflowEnv(t *testing.T) {
+	cfg, err := loadConfig(envFrom(map[string]string{"CAMUNDA_SDK_HTTP_POOL_OVERFLOW": "block", "CAMUNDA_SDK_HTTP_POOL_MAX_WAIT_MS": "250"}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PoolOverflow != PoolOverflowBlock || cfg.PoolMaxWait != 250*time.Millisecond {
+		t.Errorf("got %v/%v", cfg.PoolOverflow, cfg.PoolMaxWait)
+	}
+	if _, err := loadConfig(envFrom(map[string]string{"CAMUNDA_SDK_HTTP_POOL_OVERFLOW": "drop"}), nil); !errors.Is(err, ErrConfig) {
+		t.Errorf("bad overflow: err = %v", err)
+	}
+}
+
+var _ net.Conn = (*poolConn)(nil)
