@@ -249,7 +249,9 @@ func (o ProcessInstanceSequenceFlowResult) ToMap() (map[string]interface{}, erro
 	toSerialize := map[string]interface{}{}
 	toSerialize["sequenceFlowId"] = o.SequenceFlowId
 	toSerialize["processInstanceKey"] = o.ProcessInstanceKey
-	toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	if o.RootProcessInstanceKey.IsSet() {
+		toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	}
 	toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey.Get()
 	toSerialize["processDefinitionId"] = o.ProcessDefinitionId.Get()
 	toSerialize["elementId"] = o.ElementId
@@ -264,7 +266,6 @@ func (o *ProcessInstanceSequenceFlowResult) UnmarshalJSON(data []byte) (err erro
 	requiredProperties := []string{
 		"sequenceFlowId",
 		"processInstanceKey",
-		"rootProcessInstanceKey",
 		"processDefinitionKey",
 		"processDefinitionId",
 		"elementId",

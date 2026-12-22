@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the Partition type satisfies the MappedNullable interface at compile time
@@ -21,6 +22,9 @@ var _ MappedNullable = &Partition{}
 
 // Partition Provides information on a partition within a broker node.
 type Partition struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// The unique ID of this partition.
 	PartitionId int32 `json:"partitionId"`
 	// Describes the Raft role of the broker for a given partition.
@@ -70,12 +74,19 @@ func (o *Partition) GetPartitionIdOk() (*int32, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.PartitionId, true
+	return &o.PartitionId, o.versionAddedPresent(2, o.PartitionId)
 }
 
 // SetPartitionId sets field value
 func (o *Partition) SetPartitionId(v int32) {
 	o.PartitionId = v
+	o.versionAddedAbsent &^= 2
+}
+
+// HasPartitionId reports whether the server sent partitionId. A server older than the
+// version that added it omits it, and GetPartitionId then returns the zero value.
+func (o *Partition) HasPartitionId() bool {
+	return o != nil && o.versionAddedPresent(2, o.PartitionId)
 }
 
 // GetRole returns the Role field value
@@ -94,12 +105,19 @@ func (o *Partition) GetRoleOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Role, true
+	return &o.Role, o.versionAddedPresent(4, o.Role)
 }
 
 // SetRole sets field value
 func (o *Partition) SetRole(v string) {
 	o.Role = v
+	o.versionAddedAbsent &^= 4
+}
+
+// HasRole reports whether the server sent role. A server older than the
+// version that added it omits it, and GetRole then returns the zero value.
+func (o *Partition) HasRole() bool {
+	return o != nil && o.versionAddedPresent(4, o.Role)
 }
 
 // GetHealth returns the Health field value
@@ -118,12 +136,19 @@ func (o *Partition) GetHealthOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Health, true
+	return &o.Health, o.versionAddedPresent(1, o.Health)
 }
 
 // SetHealth sets field value
 func (o *Partition) SetHealth(v string) {
 	o.Health = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasHealth reports whether the server sent health. A server older than the
+// version that added it omits it, and GetHealth then returns the zero value.
+func (o *Partition) HasHealth() bool {
+	return o != nil && o.versionAddedPresent(1, o.Health)
 }
 
 // GetState returns the State field value
@@ -142,12 +167,19 @@ func (o *Partition) GetStateOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.State, true
+	return &o.State, o.versionAddedPresent(8, o.State)
 }
 
 // SetState sets field value
 func (o *Partition) SetState(v string) {
 	o.State = v
+	o.versionAddedAbsent &^= 8
+}
+
+// HasState reports whether the server sent state. A server older than the
+// version that added it omits it, and GetState then returns the zero value.
+func (o *Partition) HasState() bool {
+	return o != nil && o.versionAddedPresent(8, o.State)
 }
 
 func (o Partition) MarshalJSON() ([]byte, error) {
@@ -160,10 +192,18 @@ func (o Partition) MarshalJSON() ([]byte, error) {
 
 func (o Partition) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["partitionId"] = o.PartitionId
-	toSerialize["role"] = o.Role
-	toSerialize["health"] = o.Health
-	toSerialize["state"] = o.State
+	if o.versionAddedPresent(2, o.PartitionId) {
+		toSerialize["partitionId"] = o.PartitionId
+	}
+	if o.versionAddedPresent(4, o.Role) {
+		toSerialize["role"] = o.Role
+	}
+	if o.versionAddedPresent(1, o.Health) {
+		toSerialize["health"] = o.Health
+	}
+	if o.versionAddedPresent(8, o.State) {
+		toSerialize["state"] = o.State
+	}
 	return toSerialize, nil
 }
 
@@ -171,12 +211,7 @@ func (o *Partition) UnmarshalJSON(data []byte) (err error) {
 	// This validates that all required properties are included in the JSON object
 	// by unmarshalling the object into a generic map with string keys and checking
 	// that every required field exists as a key in the generic map.
-	requiredProperties := []string{
-		"partitionId",
-		"role",
-		"health",
-		"state",
-	}
+	requiredProperties := []string{}
 
 	allProperties := make(map[string]interface{})
 
@@ -202,6 +237,18 @@ func (o *Partition) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = Partition(varPartition)
+	if _, ok := allProperties["health"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
+	if _, ok := allProperties["partitionId"]; !ok {
+		o.versionAddedAbsent |= 2
+	}
+	if _, ok := allProperties["role"]; !ok {
+		o.versionAddedAbsent |= 4
+	}
+	if _, ok := allProperties["state"]; !ok {
+		o.versionAddedAbsent |= 8
+	}
 
 	return err
 }
@@ -240,4 +287,10 @@ func (v NullablePartition) MarshalJSON() ([]byte, error) {
 func (v *NullablePartition) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *Partition) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

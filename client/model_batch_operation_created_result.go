@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the BatchOperationCreatedResult type satisfies the MappedNullable interface at compile time
@@ -21,6 +22,9 @@ var _ MappedNullable = &BatchOperationCreatedResult{}
 
 // BatchOperationCreatedResult The created batch operation.
 type BatchOperationCreatedResult struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// Key of the batch operation.
 	BatchOperationKey  BatchOperationKey      `json:"batchOperationKey"`
 	BatchOperationType BatchOperationTypeEnum `json:"batchOperationType"`
@@ -63,12 +67,19 @@ func (o *BatchOperationCreatedResult) GetBatchOperationKeyOk() (*BatchOperationK
 	if o == nil {
 		return nil, false
 	}
-	return &o.BatchOperationKey, true
+	return &o.BatchOperationKey, o.versionAddedPresent(1, o.BatchOperationKey)
 }
 
 // SetBatchOperationKey sets field value
 func (o *BatchOperationCreatedResult) SetBatchOperationKey(v BatchOperationKey) {
 	o.BatchOperationKey = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasBatchOperationKey reports whether the server sent batchOperationKey. A server older than the
+// version that added it omits it, and GetBatchOperationKey then returns the zero value.
+func (o *BatchOperationCreatedResult) HasBatchOperationKey() bool {
+	return o != nil && o.versionAddedPresent(1, o.BatchOperationKey)
 }
 
 // GetBatchOperationType returns the BatchOperationType field value
@@ -87,12 +98,19 @@ func (o *BatchOperationCreatedResult) GetBatchOperationTypeOk() (*BatchOperation
 	if o == nil {
 		return nil, false
 	}
-	return &o.BatchOperationType, true
+	return &o.BatchOperationType, o.versionAddedPresent(2, o.BatchOperationType)
 }
 
 // SetBatchOperationType sets field value
 func (o *BatchOperationCreatedResult) SetBatchOperationType(v BatchOperationTypeEnum) {
 	o.BatchOperationType = v
+	o.versionAddedAbsent &^= 2
+}
+
+// HasBatchOperationType reports whether the server sent batchOperationType. A server older than the
+// version that added it omits it, and GetBatchOperationType then returns the zero value.
+func (o *BatchOperationCreatedResult) HasBatchOperationType() bool {
+	return o != nil && o.versionAddedPresent(2, o.BatchOperationType)
 }
 
 func (o BatchOperationCreatedResult) MarshalJSON() ([]byte, error) {
@@ -105,8 +123,12 @@ func (o BatchOperationCreatedResult) MarshalJSON() ([]byte, error) {
 
 func (o BatchOperationCreatedResult) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["batchOperationKey"] = o.BatchOperationKey
-	toSerialize["batchOperationType"] = o.BatchOperationType
+	if o.versionAddedPresent(1, o.BatchOperationKey) {
+		toSerialize["batchOperationKey"] = o.BatchOperationKey
+	}
+	if o.versionAddedPresent(2, o.BatchOperationType) {
+		toSerialize["batchOperationType"] = o.BatchOperationType
+	}
 	return toSerialize, nil
 }
 
@@ -114,10 +136,7 @@ func (o *BatchOperationCreatedResult) UnmarshalJSON(data []byte) (err error) {
 	// This validates that all required properties are included in the JSON object
 	// by unmarshalling the object into a generic map with string keys and checking
 	// that every required field exists as a key in the generic map.
-	requiredProperties := []string{
-		"batchOperationKey",
-		"batchOperationType",
-	}
+	requiredProperties := []string{}
 
 	allProperties := make(map[string]interface{})
 
@@ -143,6 +162,12 @@ func (o *BatchOperationCreatedResult) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = BatchOperationCreatedResult(varBatchOperationCreatedResult)
+	if _, ok := allProperties["batchOperationKey"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
+	if _, ok := allProperties["batchOperationType"]; !ok {
+		o.versionAddedAbsent |= 2
+	}
 
 	return err
 }
@@ -181,4 +206,10 @@ func (v NullableBatchOperationCreatedResult) MarshalJSON() ([]byte, error) {
 func (v *NullableBatchOperationCreatedResult) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *BatchOperationCreatedResult) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the ExpressionEvaluationResult type satisfies the MappedNullable interface at compile time
@@ -21,6 +22,9 @@ var _ MappedNullable = &ExpressionEvaluationResult{}
 
 // ExpressionEvaluationResult struct for ExpressionEvaluationResult
 type ExpressionEvaluationResult struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// The evaluated expression
 	Expression string `json:"expression"`
 	// The result value. Its type can vary.
@@ -144,12 +148,19 @@ func (o *ExpressionEvaluationResult) GetReferencedSecretsOk() ([]ExpressionSecre
 	if o == nil {
 		return nil, false
 	}
-	return o.ReferencedSecrets, true
+	return o.ReferencedSecrets, o.versionAddedPresent(1, o.ReferencedSecrets)
 }
 
 // SetReferencedSecrets sets field value
 func (o *ExpressionEvaluationResult) SetReferencedSecrets(v []ExpressionSecretReferenceItem) {
 	o.ReferencedSecrets = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasReferencedSecrets reports whether the server sent referencedSecrets. A server older than the
+// version that added it omits it, and GetReferencedSecrets then returns the zero value.
+func (o *ExpressionEvaluationResult) HasReferencedSecrets() bool {
+	return o != nil && o.versionAddedPresent(1, o.ReferencedSecrets)
 }
 
 func (o ExpressionEvaluationResult) MarshalJSON() ([]byte, error) {
@@ -167,7 +178,9 @@ func (o ExpressionEvaluationResult) ToMap() (map[string]interface{}, error) {
 		toSerialize["result"] = o.Result
 	}
 	toSerialize["warnings"] = o.Warnings
-	toSerialize["referencedSecrets"] = o.ReferencedSecrets
+	if o.versionAddedPresent(1, o.ReferencedSecrets) {
+		toSerialize["referencedSecrets"] = o.ReferencedSecrets
+	}
 	return toSerialize, nil
 }
 
@@ -179,7 +192,6 @@ func (o *ExpressionEvaluationResult) UnmarshalJSON(data []byte) (err error) {
 		"expression",
 		"result",
 		"warnings",
-		"referencedSecrets",
 	}
 
 	allProperties := make(map[string]interface{})
@@ -206,6 +218,9 @@ func (o *ExpressionEvaluationResult) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = ExpressionEvaluationResult(varExpressionEvaluationResult)
+	if _, ok := allProperties["referencedSecrets"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
 
 	return err
 }
@@ -244,4 +259,10 @@ func (v NullableExpressionEvaluationResult) MarshalJSON() ([]byte, error) {
 func (v *NullableExpressionEvaluationResult) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *ExpressionEvaluationResult) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

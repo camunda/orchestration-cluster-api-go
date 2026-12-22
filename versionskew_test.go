@@ -269,3 +269,133 @@ func TestConfigurationResponsesDecodeWithoutFieldsAddedAfter810(t *testing.T) {
 		t.Fatal("canLogout predates 8.10 and must stay required")
 	}
 }
+
+// Issue #458: a property the spec dates after its operation (x-properties-added-in-version)
+// may be missing from an older server's response. It must decode, read as absent rather
+// than as an invented zero value, and stay out of the re-encoded JSON.
+func TestVersionAddedPropertyAbsentIsDistinguishable(t *testing.T) {
+	body := `{"username":"demo","displayName":"Demo","email":null,"authorizedComponents":[],"tenants":[],"groups":[],"roles":[],"salesPlanType":null,"c8Links":{},"canLogout":true}`
+	var u camundaapi.CamundaUserResult
+	if err := json.Unmarshal([]byte(body), &u); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if u.HasIsAnonymous() {
+		t.Fatal("HasIsAnonymous must be false when the server omitted isAnonymous")
+	}
+	if _, ok := u.GetIsAnonymousOk(); ok {
+		t.Fatal("GetIsAnonymousOk must report the omitted isAnonymous as unset")
+	}
+	out, err := json.Marshal(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	_ = json.Unmarshal(out, &m)
+	if _, ok := m["isAnonymous"]; ok {
+		t.Fatalf("re-encoded response must not invent isAnonymous: %s", out)
+	}
+	u.SetIsAnonymous(false)
+	if !u.HasIsAnonymous() {
+		t.Fatal("SetIsAnonymous must mark the property present")
+	}
+
+	var sent camundaapi.CamundaUserResult
+	if err := json.Unmarshal([]byte(body[:len(body)-1]+`,"isAnonymous":false}`), &sent); err != nil {
+		t.Fatal(err)
+	}
+	if !sent.HasIsAnonymous() {
+		t.Fatal("a sent isAnonymous=false must read as present")
+	}
+	if !camundaapi.NewCamundaUserResultWithDefaults().HasIsAnonymous() {
+		t.Fatal("a value built by the caller has every property present")
+	}
+}
+
+// A required property the spec does not date keeps its presence check.
+func TestUndatedRequiredPropertyStillChecked(t *testing.T) {
+	var u camundaapi.CamundaUserResult
+	err := json.Unmarshal([]byte(`{"isAnonymous":false,"displayName":"Demo","email":null,"authorizedComponents":[],"tenants":[],"groups":[],"roles":[],"salesPlanType":null,"c8Links":{},"canLogout":true}`), &u)
+	if err == nil {
+		t.Fatal("username is not version-marked and must stay required")
+	}
+}
+
+// TestToleratedNullableFieldsRoundTripAsOmitted guards that a version-added Nullable
+// field an older server omits re-marshals as omitted, not as an explicit null.
+func TestToleratedNullableFieldsRoundTripAsOmitted(t *testing.T) {
+	var page camundaapi.SearchQueryPageResponse
+	if err := json.Unmarshal([]byte(`{"totalItems":0,"hasMoreTotalItems":false}`), &page); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	out, err := json.Marshal(page)
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(out, &raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"startCursor", "endCursor"} {
+		if _, ok := raw[k]; ok {
+			t.Errorf("%s re-marshalled although the server omitted it: %s", k, out)
+		}
+	}
+	var again camundaapi.SearchQueryPageResponse
+	if err := json.Unmarshal(out, &again); err != nil {
+		t.Fatalf("re-decode: %v", err)
+	}
+	if _, ok := again.GetStartCursorOk(); ok {
+		t.Error("startCursor reads as set after a round trip")
+	}
+
+	// An explicit null still round-trips as null.
+	var explicit camundaapi.SearchQueryPageResponse
+	if err := json.Unmarshal([]byte(`{"totalItems":0,"hasMoreTotalItems":false,"startCursor":null,"endCursor":null}`), &explicit); err != nil {
+		t.Fatal(err)
+	}
+	out, _ = json.Marshal(explicit)
+	raw = nil
+	_ = json.Unmarshal(out, &raw)
+	if _, ok := raw["startCursor"]; !ok {
+		t.Errorf("explicit null startCursor dropped: %s", out)
+	}
+}
+
+// A nonzero value written straight to a version-added field after decoding an older
+// server's response must read back as present and serialise; the absence bit only
+// describes the decoded response.
+func TestVersionAddedFieldDirectWriteIsPresent(t *testing.T) {
+	var p camundaapi.Partition
+	if err := json.Unmarshal([]byte(`{}`), &p); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	p.Role = "LEADER"
+	if !p.HasRole() {
+		t.Fatal("HasRole must report a directly assigned Role")
+	}
+	if _, ok := p.GetRoleOk(); !ok {
+		t.Fatal("GetRoleOk must report a directly assigned Role")
+	}
+	out, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	_ = json.Unmarshal(out, &m)
+	if m["role"] != "LEADER" {
+		t.Fatalf("directly assigned role dropped on encode: %s", out)
+	}
+	if _, ok := m["health"]; ok {
+		t.Fatalf("untouched omitted health must stay omitted: %s", out)
+	}
+}
+
+// A schema reached only through a property or array item of an older schema's allOf
+// member keeps its own operation floor: DocumentCreationBatchResponse's arrays exist
+// since its operation and stay required.
+func TestPropertyReferenceDoesNotLowerVersionFloor(t *testing.T) {
+	var r camundaapi.DocumentCreationBatchResponse
+	if err := json.Unmarshal([]byte(`{}`), &r); err == nil {
+		t.Fatal("an empty upload response must fail the required checks")
+	}
+}

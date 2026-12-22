@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the DecisionDefinitionResult type satisfies the MappedNullable interface at compile time
@@ -21,6 +22,9 @@ var _ MappedNullable = &DecisionDefinitionResult{}
 
 // DecisionDefinitionResult struct for DecisionDefinitionResult
 type DecisionDefinitionResult struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// The DMN ID of the decision definition.
 	DecisionDefinitionId DecisionDefinitionId `json:"decisionDefinitionId" validate:"regexp=^[\\\\p{L}_][\\\\p{L}\\\\p{N}_\\\\-\\\\.]*$"`
 	// The assigned key, which acts as a unique identifier for this decision definition.
@@ -181,12 +185,19 @@ func (o *DecisionDefinitionResult) GetDecisionRequirementsNameOk() (*string, boo
 	if o == nil {
 		return nil, false
 	}
-	return &o.DecisionRequirementsName, true
+	return &o.DecisionRequirementsName, o.versionAddedPresent(1, o.DecisionRequirementsName)
 }
 
 // SetDecisionRequirementsName sets field value
 func (o *DecisionDefinitionResult) SetDecisionRequirementsName(v string) {
 	o.DecisionRequirementsName = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasDecisionRequirementsName reports whether the server sent decisionRequirementsName. A server older than the
+// version that added it omits it, and GetDecisionRequirementsName then returns the zero value.
+func (o *DecisionDefinitionResult) HasDecisionRequirementsName() bool {
+	return o != nil && o.versionAddedPresent(1, o.DecisionRequirementsName)
 }
 
 // GetDecisionRequirementsVersion returns the DecisionRequirementsVersion field value
@@ -205,12 +216,19 @@ func (o *DecisionDefinitionResult) GetDecisionRequirementsVersionOk() (*int32, b
 	if o == nil {
 		return nil, false
 	}
-	return &o.DecisionRequirementsVersion, true
+	return &o.DecisionRequirementsVersion, o.versionAddedPresent(2, o.DecisionRequirementsVersion)
 }
 
 // SetDecisionRequirementsVersion sets field value
 func (o *DecisionDefinitionResult) SetDecisionRequirementsVersion(v int32) {
 	o.DecisionRequirementsVersion = v
+	o.versionAddedAbsent &^= 2
+}
+
+// HasDecisionRequirementsVersion reports whether the server sent decisionRequirementsVersion. A server older than the
+// version that added it omits it, and GetDecisionRequirementsVersion then returns the zero value.
+func (o *DecisionDefinitionResult) HasDecisionRequirementsVersion() bool {
+	return o != nil && o.versionAddedPresent(2, o.DecisionRequirementsVersion)
 }
 
 // GetName returns the Name field value
@@ -229,12 +247,19 @@ func (o *DecisionDefinitionResult) GetNameOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Name, true
+	return &o.Name, o.versionAddedPresent(4, o.Name)
 }
 
 // SetName sets field value
 func (o *DecisionDefinitionResult) SetName(v string) {
 	o.Name = v
+	o.versionAddedAbsent &^= 4
+}
+
+// HasName reports whether the server sent name. A server older than the
+// version that added it omits it, and GetName then returns the zero value.
+func (o *DecisionDefinitionResult) HasName() bool {
+	return o != nil && o.versionAddedPresent(4, o.Name)
 }
 
 // GetTenantId returns the TenantId field value
@@ -299,9 +324,15 @@ func (o DecisionDefinitionResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["decisionDefinitionKey"] = o.DecisionDefinitionKey
 	toSerialize["decisionRequirementsId"] = o.DecisionRequirementsId
 	toSerialize["decisionRequirementsKey"] = o.DecisionRequirementsKey
-	toSerialize["decisionRequirementsName"] = o.DecisionRequirementsName
-	toSerialize["decisionRequirementsVersion"] = o.DecisionRequirementsVersion
-	toSerialize["name"] = o.Name
+	if o.versionAddedPresent(1, o.DecisionRequirementsName) {
+		toSerialize["decisionRequirementsName"] = o.DecisionRequirementsName
+	}
+	if o.versionAddedPresent(2, o.DecisionRequirementsVersion) {
+		toSerialize["decisionRequirementsVersion"] = o.DecisionRequirementsVersion
+	}
+	if o.versionAddedPresent(4, o.Name) {
+		toSerialize["name"] = o.Name
+	}
 	toSerialize["tenantId"] = o.TenantId
 	toSerialize["version"] = o.Version
 	return toSerialize, nil
@@ -316,9 +347,6 @@ func (o *DecisionDefinitionResult) UnmarshalJSON(data []byte) (err error) {
 		"decisionDefinitionKey",
 		"decisionRequirementsId",
 		"decisionRequirementsKey",
-		"decisionRequirementsName",
-		"decisionRequirementsVersion",
-		"name",
 		"tenantId",
 		"version",
 	}
@@ -347,6 +375,15 @@ func (o *DecisionDefinitionResult) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = DecisionDefinitionResult(varDecisionDefinitionResult)
+	if _, ok := allProperties["decisionRequirementsName"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
+	if _, ok := allProperties["decisionRequirementsVersion"]; !ok {
+		o.versionAddedAbsent |= 2
+	}
+	if _, ok := allProperties["name"]; !ok {
+		o.versionAddedAbsent |= 4
+	}
 
 	return err
 }
@@ -385,4 +422,10 @@ func (v NullableDecisionDefinitionResult) MarshalJSON() ([]byte, error) {
 func (v *NullableDecisionDefinitionResult) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *DecisionDefinitionResult) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

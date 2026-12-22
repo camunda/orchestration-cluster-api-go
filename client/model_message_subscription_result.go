@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"time"
 )
 
@@ -22,6 +23,9 @@ var _ MappedNullable = &MessageSubscriptionResult{}
 
 // MessageSubscriptionResult struct for MessageSubscriptionResult
 type MessageSubscriptionResult struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// The business id inherited from the subscribing process instance when this message subscription was opened. It is `null` when the process instance has no business id, and for message start event subscriptions, which are not tied to a process instance.
 	BusinessId NullableBusinessId `json:"businessId"`
 	// The message subscription key associated with this message subscription.
@@ -414,12 +418,19 @@ func (o *MessageSubscriptionResult) GetMessageSubscriptionTypeOk() (*MessageSubs
 	if o == nil {
 		return nil, false
 	}
-	return &o.MessageSubscriptionType, true
+	return &o.MessageSubscriptionType, o.versionAddedPresent(1, o.MessageSubscriptionType)
 }
 
 // SetMessageSubscriptionType sets field value
 func (o *MessageSubscriptionResult) SetMessageSubscriptionType(v MessageSubscriptionTypeEnum) {
 	o.MessageSubscriptionType = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasMessageSubscriptionType reports whether the server sent messageSubscriptionType. A server older than the
+// version that added it omits it, and GetMessageSubscriptionType then returns the zero value.
+func (o *MessageSubscriptionResult) HasMessageSubscriptionType() bool {
+	return o != nil && o.versionAddedPresent(1, o.MessageSubscriptionType)
 }
 
 // GetToolProperties returns the ToolProperties field value
@@ -438,12 +449,19 @@ func (o *MessageSubscriptionResult) GetToolPropertiesOk() (*map[string]string, b
 	if o == nil {
 		return nil, false
 	}
-	return &o.ToolProperties, true
+	return &o.ToolProperties, o.versionAddedPresent(2, o.ToolProperties)
 }
 
 // SetToolProperties sets field value
 func (o *MessageSubscriptionResult) SetToolProperties(v map[string]string) {
 	o.ToolProperties = v
+	o.versionAddedAbsent &^= 2
+}
+
+// HasToolProperties reports whether the server sent toolProperties. A server older than the
+// version that added it omits it, and GetToolProperties then returns the zero value.
+func (o *MessageSubscriptionResult) HasToolProperties() bool {
+	return o != nil && o.versionAddedPresent(2, o.ToolProperties)
 }
 
 // GetProcessDefinitionName returns the ProcessDefinitionName field value
@@ -584,24 +602,40 @@ func (o MessageSubscriptionResult) MarshalJSON() ([]byte, error) {
 
 func (o MessageSubscriptionResult) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["businessId"] = o.BusinessId.Get()
+	if o.BusinessId.IsSet() {
+		toSerialize["businessId"] = o.BusinessId.Get()
+	}
 	toSerialize["messageSubscriptionKey"] = o.MessageSubscriptionKey
 	toSerialize["processDefinitionId"] = o.ProcessDefinitionId
 	toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey.Get()
 	toSerialize["processInstanceKey"] = o.ProcessInstanceKey.Get()
-	toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	if o.RootProcessInstanceKey.IsSet() {
+		toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	}
 	toSerialize["elementId"] = o.ElementId
 	toSerialize["elementInstanceKey"] = o.ElementInstanceKey.Get()
 	toSerialize["messageSubscriptionState"] = o.MessageSubscriptionState
 	toSerialize["lastUpdatedDate"] = o.LastUpdatedDate
 	toSerialize["messageName"] = o.MessageName
 	toSerialize["correlationKey"] = o.CorrelationKey.Get()
-	toSerialize["messageSubscriptionType"] = o.MessageSubscriptionType
-	toSerialize["toolProperties"] = o.ToolProperties
-	toSerialize["processDefinitionName"] = o.ProcessDefinitionName.Get()
-	toSerialize["processDefinitionVersion"] = o.ProcessDefinitionVersion.Get()
-	toSerialize["toolName"] = o.ToolName.Get()
-	toSerialize["inboundConnectorType"] = o.InboundConnectorType.Get()
+	if o.versionAddedPresent(1, o.MessageSubscriptionType) {
+		toSerialize["messageSubscriptionType"] = o.MessageSubscriptionType
+	}
+	if o.versionAddedPresent(2, o.ToolProperties) {
+		toSerialize["toolProperties"] = o.ToolProperties
+	}
+	if o.ProcessDefinitionName.IsSet() {
+		toSerialize["processDefinitionName"] = o.ProcessDefinitionName.Get()
+	}
+	if o.ProcessDefinitionVersion.IsSet() {
+		toSerialize["processDefinitionVersion"] = o.ProcessDefinitionVersion.Get()
+	}
+	if o.ToolName.IsSet() {
+		toSerialize["toolName"] = o.ToolName.Get()
+	}
+	if o.InboundConnectorType.IsSet() {
+		toSerialize["inboundConnectorType"] = o.InboundConnectorType.Get()
+	}
 	toSerialize["tenantId"] = o.TenantId
 	return toSerialize, nil
 }
@@ -615,19 +649,12 @@ func (o *MessageSubscriptionResult) UnmarshalJSON(data []byte) (err error) {
 		"processDefinitionId",
 		"processDefinitionKey",
 		"processInstanceKey",
-		"rootProcessInstanceKey",
 		"elementId",
 		"elementInstanceKey",
 		"messageSubscriptionState",
 		"lastUpdatedDate",
 		"messageName",
 		"correlationKey",
-		"messageSubscriptionType",
-		"toolProperties",
-		"processDefinitionName",
-		"processDefinitionVersion",
-		"toolName",
-		"inboundConnectorType",
 		"tenantId",
 	}
 
@@ -655,6 +682,12 @@ func (o *MessageSubscriptionResult) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = MessageSubscriptionResult(varMessageSubscriptionResult)
+	if _, ok := allProperties["messageSubscriptionType"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
+	if _, ok := allProperties["toolProperties"]; !ok {
+		o.versionAddedAbsent |= 2
+	}
 
 	return err
 }
@@ -693,4 +726,10 @@ func (v NullableMessageSubscriptionResult) MarshalJSON() ([]byte, error) {
 func (v *NullableMessageSubscriptionResult) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *MessageSubscriptionResult) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

@@ -452,7 +452,9 @@ func (o ElementInstanceResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["tenantId"] = o.TenantId
 	toSerialize["elementInstanceKey"] = o.ElementInstanceKey
 	toSerialize["processInstanceKey"] = o.ProcessInstanceKey
-	toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	if o.RootProcessInstanceKey.IsSet() {
+		toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	}
 	toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey.Get()
 	toSerialize["incidentKey"] = o.IncidentKey.Get()
 	return toSerialize, nil
@@ -474,7 +476,6 @@ func (o *ElementInstanceResult) UnmarshalJSON(data []byte) (err error) {
 		"tenantId",
 		"elementInstanceKey",
 		"processInstanceKey",
-		"rootProcessInstanceKey",
 		"processDefinitionKey",
 		"incidentKey",
 	}

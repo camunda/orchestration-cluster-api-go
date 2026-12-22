@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"time"
 )
 
@@ -22,6 +23,9 @@ var _ MappedNullable = &JobSearchResult{}
 
 // JobSearchResult struct for JobSearchResult
 type JobSearchResult struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// A set of custom headers defined during modelling.
 	CustomHeaders map[string]string `json:"customHeaders"`
 	// If the job has been activated, when it will next be available to be activated.
@@ -789,12 +793,19 @@ func (o *JobSearchResult) GetPriorityOk() (*int32, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Priority, true
+	return &o.Priority, o.versionAddedPresent(1, o.Priority)
 }
 
 // SetPriority sets field value
 func (o *JobSearchResult) SetPriority(v int32) {
 	o.Priority = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasPriority reports whether the server sent priority. A server older than the
+// version that added it omits it, and GetPriority then returns the zero value.
+func (o *JobSearchResult) HasPriority() bool {
+	return o != nil && o.versionAddedPresent(1, o.Priority)
 }
 
 func (o JobSearchResult) MarshalJSON() ([]byte, error) {
@@ -823,17 +834,29 @@ func (o JobSearchResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["processDefinitionId"] = o.ProcessDefinitionId.Get()
 	toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey.Get()
 	toSerialize["processInstanceKey"] = o.ProcessInstanceKey
-	toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
-	toSerialize["businessId"] = o.BusinessId.Get()
-	toSerialize["storageOrdinal"] = o.StorageOrdinal.Get()
+	if o.RootProcessInstanceKey.IsSet() {
+		toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	}
+	if o.BusinessId.IsSet() {
+		toSerialize["businessId"] = o.BusinessId.Get()
+	}
+	if o.StorageOrdinal.IsSet() {
+		toSerialize["storageOrdinal"] = o.StorageOrdinal.Get()
+	}
 	toSerialize["retries"] = o.Retries
 	toSerialize["state"] = o.State
 	toSerialize["tenantId"] = o.TenantId
 	toSerialize["type"] = o.Type
 	toSerialize["worker"] = o.Worker
-	toSerialize["creationTime"] = o.CreationTime.Get()
-	toSerialize["lastUpdateTime"] = o.LastUpdateTime.Get()
-	toSerialize["priority"] = o.Priority
+	if o.CreationTime.IsSet() {
+		toSerialize["creationTime"] = o.CreationTime.Get()
+	}
+	if o.LastUpdateTime.IsSet() {
+		toSerialize["lastUpdateTime"] = o.LastUpdateTime.Get()
+	}
+	if o.versionAddedPresent(1, o.Priority) {
+		toSerialize["priority"] = o.Priority
+	}
 	return toSerialize, nil
 }
 
@@ -858,15 +881,11 @@ func (o *JobSearchResult) UnmarshalJSON(data []byte) (err error) {
 		"processDefinitionId",
 		"processDefinitionKey",
 		"processInstanceKey",
-		"rootProcessInstanceKey",
 		"retries",
 		"state",
 		"tenantId",
 		"type",
 		"worker",
-		"creationTime",
-		"lastUpdateTime",
-		"priority",
 	}
 
 	allProperties := make(map[string]interface{})
@@ -893,6 +912,9 @@ func (o *JobSearchResult) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = JobSearchResult(varJobSearchResult)
+	if _, ok := allProperties["priority"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
 
 	return err
 }
@@ -931,4 +953,10 @@ func (v NullableJobSearchResult) MarshalJSON() ([]byte, error) {
 func (v *NullableJobSearchResult) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *JobSearchResult) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

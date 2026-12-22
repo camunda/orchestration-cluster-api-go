@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the ClusterVariableResult type satisfies the MappedNullable interface at compile time
@@ -21,6 +22,9 @@ var _ MappedNullable = &ClusterVariableResult{}
 
 // ClusterVariableResult struct for ClusterVariableResult
 type ClusterVariableResult struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// The name of the cluster variable. Unique within its scope (global or tenant-specific).
 	Name  ClusterVariableName      `json:"name" validate:"regexp=^[a-zA-Z0-9_~@.+-]+$"`
 	Scope ClusterVariableScopeEnum `json:"scope"`
@@ -148,12 +152,19 @@ func (o *ClusterVariableResult) GetMetadataOk() (map[string]CreateClusterVariabl
 	if o == nil {
 		return map[string]CreateClusterVariableRequestMetadataValue{}, false
 	}
-	return o.Metadata, true
+	return o.Metadata, o.versionAddedPresent(2, o.Metadata)
 }
 
 // SetMetadata sets field value
 func (o *ClusterVariableResult) SetMetadata(v map[string]CreateClusterVariableRequestMetadataValue) {
 	o.Metadata = v
+	o.versionAddedAbsent &^= 2
+}
+
+// HasMetadata reports whether the server sent metadata. A server older than the
+// version that added it omits it, and GetMetadata then returns the zero value.
+func (o *ClusterVariableResult) HasMetadata() bool {
+	return o != nil && o.versionAddedPresent(2, o.Metadata)
 }
 
 // GetKind returns the Kind field value
@@ -172,12 +183,19 @@ func (o *ClusterVariableResult) GetKindOk() (*ClusterVariableKindEnum, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Kind, true
+	return &o.Kind, o.versionAddedPresent(1, o.Kind)
 }
 
 // SetKind sets field value
 func (o *ClusterVariableResult) SetKind(v ClusterVariableKindEnum) {
 	o.Kind = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasKind reports whether the server sent kind. A server older than the
+// version that added it omits it, and GetKind then returns the zero value.
+func (o *ClusterVariableResult) HasKind() bool {
+	return o != nil && o.versionAddedPresent(1, o.Kind)
 }
 
 // GetValue returns the Value field value
@@ -217,8 +235,12 @@ func (o ClusterVariableResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["name"] = o.Name
 	toSerialize["scope"] = o.Scope
 	toSerialize["tenantId"] = o.TenantId.Get()
-	toSerialize["metadata"] = o.Metadata
-	toSerialize["kind"] = o.Kind
+	if o.versionAddedPresent(2, o.Metadata) {
+		toSerialize["metadata"] = o.Metadata
+	}
+	if o.versionAddedPresent(1, o.Kind) {
+		toSerialize["kind"] = o.Kind
+	}
 	toSerialize["value"] = o.Value
 	return toSerialize, nil
 }
@@ -231,8 +253,6 @@ func (o *ClusterVariableResult) UnmarshalJSON(data []byte) (err error) {
 		"name",
 		"scope",
 		"tenantId",
-		"metadata",
-		"kind",
 		"value",
 	}
 
@@ -260,6 +280,12 @@ func (o *ClusterVariableResult) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = ClusterVariableResult(varClusterVariableResult)
+	if _, ok := allProperties["kind"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
+	if _, ok := allProperties["metadata"]; !ok {
+		o.versionAddedAbsent |= 2
+	}
 
 	return err
 }
@@ -298,4 +324,10 @@ func (v NullableClusterVariableResult) MarshalJSON() ([]byte, error) {
 func (v *NullableClusterVariableResult) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *ClusterVariableResult) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }
