@@ -833,16 +833,26 @@ func (o JobSearchResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["processDefinitionId"] = o.ProcessDefinitionId.Get()
 	toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey.Get()
 	toSerialize["processInstanceKey"] = o.ProcessInstanceKey
-	toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
-	toSerialize["businessId"] = o.BusinessId.Get()
-	toSerialize["storageOrdinal"] = o.StorageOrdinal.Get()
+	if o.RootProcessInstanceKey.IsSet() {
+		toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	}
+	if o.BusinessId.IsSet() {
+		toSerialize["businessId"] = o.BusinessId.Get()
+	}
+	if o.StorageOrdinal.IsSet() {
+		toSerialize["storageOrdinal"] = o.StorageOrdinal.Get()
+	}
 	toSerialize["retries"] = o.Retries
 	toSerialize["state"] = o.State
 	toSerialize["tenantId"] = o.TenantId
 	toSerialize["type"] = o.Type
 	toSerialize["worker"] = o.Worker
-	toSerialize["creationTime"] = o.CreationTime.Get()
-	toSerialize["lastUpdateTime"] = o.LastUpdateTime.Get()
+	if o.CreationTime.IsSet() {
+		toSerialize["creationTime"] = o.CreationTime.Get()
+	}
+	if o.LastUpdateTime.IsSet() {
+		toSerialize["lastUpdateTime"] = o.LastUpdateTime.Get()
+	}
 	if o.versionAddedAbsent&1 == 0 {
 		toSerialize["priority"] = o.Priority
 	}

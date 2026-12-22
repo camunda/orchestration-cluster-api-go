@@ -248,7 +248,9 @@ func (o AuthorizationResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["ownerType"] = o.OwnerType
 	toSerialize["resourceType"] = o.ResourceType
 	toSerialize["resourceId"] = o.ResourceId.Get()
-	toSerialize["resourcePropertyName"] = o.ResourcePropertyName.Get()
+	if o.ResourcePropertyName.IsSet() {
+		toSerialize["resourcePropertyName"] = o.ResourcePropertyName.Get()
+	}
 	toSerialize["permissionTypes"] = o.PermissionTypes
 	toSerialize["authorizationKey"] = o.AuthorizationKey
 	return toSerialize, nil

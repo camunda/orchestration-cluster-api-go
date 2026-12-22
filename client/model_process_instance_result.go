@@ -592,11 +592,15 @@ func (o ProcessInstanceResult) ToMap() (map[string]interface{}, error) {
 	}
 	toSerialize["processDefinitionName"] = o.ProcessDefinitionName.Get()
 	toSerialize["processDefinitionVersion"] = o.ProcessDefinitionVersion
-	toSerialize["processDefinitionVersionTag"] = o.ProcessDefinitionVersionTag.Get()
+	if o.ProcessDefinitionVersionTag.IsSet() {
+		toSerialize["processDefinitionVersionTag"] = o.ProcessDefinitionVersionTag.Get()
+	}
 	toSerialize["startDate"] = o.StartDate
 	toSerialize["endDate"] = o.EndDate.Get()
 	toSerialize["state"] = o.State
-	toSerialize["suspendedDate"] = o.SuspendedDate.Get()
+	if o.SuspendedDate.IsSet() {
+		toSerialize["suspendedDate"] = o.SuspendedDate.Get()
+	}
 	if o.versionAddedAbsent&1 == 0 {
 		toSerialize["hasIncident"] = o.HasIncident
 	}
@@ -605,14 +609,24 @@ func (o ProcessInstanceResult) ToMap() (map[string]interface{}, error) {
 		toSerialize["processInstanceKey"] = o.ProcessInstanceKey
 	}
 	toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey
-	toSerialize["parentProcessInstanceKey"] = o.ParentProcessInstanceKey.Get()
-	toSerialize["parentElementInstanceKey"] = o.ParentElementInstanceKey.Get()
-	toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	if o.ParentProcessInstanceKey.IsSet() {
+		toSerialize["parentProcessInstanceKey"] = o.ParentProcessInstanceKey.Get()
+	}
+	if o.ParentElementInstanceKey.IsSet() {
+		toSerialize["parentElementInstanceKey"] = o.ParentElementInstanceKey.Get()
+	}
+	if o.RootProcessInstanceKey.IsSet() {
+		toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	}
 	if o.versionAddedAbsent&8 == 0 {
 		toSerialize["tags"] = o.Tags
 	}
-	toSerialize["businessId"] = o.BusinessId.Get()
-	toSerialize["storageOrdinal"] = o.StorageOrdinal.Get()
+	if o.BusinessId.IsSet() {
+		toSerialize["businessId"] = o.BusinessId.Get()
+	}
+	if o.StorageOrdinal.IsSet() {
+		toSerialize["storageOrdinal"] = o.StorageOrdinal.Get()
+	}
 	return toSerialize, nil
 }
 

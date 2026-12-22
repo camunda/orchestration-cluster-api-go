@@ -262,8 +262,12 @@ func (o DocumentMetadataResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize["fileName"] = o.FileName
 	toSerialize["expiresAt"] = o.ExpiresAt.Get()
 	toSerialize["size"] = o.Size
-	toSerialize["processDefinitionId"] = o.ProcessDefinitionId.Get()
-	toSerialize["processInstanceKey"] = o.ProcessInstanceKey.Get()
+	if o.ProcessDefinitionId.IsSet() {
+		toSerialize["processDefinitionId"] = o.ProcessDefinitionId.Get()
+	}
+	if o.ProcessInstanceKey.IsSet() {
+		toSerialize["processInstanceKey"] = o.ProcessInstanceKey.Get()
+	}
 	if o.versionAddedAbsent&1 == 0 {
 		toSerialize["customProperties"] = o.CustomProperties
 	}

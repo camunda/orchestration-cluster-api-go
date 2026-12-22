@@ -178,8 +178,12 @@ func (o SearchQueryPageResponse) ToMap() (map[string]interface{}, error) {
 	if o.versionAddedAbsent&1 == 0 {
 		toSerialize["hasMoreTotalItems"] = o.HasMoreTotalItems
 	}
-	toSerialize["startCursor"] = o.StartCursor.Get()
-	toSerialize["endCursor"] = o.EndCursor.Get()
+	if o.StartCursor.IsSet() {
+		toSerialize["startCursor"] = o.StartCursor.Get()
+	}
+	if o.EndCursor.IsSet() {
+		toSerialize["endCursor"] = o.EndCursor.Get()
+	}
 	return toSerialize, nil
 }
 

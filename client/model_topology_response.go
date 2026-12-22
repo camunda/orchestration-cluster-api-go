@@ -291,7 +291,9 @@ func (o TopologyResponse) ToMap() (map[string]interface{}, error) {
 	if o.versionAddedAbsent&1 == 0 {
 		toSerialize["brokers"] = o.Brokers
 	}
-	toSerialize["clusterId"] = o.ClusterId.Get()
+	if o.ClusterId.IsSet() {
+		toSerialize["clusterId"] = o.ClusterId.Get()
+	}
 	if o.versionAddedAbsent&2 == 0 {
 		toSerialize["clusterSize"] = o.ClusterSize
 	}

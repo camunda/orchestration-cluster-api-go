@@ -1023,8 +1023,12 @@ func (o AuditLogResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["relatedEntityKey"] = o.RelatedEntityKey.Get()
 	toSerialize["relatedEntityType"] = o.RelatedEntityType.Get()
 	toSerialize["entityDescription"] = o.EntityDescription.Get()
-	toSerialize["inboundChannelType"] = o.InboundChannelType.Get()
-	toSerialize["inboundChannelToolName"] = o.InboundChannelToolName.Get()
+	if o.InboundChannelType.IsSet() {
+		toSerialize["inboundChannelType"] = o.InboundChannelType.Get()
+	}
+	if o.InboundChannelToolName.IsSet() {
+		toSerialize["inboundChannelToolName"] = o.InboundChannelToolName.Get()
+	}
 	return toSerialize, nil
 }
 

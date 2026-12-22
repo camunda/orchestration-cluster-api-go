@@ -121,7 +121,9 @@ func (o DeleteResourceResponse) ToMap() (map[string]interface{}, error) {
 	if o.versionAddedAbsent&1 == 0 {
 		toSerialize["resourceKey"] = o.ResourceKey
 	}
-	toSerialize["batchOperation"] = o.BatchOperation.Get()
+	if o.BatchOperation.IsSet() {
+		toSerialize["batchOperation"] = o.BatchOperation.Get()
+	}
 	return toSerialize, nil
 }
 

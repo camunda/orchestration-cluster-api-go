@@ -884,8 +884,12 @@ func (o UserTaskResult) MarshalJSON() ([]byte, error) {
 
 func (o UserTaskResult) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["name"] = o.Name.Get()
-	toSerialize["displayName"] = o.DisplayName.Get()
+	if o.Name.IsSet() {
+		toSerialize["name"] = o.Name.Get()
+	}
+	if o.DisplayName.IsSet() {
+		toSerialize["displayName"] = o.DisplayName.Get()
+	}
 	toSerialize["state"] = o.State
 	toSerialize["assignee"] = o.Assignee.Get()
 	toSerialize["elementId"] = o.ElementId
@@ -914,11 +918,17 @@ func (o UserTaskResult) ToMap() (map[string]interface{}, error) {
 		toSerialize["userTaskKey"] = o.UserTaskKey
 	}
 	toSerialize["elementInstanceKey"] = o.ElementInstanceKey
-	toSerialize["processName"] = o.ProcessName.Get()
+	if o.ProcessName.IsSet() {
+		toSerialize["processName"] = o.ProcessName.Get()
+	}
 	toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey
 	toSerialize["processInstanceKey"] = o.ProcessInstanceKey
-	toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
-	toSerialize["businessId"] = o.BusinessId.Get()
+	if o.RootProcessInstanceKey.IsSet() {
+		toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	}
+	if o.BusinessId.IsSet() {
+		toSerialize["businessId"] = o.BusinessId.Get()
+	}
 	toSerialize["formKey"] = o.FormKey.Get()
 	if o.versionAddedAbsent&8 == 0 {
 		toSerialize["tags"] = o.Tags

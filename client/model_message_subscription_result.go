@@ -601,12 +601,16 @@ func (o MessageSubscriptionResult) MarshalJSON() ([]byte, error) {
 
 func (o MessageSubscriptionResult) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["businessId"] = o.BusinessId.Get()
+	if o.BusinessId.IsSet() {
+		toSerialize["businessId"] = o.BusinessId.Get()
+	}
 	toSerialize["messageSubscriptionKey"] = o.MessageSubscriptionKey
 	toSerialize["processDefinitionId"] = o.ProcessDefinitionId
 	toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey.Get()
 	toSerialize["processInstanceKey"] = o.ProcessInstanceKey.Get()
-	toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	if o.RootProcessInstanceKey.IsSet() {
+		toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	}
 	toSerialize["elementId"] = o.ElementId
 	toSerialize["elementInstanceKey"] = o.ElementInstanceKey.Get()
 	toSerialize["messageSubscriptionState"] = o.MessageSubscriptionState
@@ -619,10 +623,18 @@ func (o MessageSubscriptionResult) ToMap() (map[string]interface{}, error) {
 	if o.versionAddedAbsent&2 == 0 {
 		toSerialize["toolProperties"] = o.ToolProperties
 	}
-	toSerialize["processDefinitionName"] = o.ProcessDefinitionName.Get()
-	toSerialize["processDefinitionVersion"] = o.ProcessDefinitionVersion.Get()
-	toSerialize["toolName"] = o.ToolName.Get()
-	toSerialize["inboundConnectorType"] = o.InboundConnectorType.Get()
+	if o.ProcessDefinitionName.IsSet() {
+		toSerialize["processDefinitionName"] = o.ProcessDefinitionName.Get()
+	}
+	if o.ProcessDefinitionVersion.IsSet() {
+		toSerialize["processDefinitionVersion"] = o.ProcessDefinitionVersion.Get()
+	}
+	if o.ToolName.IsSet() {
+		toSerialize["toolName"] = o.ToolName.Get()
+	}
+	if o.InboundConnectorType.IsSet() {
+		toSerialize["inboundConnectorType"] = o.InboundConnectorType.Get()
+	}
 	toSerialize["tenantId"] = o.TenantId
 	return toSerialize, nil
 }

@@ -296,7 +296,9 @@ func (o VariableResult) ToMap() (map[string]interface{}, error) {
 	if o.versionAddedAbsent&2 == 0 {
 		toSerialize["processInstanceKey"] = o.ProcessInstanceKey
 	}
-	toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	if o.RootProcessInstanceKey.IsSet() {
+		toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	}
 	toSerialize["value"] = o.Value
 	return toSerialize, nil
 }

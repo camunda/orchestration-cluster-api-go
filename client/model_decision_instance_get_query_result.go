@@ -656,7 +656,9 @@ func (o DecisionInstanceGetQueryResult) MarshalJSON() ([]byte, error) {
 
 func (o DecisionInstanceGetQueryResult) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["businessId"] = o.BusinessId.Get()
+	if o.BusinessId.IsSet() {
+		toSerialize["businessId"] = o.BusinessId.Get()
+	}
 	toSerialize["decisionDefinitionId"] = o.DecisionDefinitionId
 	toSerialize["decisionDefinitionKey"] = o.DecisionDefinitionKey
 	toSerialize["decisionDefinitionName"] = o.DecisionDefinitionName
@@ -668,7 +670,9 @@ func (o DecisionInstanceGetQueryResult) ToMap() (map[string]interface{}, error) 
 	if o.versionAddedAbsent&2 == 0 {
 		toSerialize["decisionEvaluationKey"] = o.DecisionEvaluationKey
 	}
-	toSerialize["elementInstanceKey"] = o.ElementInstanceKey.Get()
+	if o.ElementInstanceKey.IsSet() {
+		toSerialize["elementInstanceKey"] = o.ElementInstanceKey.Get()
+	}
 	toSerialize["evaluationDate"] = o.EvaluationDate
 	toSerialize["evaluationFailure"] = o.EvaluationFailure.Get()
 	toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey.Get()
@@ -677,9 +681,13 @@ func (o DecisionInstanceGetQueryResult) ToMap() (map[string]interface{}, error) 
 	if o.versionAddedAbsent&4 == 0 {
 		toSerialize["rootDecisionDefinitionKey"] = o.RootDecisionDefinitionKey
 	}
-	toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	if o.RootProcessInstanceKey.IsSet() {
+		toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	}
 	toSerialize["state"] = o.State
-	toSerialize["storageOrdinal"] = o.StorageOrdinal.Get()
+	if o.StorageOrdinal.IsSet() {
+		toSerialize["storageOrdinal"] = o.StorageOrdinal.Get()
+	}
 	toSerialize["tenantId"] = o.TenantId
 	toSerialize["evaluatedInputs"] = o.EvaluatedInputs
 	toSerialize["matchedRules"] = o.MatchedRules

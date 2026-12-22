@@ -475,12 +475,16 @@ func (o IncidentResult) ToMap() (map[string]interface{}, error) {
 	}
 	toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey
 	toSerialize["processInstanceKey"] = o.ProcessInstanceKey
-	toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	if o.RootProcessInstanceKey.IsSet() {
+		toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	}
 	if o.versionAddedAbsent&2 == 0 {
 		toSerialize["elementInstanceKey"] = o.ElementInstanceKey
 	}
 	toSerialize["jobKey"] = o.JobKey.Get()
-	toSerialize["storageOrdinal"] = o.StorageOrdinal.Get()
+	if o.StorageOrdinal.IsSet() {
+		toSerialize["storageOrdinal"] = o.StorageOrdinal.Get()
+	}
 	return toSerialize, nil
 }
 

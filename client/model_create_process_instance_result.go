@@ -323,7 +323,9 @@ func (o CreateProcessInstanceResult) ToMap() (map[string]interface{}, error) {
 	if o.versionAddedAbsent&2 == 0 {
 		toSerialize["tags"] = o.Tags
 	}
-	toSerialize["businessId"] = o.BusinessId.Get()
+	if o.BusinessId.IsSet() {
+		toSerialize["businessId"] = o.BusinessId.Get()
+	}
 	if o.versionAddedAbsent&1 == 0 {
 		toSerialize["processName"] = o.ProcessName
 	}

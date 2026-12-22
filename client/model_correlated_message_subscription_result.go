@@ -441,7 +441,9 @@ func (o CorrelatedMessageSubscriptionResult) MarshalJSON() ([]byte, error) {
 
 func (o CorrelatedMessageSubscriptionResult) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["businessId"] = o.BusinessId.Get()
+	if o.BusinessId.IsSet() {
+		toSerialize["businessId"] = o.BusinessId.Get()
+	}
 	toSerialize["correlationKey"] = o.CorrelationKey.Get()
 	toSerialize["correlationTime"] = o.CorrelationTime
 	toSerialize["elementId"] = o.ElementId
@@ -452,7 +454,9 @@ func (o CorrelatedMessageSubscriptionResult) ToMap() (map[string]interface{}, er
 	toSerialize["processDefinitionId"] = o.ProcessDefinitionId
 	toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey.Get()
 	toSerialize["processInstanceKey"] = o.ProcessInstanceKey
-	toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	if o.RootProcessInstanceKey.IsSet() {
+		toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	}
 	toSerialize["subscriptionKey"] = o.SubscriptionKey
 	toSerialize["tenantId"] = o.TenantId
 	return toSerialize, nil

@@ -178,7 +178,9 @@ func (o LicenseResponse) ToMap() (map[string]interface{}, error) {
 	if o.versionAddedAbsent&1 == 0 {
 		toSerialize["isCommercial"] = o.IsCommercial
 	}
-	toSerialize["expiresAt"] = o.ExpiresAt.Get()
+	if o.ExpiresAt.IsSet() {
+		toSerialize["expiresAt"] = o.ExpiresAt.Get()
+	}
 	return toSerialize, nil
 }
 

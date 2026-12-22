@@ -740,16 +740,24 @@ func (o ActivatedJobResult) ToMap() (map[string]interface{}, error) {
 	if o.versionAddedAbsent&2 == 0 {
 		toSerialize["listenerEventType"] = o.ListenerEventType
 	}
-	toSerialize["userTask"] = o.UserTask.Get()
+	if o.UserTask.IsSet() {
+		toSerialize["userTask"] = o.UserTask.Get()
+	}
 	if o.versionAddedAbsent&16 == 0 {
 		toSerialize["tags"] = o.Tags
 	}
-	toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
-	toSerialize["businessId"] = o.BusinessId.Get()
+	if o.RootProcessInstanceKey.IsSet() {
+		toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	}
+	if o.BusinessId.IsSet() {
+		toSerialize["businessId"] = o.BusinessId.Get()
+	}
 	if o.versionAddedAbsent&8 == 0 {
 		toSerialize["priority"] = o.Priority
 	}
-	toSerialize["jobLeaseToken"] = o.JobLeaseToken.Get()
+	if o.JobLeaseToken.IsSet() {
+		toSerialize["jobLeaseToken"] = o.JobLeaseToken.Get()
+	}
 	return toSerialize, nil
 }
 

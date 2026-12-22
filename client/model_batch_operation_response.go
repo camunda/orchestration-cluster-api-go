@@ -364,8 +364,12 @@ func (o BatchOperationResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize["batchOperationType"] = o.BatchOperationType.Get()
 	toSerialize["startDate"] = o.StartDate.Get()
 	toSerialize["endDate"] = o.EndDate.Get()
-	toSerialize["actorType"] = o.ActorType.Get()
-	toSerialize["actorId"] = o.ActorId.Get()
+	if o.ActorType.IsSet() {
+		toSerialize["actorType"] = o.ActorType.Get()
+	}
+	if o.ActorId.IsSet() {
+		toSerialize["actorId"] = o.ActorId.Get()
+	}
 	toSerialize["operationsTotalCount"] = o.OperationsTotalCount
 	toSerialize["operationsFailedCount"] = o.OperationsFailedCount
 	toSerialize["operationsCompletedCount"] = o.OperationsCompletedCount

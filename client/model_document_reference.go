@@ -203,7 +203,9 @@ func (o DocumentReference) ToMap() (map[string]interface{}, error) {
 	}
 	toSerialize["storeId"] = o.StoreId
 	toSerialize["documentId"] = o.DocumentId
-	toSerialize["contentHash"] = o.ContentHash.Get()
+	if o.ContentHash.IsSet() {
+		toSerialize["contentHash"] = o.ContentHash.Get()
+	}
 	toSerialize["metadata"] = o.Metadata
 	return toSerialize, nil
 }
