@@ -1157,7 +1157,14 @@ func (c *CamundaClient) ownAmbiguousAdapter(err error, cands []error, job *Job, 
 	}
 	var jce *jobCommandError
 	_, traced := trace.FailedWith(job.key, err)
-	if traced || (errors.As(err, &jce) && jce != nil && jce.jobKey == job.key) {
+	// A raw request error of this job's command (attributed by its request,
+	// not wrapped as a *jobCommandError) counts too, whatever its lease
+	// token: the truncated walk may have dropped this activation's own
+	// request error next to a saved one of another activation.
+	anyLease := *job
+	anyLease.leaseToken = ""
+	_, rawOwn := ownJobCommandErr(c.markUntracedJobCommandErr(err, &anyLease), &anyLease)
+	if traced || rawOwn || (errors.As(err, &jce) && jce != nil && jce.jobKey == job.key) {
 		return &jobCommandError{command: "job command", jobKey: job.key, leaseToken: job.leaseToken, err: err,
 			unknown: true, possiblyApplied: true}, true
 	}

@@ -518,3 +518,37 @@ func TestNestedAsHookProjectionNotAttributed(t *testing.T) {
 		t.Fatal("independent own yield beside a nested projection not attributed")
 	}
 }
+
+// A wide join behind a selective hook that holds only raw request errors of
+// this job's command (no *jobCommandError wrapper) also fails closed: the
+// truncated walk may have dropped this activation's own request error next
+// to a saved one of another activation.
+func TestBudgetExhaustedRawRequestJoinFailsClosed(t *testing.T) {
+	job := &Job{key: "9", leaseToken: "cur"}
+	cfg, err := loadConfig(func(string) string { return "" }, nil, WithRestAddress("http://example.com"), WithNoAuth())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &CamundaClient{cfg: cfg}
+	savedA := &tokenSDKRequestError{testSDKRequestError{err: errors.New("stale"), method: http.MethodPost,
+		url: "http://example.com/v2/jobs/9/completion"}, "old"}
+	ownB := &tokenSDKRequestError{testSDKRequestError{err: context.DeadlineExceeded, method: http.MethodPost,
+		url: "http://example.com/v2/jobs/9/completion"}, "cur"}
+	parts := []error{savedA, ownB}
+	for i := 0; i < maxHookWalkNodes+10; i++ {
+		parts = append(parts, fmt.Errorf("unrelated %d", i))
+	}
+	marked := c.markTracedJobCommandErr(selectiveAs{inner: errors.Join(parts...)}, job, &retry.CommandTrace{})
+	jce, ok := ownJobCommandErr(marked, job)
+	if !ok || !jce.unknown || !jce.possiblyApplied {
+		t.Fatalf("incomplete raw-request attribution did not fail closed: %T %+v", marked, jce)
+	}
+}
+
+// tokenSDKRequestError is a raw request error that records its lease token.
+type tokenSDKRequestError struct {
+	testSDKRequestError
+	token string
+}
+
+func (e *tokenSDKRequestError) SDKRequestLeaseToken() (string, bool) { return e.token, true }
