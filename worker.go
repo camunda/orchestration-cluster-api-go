@@ -1070,6 +1070,14 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 		whole.err = err
 		return &whole
 	}
+	if budget <= 0 {
+		// The shared node budget ran out before every part was inspected:
+		// attribution is incomplete, not "no ownership". Fail closed when
+		// err carries a command error of this job.
+		if jce, ok := c.exhaustedOwn(err, job, trace); ok {
+			return jce
+		}
+	}
 	return marked
 }
 
@@ -1082,7 +1090,8 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 //
 // budget is a node budget shared by every ownJoinedPart and
 // ownAmbiguousAdapter call of one attribution, so a self-unwrapping or cyclic
-// adapter cannot recurse without bound. Exhaustion reports no ownership.
+// adapter cannot recurse without bound. Exhaustion is incomplete attribution:
+// the caller fails closed when err carries a command error of this job.
 func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandTrace, budget *int) (*jobCommandError, bool) {
 	if *budget <= 0 {
 		return nil, false
@@ -1171,6 +1180,44 @@ func (c *CamundaClient) ownAmbiguousAdapter(err error, cands []error, job *Job, 
 	if !asHookIncomplete(err) {
 		return nil, false
 	}
+	return c.incompleteOwn(err, job, trace)
+}
+
+// exhaustedOwn fails attribution of err closed after the shared node budget
+// of ownJoinedPart ran out. err may be cyclic (a self-unwrapping adapter), so
+// it never calls errors.As on err: it visits each distinct node of a bounded
+// walk (wider than the attribution budget) and checks that node alone.
+func (c *CamundaClient) exhaustedOwn(err error, job *Job, trace *retry.CommandTrace) (*jobCommandError, bool) {
+	anyLease := *job
+	anyLease.leaseToken = ""
+	found := false
+	walkTreeN(err, maxExhaustedWalkNodes, func(n error) bool {
+		if jce, ok := n.(*jobCommandError); ok && jce.jobKey == job.key {
+			found = true
+		} else if _, ok := trace.FailedWith(job.key, n); ok {
+			found = true
+		} else if _, ok := n.(interface{ SDKRequest() (string, string) }); ok {
+			_, found = ownJobCommandErr(c.markUntracedJobCommandErr(n, &anyLease), &anyLease)
+		} else if apiErr, ok := n.(*APIError); ok && apiErr.requestURL != "" {
+			_, found = ownJobCommandErr(c.markUntracedJobCommandErr(n, &anyLease), &anyLease)
+		}
+		return !found
+	})
+	if !found {
+		return nil, false
+	}
+	return &jobCommandError{command: "job command", jobKey: job.key, leaseToken: job.leaseToken, err: err,
+		unknown: true, possiblyApplied: true}, true
+}
+
+// maxExhaustedWalkNodes caps the fail-closed scan exhaustedOwn makes after
+// attribution ran out of its node budget.
+const maxExhaustedWalkNodes = 16 * maxHookWalkNodes
+
+// incompleteOwn fails attribution of err closed after a truncated walk: if
+// err carries a command error of this job (traced, raw request, or wrapped),
+// it reports an unknown, possibly applied outcome of this activation.
+func (c *CamundaClient) incompleteOwn(err error, job *Job, trace *retry.CommandTrace) (*jobCommandError, bool) {
 	var jce *jobCommandError
 	// The walk was truncated, so a traced command does not prove that every
 	// unknown outcome in err was reported: always warn (logged: false).
@@ -1698,6 +1745,11 @@ func asHookAnalysis(err error) (best error, cands []error, ambiguous bool) {
 // adapter's hook yields the same subtree for several targets) is not counted
 // more than once per node.
 func walkTree(root error, visit func(error) bool) bool {
+	return walkTreeN(root, maxHookWalkNodes, visit)
+}
+
+// walkTreeN is walkTree with a caller-chosen distinct-node cap.
+func walkTreeN(root error, limit int, visit func(error) bool) bool {
 	var seen []error
 	stack := []error{root}
 	for len(stack) > 0 {
@@ -1716,7 +1768,7 @@ func walkTree(root error, visit func(error) bool) bool {
 		if dup {
 			continue
 		}
-		if len(seen) >= maxHookWalkNodes {
+		if len(seen) >= limit {
 			return false
 		}
 		seen = append(seen, cur)

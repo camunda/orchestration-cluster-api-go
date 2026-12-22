@@ -646,3 +646,35 @@ func TestMarkTracedJobCommandErrTerminatesOnSelfUnwrappingAdapters(t *testing.T)
 		}
 	}
 }
+
+// A wide unrelated join before a nested join holding this activation's own
+// command error exhausts the shared node budget; attribution is then
+// incomplete and must fail closed to an unknown outcome, never fall back to
+// the handler error (which restAck would answer with an automatic failJob).
+func TestSharedBudgetExhaustionFailsClosedForNestedOwnPart(t *testing.T) {
+	job := &Job{key: "9", leaseToken: "cur"}
+	cfg, err := loadConfig(func(string) string { return "" }, nil, WithRestAddress("http://example.com"), WithNoAuth())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &CamundaClient{cfg: cfg}
+	ownTimeout := &tokenSDKRequestError{testSDKRequestError{err: context.DeadlineExceeded, method: http.MethodPost,
+		url: "http://example.com/v2/jobs/9/completion"}, "cur"}
+	var wide []error
+	for i := 0; i < maxHookWalkNodes+10; i++ {
+		wide = append(wide, errors.Join(fmt.Errorf("unrelated %d", i)))
+	}
+	joined := errors.Join(errors.Join(wide...), errors.Join(errors.New("other"), ownTimeout))
+	marked := c.markTracedJobCommandErr(joined, job, &retry.CommandTrace{})
+	jce, ok := ownJobCommandErr(marked, job)
+	if !ok || !jce.unknown || !jce.possiblyApplied {
+		t.Fatalf("budget-exhausted attribution did not fail closed: %T %+v", marked, jce)
+	}
+	buf := &syncBuffer{}
+	c.logger = diag.New(diag.LevelTrace, buf, fixedNow{})
+	c.restAck(context.Background(), job, nil, marked, JobCommandRetryConfig{})
+	out := buf.String()
+	if !strings.Contains(out, "outcome unknown") || strings.Contains(strings.ToLower(out), "failjob") {
+		t.Fatalf("log = %q, want an unknown-outcome warning and no failJob", out)
+	}
+}
