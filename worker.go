@@ -1491,33 +1491,78 @@ func asHookSubtree(err error) error {
 	// An *error target matches the first node of the adapted tree: its root,
 	// so the enclosing request and activation wrappers (and every sibling of
 	// a join) are kept, not only the first nested join or wrapper.
-	var root error
-	if a.As(&root) && root != nil && !yieldsSelf(root, err) {
-		return root
-	}
-	var multi interface{ Unwrap() []error }
-	if a.As(&multi) && multi != nil {
-		if e, ok := multi.(error); ok && !yieldsSelf(e, err) {
-			return e
-		}
-	}
-	var single interface{ Unwrap() error }
-	if a.As(&single) && single != nil {
-		if e, ok := single.(error); ok && !yieldsSelf(e, err) {
+	for _, e := range hookYields(a) {
+		if descendable(e, err) {
 			return e
 		}
 	}
 	return nil
 }
 
-// yieldsSelf reports whether a hook yield e may be the adapter err itself, so
-// that descending into it could loop forever. Equality is not reliable for
-// that: reflect.DeepEqual is not reflexive for a value holding a non-nil func
-// (or a NaN), so a self-yielding adapter with a callback field never compares
-// equal to its own copy. A yield of the adapter's own dynamic type is
-// therefore never descended into; it fails closed to the hook's projections.
-func yieldsSelf(e, err error) bool {
-	return sameError(e, err) || reflect.TypeOf(e) == reflect.TypeOf(err)
+// hookYields returns what the hook yields for an *error, an
+// Unwrap() []error and an Unwrap() error target, in that order.
+func hookYields(a interface{ As(any) bool }) []error {
+	var out []error
+	var root error
+	if a.As(&root) && root != nil {
+		out = append(out, root)
+	}
+	var multi interface{ Unwrap() []error }
+	if a.As(&multi) && multi != nil {
+		if e, ok := multi.(error); ok {
+			out = append(out, e)
+		}
+	}
+	var single interface{ Unwrap() error }
+	if a.As(&single) && single != nil {
+		if e, ok := single.(error); ok {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// maxSameTypeHops bounds how far a chain of same-type hook yields is followed
+// before it is treated as a self-yielding cycle.
+const maxSameTypeHops = 32
+
+// descendable reports whether hook yield e of adapter err can be walked
+// without looping. The adapter itself (by sameError) never is. A yield of the
+// adapter's own type may be a distinct nested adapter (asA{asA{x}}), which
+// must be walked to keep the enclosing request's attribution, or a copy of
+// the adapter that equality cannot detect (reflect.DeepEqual is not reflexive
+// for a non-nil func field). It is walked only if following same-type yields
+// leaves that type within maxSameTypeHops; a chain that never does is a cycle
+// and fails closed to the hook's projections.
+func descendable(e, err error) bool {
+	if sameError(e, err) {
+		return false
+	}
+	t := reflect.TypeOf(err)
+	cur := e
+	for range maxSameTypeHops {
+		if reflect.TypeOf(cur) != t {
+			return true
+		}
+		a, ok := cur.(interface{ As(any) bool })
+		if !ok {
+			return true
+		}
+		var next error
+		for _, y := range hookYields(a) {
+			if !sameError(y, cur) {
+				next = y
+				break
+			}
+		}
+		if next == nil {
+			// The nested adapter yields only itself: a distinct leaf whose
+			// own hook the caller still honors.
+			return true
+		}
+		cur = next
+	}
+	return false
 }
 
 // sameError reports whether a and b are the same error value without

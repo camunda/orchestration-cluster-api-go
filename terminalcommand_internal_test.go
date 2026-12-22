@@ -656,6 +656,8 @@ func TestJoinedTransportCauseKeepsSDKRequestAttribution(t *testing.T) {
 		{"in join", func(e error) error { return errors.Join(errors.New("other"), e) }},
 		{"As-adapted", func(e error) error { return asOnlyErr{inner: e} }},
 		{"As-adapted no Is", func(e error) error { return asOnlyNoIs{inner: e} }},
+		{"doubly As-adapted no Is", func(e error) error { return asOnlyNoIs{inner: asOnlyNoIs{inner: e}} }},
+		{"doubly As-adapted", func(e error) error { return asOnlyErr{inner: asOnlyErr{inner: e}} }},
 		{"As-adapted join", func(e error) error { return asOnlyErr{inner: errors.Join(errors.New("other"), e)} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
