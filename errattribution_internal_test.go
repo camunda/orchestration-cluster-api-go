@@ -483,10 +483,36 @@ func TestBudgetExhaustedJoinFailsClosed(t *testing.T) {
 	if !ok || !jce.unknown || !jce.possiblyApplied {
 		t.Fatalf("incomplete attribution did not fail closed: %T %+v", marked, jce)
 	}
-	// Without any command of this job in it, a wide error stays a handler error.
+	// An unfinished walk is ambiguous whatever it saw: unknown outcome, no
+	// automatic failJob, without attributing the rest.
 	plain := selectiveAs{inner: errors.Join(parts[1:]...)}
-	if _, ok := ownJobCommandErr(c.markTracedJobCommandErr(plain, job, &retry.CommandTrace{}), job); ok {
-		t.Fatal("wide error without a job command attributed to the job")
+	if jce, ok := ownJobCommandErr(c.markTracedJobCommandErr(plain, job, &retry.CommandTrace{}), job); !ok || !jce.unknown {
+		t.Fatal("unfinished walk not treated as an unknown outcome")
+	}
+}
+
+// A wide join behind an As-only adapter whose first part is another job's
+// request error and which also holds this job's unknown completion: the walk
+// exhausts its budget, so ownership is ambiguous and must not fall back to the
+// first projection (job 8), which would allow an automatic failJob of job 9.
+func TestBudgetExhaustedForeignJobFirstWideJoinIsUnknown(t *testing.T) {
+	job := &Job{key: "9", leaseToken: "cur"}
+	cfg, err := loadConfig(func(string) string { return "" }, nil, WithRestAddress("http://example.com"), WithNoAuth())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &CamundaClient{cfg: cfg}
+	parts := []error{
+		&testSDKRequestError{err: errors.New("job 8 failed"), method: http.MethodPost, url: "http://example.com/v2/jobs/8/completion"},
+		&testSDKRequestError{err: context.DeadlineExceeded, method: http.MethodPost, url: "http://example.com/v2/jobs/9/completion"},
+	}
+	for i := 0; i < maxHookWalkNodes+10; i++ {
+		parts = append(parts, fmt.Errorf("unrelated %d", i))
+	}
+	marked := c.markTracedJobCommandErr(selectiveAs{inner: errors.Join(parts...)}, job, &retry.CommandTrace{})
+	jce, ok := ownJobCommandErr(marked, job)
+	if !ok || !jce.unknown || !jce.possiblyApplied {
+		t.Fatalf("ambiguous wide join not an unknown outcome: %T %+v", marked, jce)
 	}
 }
 
@@ -632,12 +658,17 @@ func TestOwnJobCommandErrTerminatesOnHookYieldedUnwrapCycle(t *testing.T) {
 
 func TestMarkTracedJobCommandErrTerminatesOnSelfUnwrappingAdapters(t *testing.T) {
 	c := &CamundaClient{}
-	job := &Job{key: "1"}
+	job := &Job{key: "1", leaseToken: "cur"}
+	// A populated trace: matching a yielded cyclic error against a recorded
+	// failed command must be bounded too (it runs errors.Is-like matching).
+	populated := &retry.CommandTrace{}
+	populated.RecordHelper("1", "completion", retry.JobCommandResult{Attempts: 1}, false, errors.New("recorded failure"))
 	for _, err := range []error{asLoopAdapter{}, selfLoopWrap{}, errors.Join(asLoopAdapter{}, selfLoopWrap{})} {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
 			_ = c.markTracedJobCommandErr(err, job, &retry.CommandTrace{})
+			_ = c.markTracedJobCommandErr(err, job, populated)
 		}()
 		select {
 		case <-done:

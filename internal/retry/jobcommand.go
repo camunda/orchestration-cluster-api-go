@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -520,8 +521,83 @@ func (c *TracedCommand) reservation() reservation {
 }
 
 // produced reports whether err is, or wraps, the error this command produced.
+//
+// The match is a bounded, cycle-safe walk (see boundedIs), never an unbounded
+// errors.Is: err may come from a handler (for example a self-unwrapping
+// adapter) and must not hang attribution. Callers run it outside t.mu.
 func (c *TracedCommand) produced(err error) bool {
-	return (c.err != nil && errors.Is(err, c.err)) || (c.mapped != nil && errors.Is(err, c.mapped))
+	return (c.err != nil && boundedIs(err, c.err)) || (c.mapped != nil && boundedIs(err, c.mapped))
+}
+
+// maxIsWalkNodes caps the nodes boundedIs visits.
+const maxIsWalkNodes = 256
+
+// boundedIs is errors.Is with a node budget and cycle detection: it follows
+// Unwrap() error and Unwrap() []error (as errors.Is does) and honours an Is
+// method, but visits at most maxIsWalkNodes distinct nodes. A tree it cannot
+// finish walking does not match.
+func boundedIs(err, target error) bool {
+	if err == nil || target == nil {
+		return err == target
+	}
+	targetComparable := reflect.TypeOf(target).Comparable()
+	var seen []error
+	stack := []error{err}
+	for len(stack) > 0 {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if cur == nil {
+			continue
+		}
+		curComparable := reflect.TypeOf(cur).Comparable()
+		if curComparable {
+			dup := false
+			for _, v := range seen {
+				if reflect.TypeOf(v) == reflect.TypeOf(cur) && v == cur {
+					dup = true
+					break
+				}
+			}
+			if dup {
+				continue
+			}
+		}
+		if len(seen) >= maxIsWalkNodes {
+			return false
+		}
+		seen = append(seen, cur)
+		if targetComparable && curComparable && reflect.TypeOf(cur) == reflect.TypeOf(target) && cur == target {
+			return true
+		}
+		if x, ok := cur.(interface{ Is(error) bool }); ok && x.Is(target) {
+			return true
+		}
+		switch u := cur.(type) {
+		case interface{ Unwrap() error }:
+			stack = append(stack, u.Unwrap())
+		case interface{ Unwrap() []error }:
+			for i := len(u.Unwrap()) - 1; i >= 0; i-- {
+				stack = append(stack, u.Unwrap()[i])
+			}
+		}
+	}
+	return false
+}
+
+// failedCandidates snapshots, under t.mu, the failed commands that keep
+// reports, newest first, with their indices in t.commands (append-only).
+func (t *CommandTrace) failedCandidates(keep func(*TracedCommand) bool) ([]int, []TracedCommand) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var idx []int
+	var cmds []TracedCommand
+	for i := len(t.commands) - 1; i >= 0; i-- {
+		if c := &t.commands[i]; c.Failed && keep(c) {
+			idx = append(idx, i)
+			cmds = append(cmds, *c)
+		}
+	}
+	return idx, cmds
 }
 
 // ErrTerminalCommandRefused is returned, without sending anything, for a job
@@ -695,12 +771,14 @@ func (t *CommandTrace) FailedWithActivation(jobKey, token string, err error) (Tr
 	if t == nil || err == nil {
 		return TracedCommand{}, false
 	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
 	r := reservation{scope: t.Scope, jobKey: jobKey, token: token}
-	for i := len(t.commands) - 1; i >= 0; i-- {
-		if c := &t.commands[i]; t.matches(c, jobKey) && c.reservation().conflicts(r) && c.Failed && c.produced(err) {
-			return *c, true
+	// Match outside t.mu: err is handler-supplied.
+	_, cands := t.failedCandidates(func(c *TracedCommand) bool {
+		return t.matches(c, jobKey) && c.reservation().conflicts(r)
+	})
+	for i := range cands {
+		if cands[i].produced(err) {
+			return cands[i], true
 		}
 	}
 	return TracedCommand{}, false
@@ -753,13 +831,16 @@ func (t *CommandTrace) ClaimLog(jobKey string, err error) bool {
 	if t == nil || err == nil {
 		return true
 	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	for i := len(t.commands) - 1; i >= 0; i-- {
-		// The error identifies the command exactly, whichever client sent
-		// it: no scope filter, so a command another SDK client sent with this
-		// trace is claimed here and never warned about a second time.
-		if c := &t.commands[i]; c.JobKey == jobKey && c.Failed && c.produced(err) {
+	// The error identifies the command exactly, whichever client sent it:
+	// no scope filter, so a command another SDK client sent with this trace
+	// is claimed here and never warned about a second time. Match outside
+	// t.mu (err is handler-supplied), then claim under it.
+	idx, cands := t.failedCandidates(func(c *TracedCommand) bool { return c.JobKey == jobKey })
+	for k := range cands {
+		if cands[k].produced(err) {
+			t.mu.Lock()
+			defer t.mu.Unlock()
+			c := &t.commands[idx[k]]
 			if c.Logged {
 				return false
 			}

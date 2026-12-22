@@ -1183,57 +1183,27 @@ func (c *CamundaClient) ownAmbiguousAdapter(err error, cands []error, job *Job, 
 	return c.incompleteOwn(err, job, trace)
 }
 
-// exhaustedOwn fails attribution of err closed after the shared node budget
-// of ownJoinedPart ran out. err may be cyclic (a self-unwrapping adapter), so
-// it never calls errors.As on err: it visits each distinct node of a bounded
-// walk (wider than the attribution budget) and checks that node alone.
+// exhaustedOwn handles attribution of err after the shared node budget of
+// ownJoinedPart ran out. The walk did not finish, so ownership is ambiguous:
+// it never tries to attribute the rest (err may be cyclic or arbitrarily
+// wide, and a part it never reached may be this activation's own command).
+// It reports an unknown, possibly applied outcome of this activation: the
+// worker warns and sends no automatic failJob.
 func (c *CamundaClient) exhaustedOwn(err error, job *Job, trace *retry.CommandTrace) (*jobCommandError, bool) {
-	anyLease := *job
-	anyLease.leaseToken = ""
-	found := false
-	walkTreeN(err, maxExhaustedWalkNodes, func(n error) bool {
-		if jce, ok := n.(*jobCommandError); ok && jce.jobKey == job.key {
-			found = true
-		} else if _, ok := trace.FailedWith(job.key, n); ok {
-			found = true
-		} else if _, ok := n.(interface{ SDKRequest() (string, string) }); ok {
-			_, found = ownJobCommandErr(c.markUntracedJobCommandErr(n, &anyLease), &anyLease)
-		} else if apiErr, ok := n.(*APIError); ok && apiErr.requestURL != "" {
-			_, found = ownJobCommandErr(c.markUntracedJobCommandErr(n, &anyLease), &anyLease)
-		}
-		return !found
-	})
-	if !found {
-		return nil, false
-	}
-	return &jobCommandError{command: "job command", jobKey: job.key, leaseToken: job.leaseToken, err: err,
-		unknown: true, possiblyApplied: true}, true
+	return ambiguousOwn(job), true
 }
 
-// maxExhaustedWalkNodes caps the fail-closed scan exhaustedOwn makes after
-// attribution ran out of its node budget.
-const maxExhaustedWalkNodes = 16 * maxHookWalkNodes
-
-// incompleteOwn fails attribution of err closed after a truncated walk: if
-// err carries a command error of this job (traced, raw request, or wrapped),
-// it reports an unknown, possibly applied outcome of this activation.
+// incompleteOwn is exhaustedOwn for a truncated walk of an As-only adapter's
+// yield: ownership is ambiguous, so the outcome is unknown.
 func (c *CamundaClient) incompleteOwn(err error, job *Job, trace *retry.CommandTrace) (*jobCommandError, bool) {
-	var jce *jobCommandError
-	// The walk was truncated, so a traced command does not prove that every
-	// unknown outcome in err was reported: always warn (logged: false).
-	_, traced := trace.FailedWith(job.key, err)
-	// A raw request error of this job's command (attributed by its request,
-	// not wrapped as a *jobCommandError) counts too, whatever its lease
-	// token: the truncated walk may have dropped this activation's own
-	// request error next to a saved one of another activation.
-	anyLease := *job
-	anyLease.leaseToken = ""
-	_, rawOwn := ownJobCommandErr(c.markUntracedJobCommandErr(err, &anyLease), &anyLease)
-	if traced || rawOwn || (errors.As(err, &jce) && jce != nil && jce.jobKey == job.key) {
-		return &jobCommandError{command: "job command", jobKey: job.key, leaseToken: job.leaseToken, err: err,
-			unknown: true, possiblyApplied: true}, true
-	}
-	return nil, false
+	return ambiguousOwn(job), true
+}
+
+// ambiguousOwn is the unknown, possibly applied outcome reported for job when
+// attribution could not finish. It is not logged, so the worker warns.
+func ambiguousOwn(job *Job) *jobCommandError {
+	return &jobCommandError{command: "job command", jobKey: job.key, leaseToken: job.leaseToken,
+		unknown: true, possiblyApplied: true}
 }
 
 // withoutNestedParts drops every hook yield or projection that lies inside
@@ -1323,7 +1293,7 @@ func (c *CamundaClient) foreignTracedErr(err error, job *Job, trace *retry.Comma
 	if _, other := trace.FailedWith(job.key, err); !other {
 		return false
 	}
-	// FailedWith matches through errors.Is, so it also matches a join that
+	// FailedWith matches through a (bounded) errors.Is walk, so it also matches a join that
 	// merely contains the foreign command's error. Only the foreign error's
 	// own subtree is foreign: a join (possibly wrapped) whose match comes from
 	// one of its parts is not, so its independent siblings are still
