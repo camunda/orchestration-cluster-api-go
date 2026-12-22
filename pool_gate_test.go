@@ -1411,8 +1411,8 @@ func TestPoolGateRetiringIdleSocketReplaysRacingCall(t *testing.T) {
 // pool: a Write racing that close must fail with nothing written.
 func TestPoolConnWriteFailsWhenHandoffClosing(t *testing.T) {
 	a, b := net.Pipe()
-	defer a.Close()
-	defer b.Close()
+	defer func() { _ = a.Close() }()
+	defer func() { _ = b.Close() }()
 	pc := &poolConn{Conn: a}
 	if !pc.handoff.CompareAndSwap(handoffSetup, handoffClosing) {
 		t.Fatal("handoff CAS failed")
