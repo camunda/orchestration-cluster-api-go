@@ -71,9 +71,16 @@ func WithRequestTimeout(d time.Duration) WorkerOption {
 	return func(w *JobWorker) { w.requestTimeout = d }
 }
 
-// WithPollInterval sets the pause after an empty poll or an activation error. A
-// worker at capacity does not wait this interval: it polls again as soon as
-// enough slots free up.
+// WithPollInterval sets the pause after a successful poll that returned no jobs.
+// The interval applies to successful polls only: a poll that returns jobs
+// re-polls at once, and a worker at capacity does not wait this interval
+// either; it polls again as soon as enough slots free up.
+//
+// Failed activations do not follow this cadence. They back off by the kernel
+// RetryDelay: an exponential delay starting at 2s and capped at 60s, with
+// equal jitter, floored at the poll interval. The backoff resets on the next
+// successful poll. An authentication failure holds for the poll interval, and
+// a backpressure answer for max(poll interval, 100ms).
 func WithPollInterval(d time.Duration) WorkerOption {
 	return func(w *JobWorker) { w.pollInterval = d }
 }
@@ -520,7 +527,9 @@ func dropExpired(jobs []queuedJob, now time.Time) []queuedJob {
 // runRESTPoll is the REST long-polling worker loop (also the FALCON fallback).
 //
 // At capacity it waits for a slot to open rather than for pollInterval; the
-// interval paces only empty polls and activation-error backoff.
+// interval paces empty successful polls only. Failed activations back off by
+// the kernel RetryDelay (activationRetryBase doubling to activationRetryMax),
+// floored at pollInterval.
 func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 	gate := newSlotGate(w.maxConcurrent)
 	var wg sync.WaitGroup

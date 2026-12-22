@@ -409,6 +409,12 @@ if err := worker.Run(ctx); err != nil {
 }
 ```
 
+`WithPollInterval` paces successful polls that return no jobs; a poll that
+returns jobs, or a worker freeing capacity, re-polls at once. While activations
+fail, the worker does not poll at that interval: it backs off by `RetryDelay`
+(exponential from 2s, capped at 60s, jittered, never below the poll interval)
+and returns to the poll interval after the next successful poll.
+
 For high-throughput, low-latency work, use the gRPC streaming worker
 (`NewStreamJobWorker`) — a capability unique to this SDK among the Camunda
 Orchestration Cluster SDKs:
