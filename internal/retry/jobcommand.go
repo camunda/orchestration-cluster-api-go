@@ -540,7 +540,7 @@ func boundedIs(err, target error) bool {
 	if err == nil || target == nil {
 		return err == target
 	}
-	targetComparable := reflect.TypeOf(target).Comparable()
+	targetComparable := reflect.ValueOf(target).Comparable()
 	var seen []error
 	stack := []error{err}
 	for len(stack) > 0 {
@@ -549,11 +549,14 @@ func boundedIs(err, target error) bool {
 		if cur == nil {
 			continue
 		}
-		curComparable := reflect.TypeOf(cur).Comparable()
+		// Value-level comparability: a comparable struct type can still hold a
+		// non-comparable value in an interface field, and == would panic.
+		// A non-comparable value is treated as not seen; the budget bounds it.
+		curComparable := reflect.ValueOf(cur).Comparable()
 		if curComparable {
 			dup := false
 			for _, v := range seen {
-				if reflect.TypeOf(v) == reflect.TypeOf(cur) && v == cur {
+				if reflect.TypeOf(v) == reflect.TypeOf(cur) && reflect.ValueOf(v).Comparable() && v == cur {
 					dup = true
 					break
 				}

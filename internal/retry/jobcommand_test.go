@@ -678,3 +678,22 @@ func TestTraceTransportRecordsBodyReadFailure(t *testing.T) {
 		t.Fatal("clean end of body recorded as a command failure")
 	}
 }
+
+type ifaceFieldErr struct{ payload any }
+
+func (e ifaceFieldErr) Error() string { return "iface field" }
+
+type ifaceFieldWrap struct{ inner error }
+
+func (e ifaceFieldWrap) Error() string { return "wrap" }
+func (e ifaceFieldWrap) Unwrap() error { return e.inner }
+
+func TestBoundedIsNonComparableInterfaceFieldDoesNotPanic(t *testing.T) {
+	a := ifaceFieldWrap{inner: ifaceFieldErr{payload: []int{1}}}
+	joined := errors.Join(a, a)
+	for _, target := range []error{errors.New("unrelated"), ifaceFieldErr{payload: []int{1}}, a} {
+		if boundedIs(joined, target) {
+			t.Fatalf("unexpected match for %v", target)
+		}
+	}
+}
