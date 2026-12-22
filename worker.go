@@ -71,9 +71,22 @@ func WithRequestTimeout(d time.Duration) WorkerOption {
 	return func(w *JobWorker) { w.requestTimeout = d }
 }
 
-// WithPollInterval sets the pause after an empty poll or an activation error. A
-// worker at capacity does not wait this interval: it polls again as soon as
-// enough slots free up.
+// WithPollInterval sets the pause after a successful poll that returned no jobs.
+// The interval applies to successful polls only: a poll that returns jobs
+// re-polls at once, and a worker at capacity does not wait this interval
+// either; it polls again as soon as enough slots free up.
+//
+// Failed activations do not follow this cadence; the wait depends on the
+// failure class:
+//   - Other errors back off by the kernel RetryDelay: an exponential delay
+//     starting at 2s and capped at 60s, with equal jitter, floored at the poll
+//     interval. The backoff resets on the next successful poll.
+//   - A backpressure answer holds for a fixed max(poll interval, 100ms); it
+//     does not grow the exponential backoff.
+//   - An authentication failure (401/403) also opens the client-wide auth
+//     gate shared by all workers: a non-jittered window of 2s, 4s, 8s…
+//     capped at 60s. The worker waits the longer of that window and the poll
+//     interval, or less if a successful request elsewhere clears the gate.
 func WithPollInterval(d time.Duration) WorkerOption {
 	return func(w *JobWorker) { w.pollInterval = d }
 }
@@ -520,7 +533,9 @@ func dropExpired(jobs []queuedJob, now time.Time) []queuedJob {
 // runRESTPoll is the REST long-polling worker loop (also the FALCON fallback).
 //
 // At capacity it waits for a slot to open rather than for pollInterval; the
-// interval paces only empty polls and activation-error backoff.
+// interval paces empty successful polls only. Failed activations back off by
+// the kernel RetryDelay (activationRetryBase doubling to activationRetryMax),
+// floored at pollInterval.
 func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 	gate := newSlotGate(w.maxConcurrent)
 	var wg sync.WaitGroup
