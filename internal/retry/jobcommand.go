@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"path"
 	"reflect"
@@ -321,6 +322,16 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 
 		result.Attempts = attempt + 1
 		resp, err := t.base().RoundTrip(req)
+		// A command the transport pool rejected locally was never sent:
+		// retry it under contract.PoolRejectionStep until the job's lease
+		// deadline, so a busy pool (a pending activation long poll, say)
+		// cannot drop a finished handler's command without sending it.
+		for rejected := 1; err != nil && IsPoolRejected(err) && ctx.Err() == nil; rejected++ {
+			if !t.retryPoolRejection(req, policy, leaseBound, stopAt, fenced, rejected) {
+				break
+			}
+			resp, err = t.base().RoundTrip(req)
+		}
 		if err != nil {
 			lastErr, lastResp = err, nil
 			outcome := Classify(Evidence{Err: err})
@@ -397,6 +408,47 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		return nil, lastErr
 	}
 	return lastResp, nil
+}
+
+// retryPoolRejection applies contract.PoolRejectionStep to a job command the
+// transport pool rejected locally (rejected is the rejected attempt, 1-based).
+// It waits the jittered delay and rewinds the body, and reports whether the
+// command should be sent again. The deadline is the job's lease deadline
+// (deadline - margin when the command is lease-bound); without one, or once a
+// newer activation of an unfenced command's job is known, it gives up.
+func (t *Transport) retryPoolRejection(req *http.Request, policy JobCommandPolicy, leaseBound bool, stopAt time.Time,
+	fenced bool, rejected int) bool {
+	if !fenced && policy.superseded() {
+		return false
+	}
+	deadlineMs := 0
+	if policy.Now != nil && !policy.Deadline.IsZero() {
+		deadline := policy.Deadline
+		if leaseBound {
+			deadline = stopAt
+		}
+		deadlineMs = int(min(max(deadline.Sub(policy.Now()).Milliseconds(), 0), int64(math.MaxInt32)))
+	}
+	maxMs := max(t.Cfg.MaxDelay.Milliseconds(), 1)
+	baseMs := t.Cfg.BaseDelay.Milliseconds()
+	if baseMs <= 0 || baseMs > maxMs {
+		baseMs = maxMs
+	}
+	d := contract.PoolRejectionStep(contract.PoolCallJobCommand, min(rejected, contract.MaxAttemptCount), 0, deadlineMs, baseMs, maxMs)
+	if d.Action != contract.ActionRetry {
+		return false
+	}
+	if req.Body != nil && req.Body != http.NoBody {
+		if req.GetBody == nil {
+			return false
+		}
+		body, err := req.GetBody()
+		if err != nil {
+			return false
+		}
+		req.Body = body
+	}
+	return t.doSleep(req.Context(), t.jitter(time.Duration(d.Delay)*time.Millisecond)) == nil
 }
 
 // peekBackoff is the largest delay the next attempt can wait, used to decide

@@ -137,6 +137,15 @@ func replayTransportPool(t *testing.T, c traceCase) {
 		case "timing":
 			tm := SplitTiming(num(t, ev, "admittedAtMs"), num(t, ev, "sentAtMs"), num(t, ev, "respondedAtMs"))
 			out = map[string]any{"queuedMs": tm.QueuedMs, "serverMs": tm.ServerMs}
+		case "rejectionStep":
+			kind, ok := map[string]PoolCallKind{"ordinary": PoolCallOrdinary, "jobCommand": PoolCallJobCommand}[str(t, ev, "kind")]
+			if !ok {
+				t.Fatalf("step %d: unknown kind %v", i, ev)
+			}
+			d := PoolRejectionStep(kind, num(t, ev, "attempt"), num(t, ev, "nowMs"), num(t, ev, "deadlineMs"),
+				int64(num(t, ev, "baseMs")), int64(num(t, ev, "maxDelayMs")))
+			out = map[string]any{"action": actionNames[d.Action], "reason": reasonNames[d.Reason],
+				"delayMs": d.Delay, "nextAttempt": d.NextAttempt}
 		default:
 			unknownEvent(t, i, ev)
 		}

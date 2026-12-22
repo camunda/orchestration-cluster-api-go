@@ -676,9 +676,11 @@ func (g *poolGate) RoundTrip(req *http.Request) (*http.Response, error) {
 			_ = req.Body.Close()
 		}
 		// Nothing was written: a not-sent failure. A full pool is a
-		// decision of the overflow policy, so it is not retried.
+		// decision of the overflow policy: final for an ordinary request,
+		// while a job command follows contract.PoolRejectionStep in the
+		// job-command retry loop.
 		if errors.Is(err, ErrTransportPoolFull) {
-			return nil, retry.MarkTerminalPreSend(err)
+			return nil, retry.MarkPoolRejected(err)
 		}
 		return nil, retry.MarkPreSend(err)
 	}
