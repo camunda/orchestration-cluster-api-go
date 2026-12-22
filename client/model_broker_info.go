@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the BrokerInfo type satisfies the MappedNullable interface at compile time
@@ -21,6 +22,9 @@ var _ MappedNullable = &BrokerInfo{}
 
 // BrokerInfo Provides information on a broker node.
 type BrokerInfo struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// The node ID for the broker. The uniqueness of this identifier depends if the cluster is zone-aware or not. - non zone-aware: (default) nodeId is unique across the cluster - zone-aware:  (opt-in) nodeId is unique only within its zone. If you are migrating to a zone aware cluster, you must use `brokerId` instead. This property is deprecated, as it's been replaced by `brokerId`.
 	// Deprecated
 	NodeId int32 `json:"nodeId"`
@@ -104,12 +108,19 @@ func (o *BrokerInfo) GetBrokerIdOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.BrokerId, true
+	return &o.BrokerId, o.versionAddedPresent(1, o.BrokerId)
 }
 
 // SetBrokerId sets field value
 func (o *BrokerInfo) SetBrokerId(v string) {
 	o.BrokerId = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasBrokerId reports whether the server sent brokerId. A server older than the
+// version that added it omits it, and GetBrokerId then returns the zero value.
+func (o *BrokerInfo) HasBrokerId() bool {
+	return o != nil && o.versionAddedPresent(1, o.BrokerId)
 }
 
 // GetHost returns the Host field value
@@ -219,7 +230,9 @@ func (o BrokerInfo) MarshalJSON() ([]byte, error) {
 func (o BrokerInfo) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["nodeId"] = o.NodeId
-	toSerialize["brokerId"] = o.BrokerId
+	if o.versionAddedPresent(1, o.BrokerId) {
+		toSerialize["brokerId"] = o.BrokerId
+	}
 	toSerialize["host"] = o.Host
 	toSerialize["port"] = o.Port
 	toSerialize["partitions"] = o.Partitions
@@ -233,7 +246,6 @@ func (o *BrokerInfo) UnmarshalJSON(data []byte) (err error) {
 	// that every required field exists as a key in the generic map.
 	requiredProperties := []string{
 		"nodeId",
-		"brokerId",
 		"host",
 		"port",
 		"partitions",
@@ -264,6 +276,9 @@ func (o *BrokerInfo) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = BrokerInfo(varBrokerInfo)
+	if _, ok := allProperties["brokerId"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
 
 	return err
 }
@@ -302,4 +317,10 @@ func (v NullableBrokerInfo) MarshalJSON() ([]byte, error) {
 func (v *NullableBrokerInfo) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *BrokerInfo) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

@@ -219,7 +219,9 @@ func (o DeploymentProcessResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["processDefinitionId"] = o.ProcessDefinitionId
 	toSerialize["processDefinitionVersion"] = o.ProcessDefinitionVersion
 	toSerialize["resourceName"] = o.ResourceName
-	toSerialize["processName"] = o.ProcessName.Get()
+	if o.ProcessName.IsSet() {
+		toSerialize["processName"] = o.ProcessName.Get()
+	}
 	toSerialize["tenantId"] = o.TenantId
 	toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey
 	return toSerialize, nil

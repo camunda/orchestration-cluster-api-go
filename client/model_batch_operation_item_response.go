@@ -280,7 +280,9 @@ func (o BatchOperationItemResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize["batchOperationKey"] = o.BatchOperationKey
 	toSerialize["itemKey"] = o.ItemKey
 	toSerialize["processInstanceKey"] = o.ProcessInstanceKey.Get()
-	toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	if o.RootProcessInstanceKey.IsSet() {
+		toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	}
 	toSerialize["state"] = o.State
 	toSerialize["processedDate"] = o.ProcessedDate.Get()
 	toSerialize["errorMessage"] = o.ErrorMessage.Get()
@@ -296,7 +298,6 @@ func (o *BatchOperationItemResponse) UnmarshalJSON(data []byte) (err error) {
 		"batchOperationKey",
 		"itemKey",
 		"processInstanceKey",
-		"rootProcessInstanceKey",
 		"state",
 		"processedDate",
 		"errorMessage",

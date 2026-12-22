@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the DeploymentConfigurationResponse type satisfies the MappedNullable interface at compile time
@@ -21,6 +22,9 @@ var _ MappedNullable = &DeploymentConfigurationResponse{}
 
 // DeploymentConfigurationResponse Configuration for deployment characteristics.
 type DeploymentConfigurationResponse struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// Whether multi-tenancy is enabled.
 	IsMultiTenancyEnabled bool `json:"isMultiTenancyEnabled"`
 	// Whether the tenants management API and UI are enabled.
@@ -94,12 +98,19 @@ func (o *DeploymentConfigurationResponse) GetIsTenantsApiEnabledOk() (*bool, boo
 	if o == nil {
 		return nil, false
 	}
-	return &o.IsTenantsApiEnabled, true
+	return &o.IsTenantsApiEnabled, o.versionAddedPresent(1, o.IsTenantsApiEnabled)
 }
 
 // SetIsTenantsApiEnabled sets field value
 func (o *DeploymentConfigurationResponse) SetIsTenantsApiEnabled(v bool) {
 	o.IsTenantsApiEnabled = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasIsTenantsApiEnabled reports whether the server sent isTenantsApiEnabled. A server older than the
+// version that added it omits it, and GetIsTenantsApiEnabled then returns the zero value.
+func (o *DeploymentConfigurationResponse) HasIsTenantsApiEnabled() bool {
+	return o != nil && o.versionAddedPresent(1, o.IsTenantsApiEnabled)
 }
 
 // GetIsWaitStatesEnabled returns the IsWaitStatesEnabled field value
@@ -118,12 +129,19 @@ func (o *DeploymentConfigurationResponse) GetIsWaitStatesEnabledOk() (*bool, boo
 	if o == nil {
 		return nil, false
 	}
-	return &o.IsWaitStatesEnabled, true
+	return &o.IsWaitStatesEnabled, o.versionAddedPresent(2, o.IsWaitStatesEnabled)
 }
 
 // SetIsWaitStatesEnabled sets field value
 func (o *DeploymentConfigurationResponse) SetIsWaitStatesEnabled(v bool) {
 	o.IsWaitStatesEnabled = v
+	o.versionAddedAbsent &^= 2
+}
+
+// HasIsWaitStatesEnabled reports whether the server sent isWaitStatesEnabled. A server older than the
+// version that added it omits it, and GetIsWaitStatesEnabled then returns the zero value.
+func (o *DeploymentConfigurationResponse) HasIsWaitStatesEnabled() bool {
+	return o != nil && o.versionAddedPresent(2, o.IsWaitStatesEnabled)
 }
 
 // GetMaxRequestSize returns the MaxRequestSize field value
@@ -161,8 +179,12 @@ func (o DeploymentConfigurationResponse) MarshalJSON() ([]byte, error) {
 func (o DeploymentConfigurationResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["isMultiTenancyEnabled"] = o.IsMultiTenancyEnabled
-	toSerialize["isTenantsApiEnabled"] = o.IsTenantsApiEnabled
-	toSerialize["isWaitStatesEnabled"] = o.IsWaitStatesEnabled
+	if o.versionAddedPresent(1, o.IsTenantsApiEnabled) {
+		toSerialize["isTenantsApiEnabled"] = o.IsTenantsApiEnabled
+	}
+	if o.versionAddedPresent(2, o.IsWaitStatesEnabled) {
+		toSerialize["isWaitStatesEnabled"] = o.IsWaitStatesEnabled
+	}
 	toSerialize["maxRequestSize"] = o.MaxRequestSize
 	return toSerialize, nil
 }
@@ -200,6 +222,12 @@ func (o *DeploymentConfigurationResponse) UnmarshalJSON(data []byte) (err error)
 	}
 
 	*o = DeploymentConfigurationResponse(varDeploymentConfigurationResponse)
+	if _, ok := allProperties["isTenantsApiEnabled"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
+	if _, ok := allProperties["isWaitStatesEnabled"]; !ok {
+		o.versionAddedAbsent |= 2
+	}
 
 	return err
 }
@@ -238,4 +266,10 @@ func (v NullableDeploymentConfigurationResponse) MarshalJSON() ([]byte, error) {
 func (v *NullableDeploymentConfigurationResponse) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *DeploymentConfigurationResponse) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

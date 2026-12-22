@@ -194,8 +194,12 @@ func (o EvaluatedDecisionOutputItem) ToMap() (map[string]interface{}, error) {
 	toSerialize["outputId"] = o.OutputId
 	toSerialize["outputName"] = o.OutputName
 	toSerialize["outputValue"] = o.OutputValue
-	toSerialize["ruleId"] = o.RuleId.Get()
-	toSerialize["ruleIndex"] = o.RuleIndex.Get()
+	if o.RuleId.IsSet() {
+		toSerialize["ruleId"] = o.RuleId.Get()
+	}
+	if o.RuleIndex.IsSet() {
+		toSerialize["ruleIndex"] = o.RuleIndex.Get()
+	}
 	return toSerialize, nil
 }
 
@@ -207,8 +211,6 @@ func (o *EvaluatedDecisionOutputItem) UnmarshalJSON(data []byte) (err error) {
 		"outputId",
 		"outputName",
 		"outputValue",
-		"ruleId",
-		"ruleIndex",
 	}
 
 	allProperties := make(map[string]interface{})

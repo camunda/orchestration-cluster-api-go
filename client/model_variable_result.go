@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the VariableResult type satisfies the MappedNullable interface at compile time
@@ -21,6 +22,9 @@ var _ MappedNullable = &VariableResult{}
 
 // VariableResult struct for VariableResult
 type VariableResult struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// Name of this variable.
 	Name string `json:"name"`
 	// Tenant ID of this variable.
@@ -79,12 +83,19 @@ func (o *VariableResult) GetNameOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Name, true
+	return &o.Name, o.versionAddedPresent(1, o.Name)
 }
 
 // SetName sets field value
 func (o *VariableResult) SetName(v string) {
 	o.Name = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasName reports whether the server sent name. A server older than the
+// version that added it omits it, and GetName then returns the zero value.
+func (o *VariableResult) HasName() bool {
+	return o != nil && o.versionAddedPresent(1, o.Name)
 }
 
 // GetTenantId returns the TenantId field value
@@ -103,12 +114,19 @@ func (o *VariableResult) GetTenantIdOk() (*TenantId, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.TenantId, true
+	return &o.TenantId, o.versionAddedPresent(8, o.TenantId)
 }
 
 // SetTenantId sets field value
 func (o *VariableResult) SetTenantId(v TenantId) {
 	o.TenantId = v
+	o.versionAddedAbsent &^= 8
+}
+
+// HasTenantId reports whether the server sent tenantId. A server older than the
+// version that added it omits it, and GetTenantId then returns the zero value.
+func (o *VariableResult) HasTenantId() bool {
+	return o != nil && o.versionAddedPresent(8, o.TenantId)
 }
 
 // GetVariableKey returns the VariableKey field value
@@ -127,12 +145,19 @@ func (o *VariableResult) GetVariableKeyOk() (*VariableKey, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.VariableKey, true
+	return &o.VariableKey, o.versionAddedPresent(16, o.VariableKey)
 }
 
 // SetVariableKey sets field value
 func (o *VariableResult) SetVariableKey(v VariableKey) {
 	o.VariableKey = v
+	o.versionAddedAbsent &^= 16
+}
+
+// HasVariableKey reports whether the server sent variableKey. A server older than the
+// version that added it omits it, and GetVariableKey then returns the zero value.
+func (o *VariableResult) HasVariableKey() bool {
+	return o != nil && o.versionAddedPresent(16, o.VariableKey)
 }
 
 // GetScopeKey returns the ScopeKey field value
@@ -151,12 +176,19 @@ func (o *VariableResult) GetScopeKeyOk() (*ScopeKey, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.ScopeKey, true
+	return &o.ScopeKey, o.versionAddedPresent(4, o.ScopeKey)
 }
 
 // SetScopeKey sets field value
 func (o *VariableResult) SetScopeKey(v ScopeKey) {
 	o.ScopeKey = v
+	o.versionAddedAbsent &^= 4
+}
+
+// HasScopeKey reports whether the server sent scopeKey. A server older than the
+// version that added it omits it, and GetScopeKey then returns the zero value.
+func (o *VariableResult) HasScopeKey() bool {
+	return o != nil && o.versionAddedPresent(4, o.ScopeKey)
 }
 
 // GetProcessInstanceKey returns the ProcessInstanceKey field value
@@ -175,12 +207,19 @@ func (o *VariableResult) GetProcessInstanceKeyOk() (*ProcessInstanceKey, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.ProcessInstanceKey, true
+	return &o.ProcessInstanceKey, o.versionAddedPresent(2, o.ProcessInstanceKey)
 }
 
 // SetProcessInstanceKey sets field value
 func (o *VariableResult) SetProcessInstanceKey(v ProcessInstanceKey) {
 	o.ProcessInstanceKey = v
+	o.versionAddedAbsent &^= 2
+}
+
+// HasProcessInstanceKey reports whether the server sent processInstanceKey. A server older than the
+// version that added it omits it, and GetProcessInstanceKey then returns the zero value.
+func (o *VariableResult) HasProcessInstanceKey() bool {
+	return o != nil && o.versionAddedPresent(2, o.ProcessInstanceKey)
 }
 
 // GetRootProcessInstanceKey returns the RootProcessInstanceKey field value
@@ -243,12 +282,24 @@ func (o VariableResult) MarshalJSON() ([]byte, error) {
 
 func (o VariableResult) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["name"] = o.Name
-	toSerialize["tenantId"] = o.TenantId
-	toSerialize["variableKey"] = o.VariableKey
-	toSerialize["scopeKey"] = o.ScopeKey
-	toSerialize["processInstanceKey"] = o.ProcessInstanceKey
-	toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	if o.versionAddedPresent(1, o.Name) {
+		toSerialize["name"] = o.Name
+	}
+	if o.versionAddedPresent(8, o.TenantId) {
+		toSerialize["tenantId"] = o.TenantId
+	}
+	if o.versionAddedPresent(16, o.VariableKey) {
+		toSerialize["variableKey"] = o.VariableKey
+	}
+	if o.versionAddedPresent(4, o.ScopeKey) {
+		toSerialize["scopeKey"] = o.ScopeKey
+	}
+	if o.versionAddedPresent(2, o.ProcessInstanceKey) {
+		toSerialize["processInstanceKey"] = o.ProcessInstanceKey
+	}
+	if o.RootProcessInstanceKey.IsSet() {
+		toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
+	}
 	toSerialize["value"] = o.Value
 	return toSerialize, nil
 }
@@ -258,12 +309,6 @@ func (o *VariableResult) UnmarshalJSON(data []byte) (err error) {
 	// by unmarshalling the object into a generic map with string keys and checking
 	// that every required field exists as a key in the generic map.
 	requiredProperties := []string{
-		"name",
-		"tenantId",
-		"variableKey",
-		"scopeKey",
-		"processInstanceKey",
-		"rootProcessInstanceKey",
 		"value",
 	}
 
@@ -291,6 +336,21 @@ func (o *VariableResult) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = VariableResult(varVariableResult)
+	if _, ok := allProperties["name"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
+	if _, ok := allProperties["processInstanceKey"]; !ok {
+		o.versionAddedAbsent |= 2
+	}
+	if _, ok := allProperties["scopeKey"]; !ok {
+		o.versionAddedAbsent |= 4
+	}
+	if _, ok := allProperties["tenantId"]; !ok {
+		o.versionAddedAbsent |= 8
+	}
+	if _, ok := allProperties["variableKey"]; !ok {
+		o.versionAddedAbsent |= 16
+	}
 
 	return err
 }
@@ -329,4 +389,10 @@ func (v NullableVariableResult) MarshalJSON() ([]byte, error) {
 func (v *NullableVariableResult) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *VariableResult) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

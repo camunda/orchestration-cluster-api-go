@@ -201,7 +201,9 @@ func (o DeploymentMetadataResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["decisionDefinition"] = o.DecisionDefinition.Get()
 	toSerialize["decisionRequirements"] = o.DecisionRequirements.Get()
 	toSerialize["form"] = o.Form.Get()
-	toSerialize["resource"] = o.Resource.Get()
+	if o.Resource.IsSet() {
+		toSerialize["resource"] = o.Resource.Get()
+	}
 	return toSerialize, nil
 }
 

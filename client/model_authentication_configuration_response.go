@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the AuthenticationConfigurationResponse type satisfies the MappedNullable interface at compile time
@@ -21,6 +22,9 @@ var _ MappedNullable = &AuthenticationConfigurationResponse{}
 
 // AuthenticationConfigurationResponse Configuration for authentication and session management.
 type AuthenticationConfigurationResponse struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// Whether users can log out (false for SaaS deployments).
 	CanLogout bool `json:"canLogout"`
 	// Whether login is delegated to an external identity provider.
@@ -115,12 +119,19 @@ func (o *AuthenticationConfigurationResponse) GetIsCamundaGroupsEnabledOk() (*bo
 	if o == nil {
 		return nil, false
 	}
-	return &o.IsCamundaGroupsEnabled, true
+	return &o.IsCamundaGroupsEnabled, o.versionAddedPresent(1, o.IsCamundaGroupsEnabled)
 }
 
 // SetIsCamundaGroupsEnabled sets field value
 func (o *AuthenticationConfigurationResponse) SetIsCamundaGroupsEnabled(v bool) {
 	o.IsCamundaGroupsEnabled = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasIsCamundaGroupsEnabled reports whether the server sent isCamundaGroupsEnabled. A server older than the
+// version that added it omits it, and GetIsCamundaGroupsEnabled then returns the zero value.
+func (o *AuthenticationConfigurationResponse) HasIsCamundaGroupsEnabled() bool {
+	return o != nil && o.versionAddedPresent(1, o.IsCamundaGroupsEnabled)
 }
 
 func (o AuthenticationConfigurationResponse) MarshalJSON() ([]byte, error) {
@@ -135,7 +146,9 @@ func (o AuthenticationConfigurationResponse) ToMap() (map[string]interface{}, er
 	toSerialize := map[string]interface{}{}
 	toSerialize["canLogout"] = o.CanLogout
 	toSerialize["isLoginDelegated"] = o.IsLoginDelegated
-	toSerialize["isCamundaGroupsEnabled"] = o.IsCamundaGroupsEnabled
+	if o.versionAddedPresent(1, o.IsCamundaGroupsEnabled) {
+		toSerialize["isCamundaGroupsEnabled"] = o.IsCamundaGroupsEnabled
+	}
 	return toSerialize, nil
 }
 
@@ -172,6 +185,9 @@ func (o *AuthenticationConfigurationResponse) UnmarshalJSON(data []byte) (err er
 	}
 
 	*o = AuthenticationConfigurationResponse(varAuthenticationConfigurationResponse)
+	if _, ok := allProperties["isCamundaGroupsEnabled"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
 
 	return err
 }
@@ -210,4 +226,10 @@ func (v NullableAuthenticationConfigurationResponse) MarshalJSON() ([]byte, erro
 func (v *NullableAuthenticationConfigurationResponse) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *AuthenticationConfigurationResponse) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }
