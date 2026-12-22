@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the TopologyResponse type satisfies the MappedNullable interface at compile time
@@ -21,6 +22,9 @@ var _ MappedNullable = &TopologyResponse{}
 
 // TopologyResponse The response of a topology request.
 type TopologyResponse struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// A list of brokers that are part of this cluster.
 	Brokers []BrokerInfo `json:"brokers"`
 	// The cluster Id.
@@ -79,12 +83,19 @@ func (o *TopologyResponse) GetBrokersOk() ([]BrokerInfo, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return o.Brokers, true
+	return o.Brokers, o.versionAddedPresent(1, o.Brokers)
 }
 
 // SetBrokers sets field value
 func (o *TopologyResponse) SetBrokers(v []BrokerInfo) {
 	o.Brokers = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasBrokers reports whether the server sent brokers. A server older than the
+// version that added it omits it, and GetBrokers then returns the zero value.
+func (o *TopologyResponse) HasBrokers() bool {
+	return o != nil && o.versionAddedPresent(1, o.Brokers)
 }
 
 // GetClusterId returns the ClusterId field value
@@ -129,12 +140,19 @@ func (o *TopologyResponse) GetClusterSizeOk() (*int32, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.ClusterSize, true
+	return &o.ClusterSize, o.versionAddedPresent(2, o.ClusterSize)
 }
 
 // SetClusterSize sets field value
 func (o *TopologyResponse) SetClusterSize(v int32) {
 	o.ClusterSize = v
+	o.versionAddedAbsent &^= 2
+}
+
+// HasClusterSize reports whether the server sent clusterSize. A server older than the
+// version that added it omits it, and GetClusterSize then returns the zero value.
+func (o *TopologyResponse) HasClusterSize() bool {
+	return o != nil && o.versionAddedPresent(2, o.ClusterSize)
 }
 
 // GetPartitionsCount returns the PartitionsCount field value
@@ -153,12 +171,19 @@ func (o *TopologyResponse) GetPartitionsCountOk() (*int32, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.PartitionsCount, true
+	return &o.PartitionsCount, o.versionAddedPresent(16, o.PartitionsCount)
 }
 
 // SetPartitionsCount sets field value
 func (o *TopologyResponse) SetPartitionsCount(v int32) {
 	o.PartitionsCount = v
+	o.versionAddedAbsent &^= 16
+}
+
+// HasPartitionsCount reports whether the server sent partitionsCount. A server older than the
+// version that added it omits it, and GetPartitionsCount then returns the zero value.
+func (o *TopologyResponse) HasPartitionsCount() bool {
+	return o != nil && o.versionAddedPresent(16, o.PartitionsCount)
 }
 
 // GetReplicationFactor returns the ReplicationFactor field value
@@ -177,12 +202,19 @@ func (o *TopologyResponse) GetReplicationFactorOk() (*int32, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.ReplicationFactor, true
+	return &o.ReplicationFactor, o.versionAddedPresent(32, o.ReplicationFactor)
 }
 
 // SetReplicationFactor sets field value
 func (o *TopologyResponse) SetReplicationFactor(v int32) {
 	o.ReplicationFactor = v
+	o.versionAddedAbsent &^= 32
+}
+
+// HasReplicationFactor reports whether the server sent replicationFactor. A server older than the
+// version that added it omits it, and GetReplicationFactor then returns the zero value.
+func (o *TopologyResponse) HasReplicationFactor() bool {
+	return o != nil && o.versionAddedPresent(32, o.ReplicationFactor)
 }
 
 // GetGatewayVersion returns the GatewayVersion field value
@@ -201,12 +233,19 @@ func (o *TopologyResponse) GetGatewayVersionOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.GatewayVersion, true
+	return &o.GatewayVersion, o.versionAddedPresent(4, o.GatewayVersion)
 }
 
 // SetGatewayVersion sets field value
 func (o *TopologyResponse) SetGatewayVersion(v string) {
 	o.GatewayVersion = v
+	o.versionAddedAbsent &^= 4
+}
+
+// HasGatewayVersion reports whether the server sent gatewayVersion. A server older than the
+// version that added it omits it, and GetGatewayVersion then returns the zero value.
+func (o *TopologyResponse) HasGatewayVersion() bool {
+	return o != nil && o.versionAddedPresent(4, o.GatewayVersion)
 }
 
 // GetLastCompletedChangeId returns the LastCompletedChangeId field value
@@ -225,12 +264,19 @@ func (o *TopologyResponse) GetLastCompletedChangeIdOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.LastCompletedChangeId, true
+	return &o.LastCompletedChangeId, o.versionAddedPresent(8, o.LastCompletedChangeId)
 }
 
 // SetLastCompletedChangeId sets field value
 func (o *TopologyResponse) SetLastCompletedChangeId(v string) {
 	o.LastCompletedChangeId = v
+	o.versionAddedAbsent &^= 8
+}
+
+// HasLastCompletedChangeId reports whether the server sent lastCompletedChangeId. A server older than the
+// version that added it omits it, and GetLastCompletedChangeId then returns the zero value.
+func (o *TopologyResponse) HasLastCompletedChangeId() bool {
+	return o != nil && o.versionAddedPresent(8, o.LastCompletedChangeId)
 }
 
 func (o TopologyResponse) MarshalJSON() ([]byte, error) {
@@ -243,13 +289,27 @@ func (o TopologyResponse) MarshalJSON() ([]byte, error) {
 
 func (o TopologyResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["brokers"] = o.Brokers
-	toSerialize["clusterId"] = o.ClusterId.Get()
-	toSerialize["clusterSize"] = o.ClusterSize
-	toSerialize["partitionsCount"] = o.PartitionsCount
-	toSerialize["replicationFactor"] = o.ReplicationFactor
-	toSerialize["gatewayVersion"] = o.GatewayVersion
-	toSerialize["lastCompletedChangeId"] = o.LastCompletedChangeId
+	if o.versionAddedPresent(1, o.Brokers) {
+		toSerialize["brokers"] = o.Brokers
+	}
+	if o.ClusterId.IsSet() {
+		toSerialize["clusterId"] = o.ClusterId.Get()
+	}
+	if o.versionAddedPresent(2, o.ClusterSize) {
+		toSerialize["clusterSize"] = o.ClusterSize
+	}
+	if o.versionAddedPresent(16, o.PartitionsCount) {
+		toSerialize["partitionsCount"] = o.PartitionsCount
+	}
+	if o.versionAddedPresent(32, o.ReplicationFactor) {
+		toSerialize["replicationFactor"] = o.ReplicationFactor
+	}
+	if o.versionAddedPresent(4, o.GatewayVersion) {
+		toSerialize["gatewayVersion"] = o.GatewayVersion
+	}
+	if o.versionAddedPresent(8, o.LastCompletedChangeId) {
+		toSerialize["lastCompletedChangeId"] = o.LastCompletedChangeId
+	}
 	return toSerialize, nil
 }
 
@@ -257,15 +317,7 @@ func (o *TopologyResponse) UnmarshalJSON(data []byte) (err error) {
 	// This validates that all required properties are included in the JSON object
 	// by unmarshalling the object into a generic map with string keys and checking
 	// that every required field exists as a key in the generic map.
-	requiredProperties := []string{
-		"brokers",
-		"clusterId",
-		"clusterSize",
-		"partitionsCount",
-		"replicationFactor",
-		"gatewayVersion",
-		"lastCompletedChangeId",
-	}
+	requiredProperties := []string{}
 
 	allProperties := make(map[string]interface{})
 
@@ -291,6 +343,24 @@ func (o *TopologyResponse) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = TopologyResponse(varTopologyResponse)
+	if _, ok := allProperties["brokers"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
+	if _, ok := allProperties["clusterSize"]; !ok {
+		o.versionAddedAbsent |= 2
+	}
+	if _, ok := allProperties["gatewayVersion"]; !ok {
+		o.versionAddedAbsent |= 4
+	}
+	if _, ok := allProperties["lastCompletedChangeId"]; !ok {
+		o.versionAddedAbsent |= 8
+	}
+	if _, ok := allProperties["partitionsCount"]; !ok {
+		o.versionAddedAbsent |= 16
+	}
+	if _, ok := allProperties["replicationFactor"]; !ok {
+		o.versionAddedAbsent |= 32
+	}
 
 	return err
 }
@@ -329,4 +399,10 @@ func (v NullableTopologyResponse) MarshalJSON() ([]byte, error) {
 func (v *NullableTopologyResponse) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *TopologyResponse) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

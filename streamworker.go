@@ -131,6 +131,9 @@ type StreamJobWorker struct {
 	inactivityTimeout time.Duration
 	// startupDelay is drawn once, when the worker is built; see startupJitter.
 	startupDelay time.Duration
+	// jobCmdErr is set when the worker's job-command retry override is
+	// invalid; Run returns it before starting.
+	jobCmdErr error
 
 	// dial is an injectable seam for tests; nil means use client.grpcConn.
 	dial func(ctx context.Context) (*grpc.ClientConn, error)
@@ -366,6 +369,7 @@ func (c *CamundaClient) NewStreamJobWorker(jobType string, handler JobHandler, o
 	// Resolve once, into a value the worker owns: later client or option
 	// changes cannot reach this worker, and its acks read no shared state.
 	w.jobCmd = c.resolveJobCommandRetry(w.jobCommandRetry)
+	w.jobCmdErr = validateJobCommandRetry(w.jobCmd)
 	w.startupDelay = startupJitter(c.random, wd.StartupJitterMaxSeconds)
 	return w
 }
@@ -379,6 +383,9 @@ func (c *CamundaClient) NewStreamJobWorker(jobType string, handler JobHandler, o
 // A worker configured with a startup jitter (CAMUNDA_WORKER_STARTUP_JITTER_MAX_SECONDS)
 // first waits out its delay on the client's clock.
 func (w *StreamJobWorker) Run(ctx context.Context) error {
+	if w.jobCmdErr != nil {
+		return w.jobCmdErr
+	}
 	if w.maxLifetime > 0 && w.inactivityTimeout > 0 && w.inactivityTimeout >= w.maxLifetime {
 		return configErrorf("stream inactivity timeout (%s) must be less than the max stream lifetime (%s)",
 			w.inactivityTimeout, w.maxLifetime)

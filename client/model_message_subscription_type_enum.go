@@ -44,7 +44,15 @@ func (v *MessageSubscriptionTypeEnum) UnmarshalJSON(src []byte) error {
 		}
 	}
 
-	return fmt.Errorf("%+v is not a valid MessageSubscriptionTypeEnum", value)
+	// Forward compatibility: keep values added by a newer server
+	// instead of failing the whole response. Use IsValid() to detect them.
+	// JSON null is not a value of a bare enum: reject it (nullable fields
+	// decode through their Nullable wrapper / pointer and never reach here).
+	if string(src) == "null" {
+		return fmt.Errorf("%+v is not a valid MessageSubscriptionTypeEnum", value)
+	}
+	*v = enumTypeValue
+	return nil
 }
 
 // NewMessageSubscriptionTypeEnumFromValue returns a pointer to a valid MessageSubscriptionTypeEnum

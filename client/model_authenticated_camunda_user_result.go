@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the AuthenticatedCamundaUserResult type satisfies the MappedNullable interface at compile time
@@ -21,6 +22,9 @@ var _ MappedNullable = &AuthenticatedCamundaUserResult{}
 
 // AuthenticatedCamundaUserResult struct for AuthenticatedCamundaUserResult
 type AuthenticatedCamundaUserResult struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// Always `false`, because the caller has an identity.
 	IsAnonymous bool `json:"isAnonymous"`
 	// The username of the user.
@@ -91,12 +95,19 @@ func (o *AuthenticatedCamundaUserResult) GetIsAnonymousOk() (*bool, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.IsAnonymous, true
+	return &o.IsAnonymous, o.versionAddedPresent(1, o.IsAnonymous)
 }
 
 // SetIsAnonymous sets field value
 func (o *AuthenticatedCamundaUserResult) SetIsAnonymous(v bool) {
 	o.IsAnonymous = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasIsAnonymous reports whether the server sent isAnonymous. A server older than the
+// version that added it omits it, and GetIsAnonymous then returns the zero value.
+func (o *AuthenticatedCamundaUserResult) HasIsAnonymous() bool {
+	return o != nil && o.versionAddedPresent(1, o.IsAnonymous)
 }
 
 // GetUsername returns the Username field value
@@ -355,7 +366,9 @@ func (o AuthenticatedCamundaUserResult) MarshalJSON() ([]byte, error) {
 
 func (o AuthenticatedCamundaUserResult) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["isAnonymous"] = o.IsAnonymous
+	if o.versionAddedPresent(1, o.IsAnonymous) {
+		toSerialize["isAnonymous"] = o.IsAnonymous
+	}
 	toSerialize["username"] = o.Username
 	toSerialize["displayName"] = o.DisplayName.Get()
 	toSerialize["email"] = o.Email.Get()
@@ -410,6 +423,9 @@ func (o *AuthenticatedCamundaUserResult) UnmarshalJSON(data []byte) (err error) 
 	}
 
 	*o = AuthenticatedCamundaUserResult(varAuthenticatedCamundaUserResult)
+	if _, ok := allProperties["isAnonymous"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
 
 	return err
 }
@@ -448,4 +464,10 @@ func (v NullableAuthenticatedCamundaUserResult) MarshalJSON() ([]byte, error) {
 func (v *NullableAuthenticatedCamundaUserResult) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *AuthenticatedCamundaUserResult) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

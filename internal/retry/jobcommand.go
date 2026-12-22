@@ -3,7 +3,6 @@ package retry
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -136,20 +135,10 @@ func leaseTokenOf(req *http.Request) string {
 		return ""
 	}
 	defer func() { _ = body.Close() }()
-	// Read the whole replayable body: a completion's variables have no SDK
-	// size limit, and truncating them would drop the token and turn this
-	// activation's reservation into an unfenced wildcard.
-	data, err := io.ReadAll(body)
-	if err != nil || !bytes.Contains(data, []byte(`"jobLeaseToken"`)) {
-		return ""
-	}
-	var b struct {
-		JobLeaseToken *string `json:"jobLeaseToken"`
-	}
-	if json.Unmarshal(data, &b) != nil || b.JobLeaseToken == nil {
-		return ""
-	}
-	return *b.JobLeaseToken
+	// Stream the replayable body instead of buffering it: a completion's
+	// variables have no SDK size limit, and any truncation would drop the
+	// token and turn this activation's reservation into an unfenced wildcard.
+	return topLevelLeaseToken(body)
 }
 
 // commandIdentity returns the job key, kind and lease token of the logical

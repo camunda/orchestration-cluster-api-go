@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the EvaluatedDecisionResult type satisfies the MappedNullable interface at compile time
@@ -21,6 +22,9 @@ var _ MappedNullable = &EvaluatedDecisionResult{}
 
 // EvaluatedDecisionResult A decision that was evaluated.
 type EvaluatedDecisionResult struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// The ID of the decision which was evaluated.
 	DecisionDefinitionId DecisionDefinitionId `json:"decisionDefinitionId" validate:"regexp=^[\\\\p{L}_][\\\\p{L}\\\\p{N}_\\\\-\\\\.]*$"`
 	// The name of the decision which was evaluated.
@@ -304,12 +308,19 @@ func (o *EvaluatedDecisionResult) GetDecisionEvaluationInstanceKeyOk() (*Decisio
 	if o == nil {
 		return nil, false
 	}
-	return &o.DecisionEvaluationInstanceKey, true
+	return &o.DecisionEvaluationInstanceKey, o.versionAddedPresent(1, o.DecisionEvaluationInstanceKey)
 }
 
 // SetDecisionEvaluationInstanceKey sets field value
 func (o *EvaluatedDecisionResult) SetDecisionEvaluationInstanceKey(v DecisionEvaluationInstanceKey) {
 	o.DecisionEvaluationInstanceKey = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasDecisionEvaluationInstanceKey reports whether the server sent decisionEvaluationInstanceKey. A server older than the
+// version that added it omits it, and GetDecisionEvaluationInstanceKey then returns the zero value.
+func (o *EvaluatedDecisionResult) HasDecisionEvaluationInstanceKey() bool {
+	return o != nil && o.versionAddedPresent(1, o.DecisionEvaluationInstanceKey)
 }
 
 func (o EvaluatedDecisionResult) MarshalJSON() ([]byte, error) {
@@ -331,7 +342,9 @@ func (o EvaluatedDecisionResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["matchedRules"] = o.MatchedRules
 	toSerialize["evaluatedInputs"] = o.EvaluatedInputs
 	toSerialize["decisionDefinitionKey"] = o.DecisionDefinitionKey
-	toSerialize["decisionEvaluationInstanceKey"] = o.DecisionEvaluationInstanceKey
+	if o.versionAddedPresent(1, o.DecisionEvaluationInstanceKey) {
+		toSerialize["decisionEvaluationInstanceKey"] = o.DecisionEvaluationInstanceKey
+	}
 	return toSerialize, nil
 }
 
@@ -349,7 +362,6 @@ func (o *EvaluatedDecisionResult) UnmarshalJSON(data []byte) (err error) {
 		"matchedRules",
 		"evaluatedInputs",
 		"decisionDefinitionKey",
-		"decisionEvaluationInstanceKey",
 	}
 
 	allProperties := make(map[string]interface{})
@@ -376,6 +388,9 @@ func (o *EvaluatedDecisionResult) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = EvaluatedDecisionResult(varEvaluatedDecisionResult)
+	if _, ok := allProperties["decisionEvaluationInstanceKey"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
 
 	return err
 }
@@ -414,4 +429,10 @@ func (v NullableEvaluatedDecisionResult) MarshalJSON() ([]byte, error) {
 func (v *NullableEvaluatedDecisionResult) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *EvaluatedDecisionResult) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

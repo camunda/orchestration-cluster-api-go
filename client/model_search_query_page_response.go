@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the SearchQueryPageResponse type satisfies the MappedNullable interface at compile time
@@ -21,6 +22,9 @@ var _ MappedNullable = &SearchQueryPageResponse{}
 
 // SearchQueryPageResponse Pagination information about the search results.
 type SearchQueryPageResponse struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// Total items matching the criteria.
 	TotalItems int64 `json:"totalItems"`
 	// Indicates whether the `totalItems` value has been capped due to system limits. When true, `totalItems` is a lower bound and the actual number of matching items is greater than the reported value.
@@ -94,12 +98,19 @@ func (o *SearchQueryPageResponse) GetHasMoreTotalItemsOk() (*bool, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.HasMoreTotalItems, true
+	return &o.HasMoreTotalItems, o.versionAddedPresent(1, o.HasMoreTotalItems)
 }
 
 // SetHasMoreTotalItems sets field value
 func (o *SearchQueryPageResponse) SetHasMoreTotalItems(v bool) {
 	o.HasMoreTotalItems = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasHasMoreTotalItems reports whether the server sent hasMoreTotalItems. A server older than the
+// version that added it omits it, and GetHasMoreTotalItems then returns the zero value.
+func (o *SearchQueryPageResponse) HasHasMoreTotalItems() bool {
+	return o != nil && o.versionAddedPresent(1, o.HasMoreTotalItems)
 }
 
 // GetStartCursor returns the StartCursor field value
@@ -165,9 +176,15 @@ func (o SearchQueryPageResponse) MarshalJSON() ([]byte, error) {
 func (o SearchQueryPageResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["totalItems"] = o.TotalItems
-	toSerialize["hasMoreTotalItems"] = o.HasMoreTotalItems
-	toSerialize["startCursor"] = o.StartCursor.Get()
-	toSerialize["endCursor"] = o.EndCursor.Get()
+	if o.versionAddedPresent(1, o.HasMoreTotalItems) {
+		toSerialize["hasMoreTotalItems"] = o.HasMoreTotalItems
+	}
+	if o.StartCursor.IsSet() {
+		toSerialize["startCursor"] = o.StartCursor.Get()
+	}
+	if o.EndCursor.IsSet() {
+		toSerialize["endCursor"] = o.EndCursor.Get()
+	}
 	return toSerialize, nil
 }
 
@@ -177,9 +194,6 @@ func (o *SearchQueryPageResponse) UnmarshalJSON(data []byte) (err error) {
 	// that every required field exists as a key in the generic map.
 	requiredProperties := []string{
 		"totalItems",
-		"hasMoreTotalItems",
-		"startCursor",
-		"endCursor",
 	}
 
 	allProperties := make(map[string]interface{})
@@ -206,6 +220,9 @@ func (o *SearchQueryPageResponse) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = SearchQueryPageResponse(varSearchQueryPageResponse)
+	if _, ok := allProperties["hasMoreTotalItems"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
 
 	return err
 }
@@ -244,4 +261,10 @@ func (v NullableSearchQueryPageResponse) MarshalJSON() ([]byte, error) {
 func (v *NullableSearchQueryPageResponse) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *SearchQueryPageResponse) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

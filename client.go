@@ -189,7 +189,7 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		// the SDK chain.
 		// A supplied RoundTripper may omit Response.Request; restore it so the
 		// error mapping (backpressure, request identity) sees the request.
-		hc.Transport = authObserver{gate: cc.auth, base: &retry.IdentityTransport{Base: &retry.TraceTransport{Base: requestRestorer{base: hc.Transport}, IsJobCommand: isJobCommand, Scope: cc.traceScope, NoRetry: true}}}
+		hc.Transport = authObserver{gate: cc.auth, base: &retry.IdentityTransport{Base: &retry.TraceTransport{Base: requestRestorer{base: &retry.PreSendTracer{Base: hc.Transport}}, IsJobCommand: isJobCommand, Scope: cc.traceScope, NoRetry: true}}}
 		oc.HTTPClient = &hc
 	} else {
 		oc.HTTPClient = &http.Client{Transport: authObserver{gate: cc.auth, base: &retry.TraceTransport{Base: rt, IsJobCommand: isJobCommand, Scope: cc.traceScope}}}
