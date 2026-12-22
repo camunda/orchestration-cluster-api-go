@@ -356,4 +356,8 @@ func asJobFailure(cause error) *JobFailure {
 // To also complete the job with a job result (user task listener corrections or
 // denial, or an ad-hoc sub-process result), write a JobCompletionHandler and adapt
 // it with CompletionHandler.
+//
+// Job commands the handler sends itself must use the handler's ctx (or a context
+// derived from it); only then does the worker recognise their outcome and avoid a
+// second, automatic terminal command for the job.
 type JobHandler func(ctx context.Context, job *Job) (map[string]any, error)
