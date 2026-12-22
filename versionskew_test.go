@@ -319,3 +319,44 @@ func TestUndatedRequiredPropertyStillChecked(t *testing.T) {
 		t.Fatal("username is not version-marked and must stay required")
 	}
 }
+
+// TestToleratedNullableFieldsRoundTripAsOmitted guards that a version-added Nullable
+// field an older server omits re-marshals as omitted, not as an explicit null.
+func TestToleratedNullableFieldsRoundTripAsOmitted(t *testing.T) {
+	var page camundaapi.SearchQueryPageResponse
+	if err := json.Unmarshal([]byte(`{"totalItems":0,"hasMoreTotalItems":false}`), &page); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	out, err := json.Marshal(page)
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(out, &raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"startCursor", "endCursor"} {
+		if _, ok := raw[k]; ok {
+			t.Errorf("%s re-marshalled although the server omitted it: %s", k, out)
+		}
+	}
+	var again camundaapi.SearchQueryPageResponse
+	if err := json.Unmarshal(out, &again); err != nil {
+		t.Fatalf("re-decode: %v", err)
+	}
+	if _, ok := again.GetStartCursorOk(); ok {
+		t.Error("startCursor reads as set after a round trip")
+	}
+
+	// An explicit null still round-trips as null.
+	var explicit camundaapi.SearchQueryPageResponse
+	if err := json.Unmarshal([]byte(`{"totalItems":0,"hasMoreTotalItems":false,"startCursor":null,"endCursor":null}`), &explicit); err != nil {
+		t.Fatal(err)
+	}
+	out, _ = json.Marshal(explicit)
+	raw = nil
+	_ = json.Unmarshal(out, &raw)
+	if _, ok := raw["startCursor"]; !ok {
+		t.Errorf("explicit null startCursor dropped: %s", out)
+	}
+}

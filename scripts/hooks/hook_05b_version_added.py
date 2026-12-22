@@ -14,7 +14,9 @@ and, for each listed property dated after that operation:
   value, e.g. ``isAnonymous`` as ``false``), records its absence in an unexported
   bitmask: ``Has<Field>()`` reports it, ``Get<Field>Ok()`` returns ``false``,
   ``Set<Field>`` clears it, and ``ToMap``/``MarshalJSON`` leave the property out rather
-  than invent a value.
+  than invent a value;
+* for a ``Nullable`` field, guards its ``ToMap`` entry with ``IsSet()``, so an omitted
+  property re-marshals as omitted rather than as an explicit ``null``.
 
 Required properties the spec does not date keep their checks. Request-only models are
 untouched: the SDK builds those itself. Generation fails if a listed field is absent from
@@ -230,6 +232,20 @@ def _track_presence(model: str, text: str, fields: list[tuple[str, str]]) -> str
     return text
 
 
+def _omit_unset_nullable(model: str, text: str, go: str, wire: str) -> str:
+    """Leave a tolerated ``Nullable`` field out of ``ToMap`` when it was never set, so an
+    omitted property re-marshals as omitted rather than as an explicit ``null``."""
+    put = re.compile(r'^\ttoSerialize\["' + re.escape(wire) + r'"\] = (o\.' + re.escape(go) + r'\.Get\(\))\n', re.MULTILINE)
+    text, n = put.subn(
+        lambda m: f"\tif o.{go}.IsSet() {{\n\t\ttoSerialize[\"{wire}\"] = {m.group(1)}\n\t}}\n",
+        text,
+        count=1,
+    )
+    if n != 1 and not re.search(r'\tif o\.' + re.escape(go) + r'\.IsSet\(\) \{\n\t\ttoSerialize\["' + re.escape(wire) + '"\]', text):
+        raise RuntimeError(f"hook_05b: unexpected ToMap entry for {wire} in {model}")
+    return text
+
+
 def run(ctx) -> None:
     spec = json.loads(Path(ctx["spec_path"]).read_text(encoding="utf-8"))
     wanted = tolerated(spec, _response_schemas(spec))
@@ -256,8 +272,10 @@ def run(ctx) -> None:
             text, n = line.subn("", text)
             relaxed += n
             go, typ = decl
-            # Optional (pointer) and Nullable fields already tell absence apart.
-            if not typ.startswith("*") and not typ.startswith("Nullable"):
+            # Optional (pointer) and Nullable fields already tell absence apart in memory.
+            if typ.startswith("Nullable"):
+                text = _omit_unset_nullable(name, text, go, field)
+            elif not typ.startswith("*"):
                 track.append((go, field))
         if track:
             text = _track_presence(name, text, track)
