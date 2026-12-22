@@ -42,6 +42,9 @@ type JobWorker struct {
 	jobCmd JobCommandRetryConfig
 	// startupDelay is drawn once, when the worker is built; see startupJitter.
 	startupDelay time.Duration
+	// jobCmdErr is set when the worker's job-command retry override is
+	// invalid; Run returns it before starting.
+	jobCmdErr error
 }
 
 // WorkerOption customizes a JobWorker.
@@ -144,6 +147,7 @@ func (c *CamundaClient) NewJobWorker(jobType string, handler JobHandler, opts ..
 	// Resolve once, into a value the worker owns: later client or option
 	// changes cannot reach this worker, and its acks read no shared state.
 	w.jobCmd = c.resolveJobCommandRetry(w.jobCommandRetry)
+	w.jobCmdErr = validateJobCommandRetry(w.jobCmd)
 	w.startupDelay = startupJitter(c.random, wd.StartupJitterMaxSeconds)
 	return w
 }
@@ -179,6 +183,9 @@ func waitStartup(ctx context.Context, clock Clock, d time.Duration) error {
 // REST long-polling. If the subscription cannot be established (e.g. a proxy
 // blocks WebSockets) the worker transparently falls back to REST polling.
 func (w *JobWorker) Run(ctx context.Context) error {
+	if w.jobCmdErr != nil {
+		return w.jobCmdErr
+	}
 	if err := waitStartup(ctx, w.client.clock, w.startupDelay); err != nil {
 		return err
 	}
