@@ -61,10 +61,43 @@ func TestRequestUnionRejectsUnknownOrMissingTag(t *testing.T) {
 }
 
 // A response union stays lenient: a newer server may send a variant this SDK does
-// not know, which must not fail the whole call.
-func TestResponseUnionToleratesUnknownTag(t *testing.T) {
+// not know, which must not fail the whole call. The wrapper keeps it raw so the
+// caller can tell it apart from an empty result, and re-encodes it unchanged.
+func TestResponseUnionKeepsUnknownTagRaw(t *testing.T) {
+	in := `{"outcome":"FROM_A_NEWER_SERVER","worker":"w"}`
 	var r camundaapi.ProbeResult
-	if err := json.Unmarshal([]byte(`{"outcome":"FROM_A_NEWER_SERVER","worker":"w"}`), &r); err != nil {
+	if err := json.Unmarshal([]byte(in), &r); err != nil {
 		t.Fatalf("unknown response variant failed to decode: %v", err)
+	}
+	if r.UnknownVariant == nil || string(*r.UnknownVariant) != in {
+		t.Fatalf("unknown variant not kept: %+v", r)
+	}
+	out, err := json.Marshal(r)
+	if err != nil || string(out) != in {
+		t.Fatalf("re-encode: %s, %v", out, err)
+	}
+	// Decoding a known variant over it drops the raw value (#238).
+	if err := json.Unmarshal([]byte(`{"outcome":"OK","worker":"w"}`), &r); err == nil && r.UnknownVariant != nil {
+		t.Fatalf("stale unknown variant kept: %+v", r)
+	}
+}
+
+// A response without its tag is malformed, not a newer variant (#239).
+func TestResponseUnionRejectsMissingTag(t *testing.T) {
+	for _, in := range []string{`{}`, `{"outcome":null}`, `null`} {
+		var r camundaapi.ProbeResult
+		if err := json.Unmarshal([]byte(in), &r); err == nil {
+			t.Errorf("%s: decoded without error to %+v", in, r)
+		}
+	}
+}
+
+// An empty wrapper fails to encode with a clear error, not "unexpected end of
+// JSON input" (#239).
+func TestEmptyUnionFailsToMarshal(t *testing.T) {
+	for _, v := range []any{camundaapi.ProbeResult{}, camundaapi.ProbeAnswerRequest{}} {
+		if _, err := json.Marshal(v); err == nil || !strings.Contains(err.Error(), "no oneOf variant is set") {
+			t.Errorf("%T: err=%v", v, err)
+		}
 	}
 }
