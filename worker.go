@@ -1499,13 +1499,27 @@ func asHookSubtree(err error) error {
 	return nil
 }
 
-// hookYields returns what the hook yields for an *error, an
-// Unwrap() []error and an Unwrap() error target, in that order.
+// hookYields returns what the hook yields for an *error target, then for the
+// targets that carry attribution boundaries (a *jobCommandError, an error the
+// SDK attributed to its request), then for an Unwrap() []error and an
+// Unwrap() error target, in that order. A hook that declines *error but
+// delegates other targets to errors.As on what it wraps must not expose a
+// nested join before the request or activation wrapper enclosing it.
 func hookYields(a interface{ As(any) bool }) []error {
 	var out []error
 	var root error
 	if a.As(&root) && root != nil {
 		out = append(out, root)
+	}
+	var jce *jobCommandError
+	if a.As(&jce) && jce != nil {
+		out = append(out, jce)
+	}
+	var sdkReq interface{ SDKRequest() (string, string) }
+	if a.As(&sdkReq) && sdkReq != nil {
+		if e, ok := sdkReq.(error); ok {
+			out = append(out, e)
+		}
 	}
 	var multi interface{ Unwrap() []error }
 	if a.As(&multi) && multi != nil {
@@ -1522,47 +1536,49 @@ func hookYields(a interface{ As(any) bool }) []error {
 	return out
 }
 
-// maxSameTypeHops bounds how far a chain of same-type hook yields is followed
-// before it is treated as a self-yielding cycle.
-const maxSameTypeHops = 32
+// maxHookWalkNodes bounds the traversal descendable does over a hook yield's
+// tree; a tree that does not end within it is treated as a cycle.
+const maxHookWalkNodes = 256
 
 // descendable reports whether hook yield e of adapter err can be walked
-// without looping. The adapter itself (by sameError) never is. A yield of the
-// adapter's own type may be a distinct nested adapter (asA{asA{x}}), which
-// must be walked to keep the enclosing request's attribution, or a copy of
-// the adapter that equality cannot detect (reflect.DeepEqual is not reflexive
-// for a non-nil func field). It is walked only if following same-type yields
-// leaves that type within maxSameTypeHops; a chain that never does is a cycle
-// and fails closed to the hook's projections.
+// without looping. It walks every edge of e's tree (Unwrap, Unwrap []error
+// and As hook yields) and refuses e when that tree leads back to err (A
+// yields B and B yields A, or a yielded wrapper unwraps to its adapter) or
+// does not end within maxHookWalkNodes nodes (a cycle through copies that
+// equality cannot detect, e.g. reflect.DeepEqual is not reflexive for a
+// non-nil func field). A refused yield fails closed to the hook's
+// projections. A distinct nested adapter of the same type (asA{asA{x}}) is
+// still walked, keeping the enclosing request's attribution.
 func descendable(e, err error) bool {
-	if sameError(e, err) {
-		return false
-	}
-	t := reflect.TypeOf(err)
-	cur := e
-	for range maxSameTypeHops {
-		if reflect.TypeOf(cur) != t {
-			return true
+	stack := []error{e}
+	for n := 0; len(stack) > 0; n++ {
+		if n >= maxHookWalkNodes {
+			return false
 		}
-		a, ok := cur.(interface{ As(any) bool })
-		if !ok {
-			return true
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if cur == nil {
+			continue
 		}
-		var next error
-		for _, y := range hookYields(a) {
-			if !sameError(y, cur) {
-				next = y
-				break
+		if sameError(cur, err) {
+			return false
+		}
+		switch u := cur.(type) {
+		case interface{ Unwrap() []error }:
+			stack = append(stack, u.Unwrap()...)
+		case interface{ Unwrap() error }:
+			stack = append(stack, u.Unwrap())
+		default:
+			if a, ok := cur.(interface{ As(any) bool }); ok {
+				for _, y := range hookYields(a) {
+					if !sameError(y, cur) {
+						stack = append(stack, y)
+					}
+				}
 			}
 		}
-		if next == nil {
-			// The nested adapter yields only itself: a distinct leaf whose
-			// own hook the caller still honors.
-			return true
-		}
-		cur = next
 	}
-	return false
+	return true
 }
 
 // sameError reports whether a and b are the same error value without

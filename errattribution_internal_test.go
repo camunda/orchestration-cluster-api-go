@@ -247,3 +247,88 @@ func TestSavedRawClientRejectionKeepsLeaseIdentity(t *testing.T) {
 		})
 	}
 }
+
+// cycA and cycB yield each other through their *error hooks.
+type cycA struct{ b *cycB }
+type cycB struct{ a *cycA }
+
+func (e *cycA) Error() string { return "cyc-a" }
+func (e *cycA) As(target any) bool {
+	if p, ok := target.(*error); ok {
+		*p = e.b
+		return true
+	}
+	return false
+}
+func (e *cycB) Error() string { return "cyc-b" }
+func (e *cycB) As(target any) bool {
+	if p, ok := target.(*error); ok {
+		*p = e.a
+		return true
+	}
+	return false
+}
+
+// loopAdapter yields an Unwrap wrapper that points back at the adapter.
+type loopAdapter struct{ name string }
+type loopWrap struct{ back error }
+
+func (e *loopAdapter) Error() string { return e.name }
+func (e *loopAdapter) As(target any) bool {
+	if p, ok := target.(*error); ok {
+		*p = loopWrap{back: e}
+		return true
+	}
+	return false
+}
+func (e loopWrap) Error() string { return "wrap" }
+func (e loopWrap) Unwrap() error { return e.back }
+
+// selectiveAs declines *error but delegates every other target to errors.As
+// on what it wraps.
+type selectiveAs struct{ inner error }
+
+func (e selectiveAs) Error() string { return "selective: " + e.inner.Error() }
+func (e selectiveAs) As(target any) bool {
+	if _, ok := target.(*error); ok {
+		return false
+	}
+	return errors.As(e.inner, target)
+}
+
+// Cycles across As and Unwrap edges (A->B->A, adapter->wrapper->adapter) must
+// not make the walkers loop.
+func TestAsUnwrapCyclesTerminate(t *testing.T) {
+	a := &cycA{}
+	a.b = &cycB{a: a}
+	l := &loopAdapter{name: "loop"}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for _, e := range []error{a, a.b, l} {
+			_ = isJoinedErr(e)
+			_ = foreignJobCommandErr(e, &Job{})
+			_, _ = ownJobCommandErr(e, &Job{})
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("walkers did not terminate on an As/Unwrap cycle")
+	}
+}
+
+// A hook that declines *error must still expose the request wrapper enclosing
+// a joined transport cause, not the nested join.
+func TestSelectiveAsHookKeepsRequestBoundary(t *testing.T) {
+	reqURL := "http://example.com/v2/jobs/9/completion"
+	req := &testSDKRequestError{err: errors.Join(context.DeadlineExceeded, errors.New("x")),
+		method: http.MethodPost, url: reqURL}
+	sub := asHookSubtree(selectiveAs{inner: req})
+	if sub != error(req) {
+		t.Fatalf("subtree = %T, want the request error", sub)
+	}
+	if isJoinedErr(selectiveAs{inner: req}) {
+		t.Fatal("request error behind a selective hook treated as a join")
+	}
+}
