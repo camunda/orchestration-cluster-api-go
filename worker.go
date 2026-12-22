@@ -1064,7 +1064,8 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 	if c.foreignTracedErr(err, job, trace) || foreignJobCommandErr(err, job) {
 		return marked
 	}
-	if jce, ok := c.ownJoinedPart(err, job, trace); ok {
+	budget := maxHookWalkNodes
+	if jce, ok := c.ownJoinedPart(err, job, trace, &budget); ok {
 		whole := *jce
 		whole.err = err
 		return &whole
@@ -1078,7 +1079,15 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 // an error (for example the parts *ResponseBodyError unwraps to) no longer
 // match the trace's stored error, and the URL fallback would reattribute them
 // to this activation.
-func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandTrace) (*jobCommandError, bool) {
+//
+// budget is a node budget shared by every ownJoinedPart and
+// ownAmbiguousAdapter call of one attribution, so a self-unwrapping or cyclic
+// adapter cannot recurse without bound. Exhaustion reports no ownership.
+func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandTrace, budget *int) (*jobCommandError, bool) {
+	if *budget <= 0 {
+		return nil, false
+	}
+	*budget--
 	if _, ok := err.(interface{ SDKRequest() (string, string) }); ok {
 		return nil, false // one request's error: attributed whole, never split
 	}
@@ -1098,7 +1107,7 @@ func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandT
 			// Disjoint or incompletely walked yields: attribute every
 			// yield and projection on its own, so a stale command cannot
 			// hide this activation's own outcome.
-			if jce, ok := c.ownAmbiguousAdapter(err, cands, job, trace); ok {
+			if jce, ok := c.ownAmbiguousAdapter(err, cands, job, trace, budget); ok {
 				return jce, true
 			}
 			return nil, false
@@ -1126,7 +1135,7 @@ func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandT
 		if c.foreignTracedErr(part, job, trace) || foreignJobCommandErr(part, job) {
 			continue
 		}
-		if jce, ok := c.ownJoinedPart(part, job, trace); ok {
+		if jce, ok := c.ownJoinedPart(part, job, trace, budget); ok {
 			return jce, true
 		}
 	}
@@ -1139,7 +1148,7 @@ func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandT
 // budget) and it carries a command error of this job, attribution is
 // incomplete: fail closed to an unknown outcome of this activation, so the
 // worker sends no automatic terminal command it cannot justify.
-func (c *CamundaClient) ownAmbiguousAdapter(err error, cands []error, job *Job, trace *retry.CommandTrace) (*jobCommandError, bool) {
+func (c *CamundaClient) ownAmbiguousAdapter(err error, cands []error, job *Job, trace *retry.CommandTrace, budget *int) (*jobCommandError, bool) {
 	parts := withoutNestedParts(append(append([]error(nil), cands...), asHookParts(err)...))
 	for _, part := range parts {
 		if part == nil || sameError(part, err) {
@@ -1155,7 +1164,7 @@ func (c *CamundaClient) ownAmbiguousAdapter(err error, cands []error, job *Job, 
 		if c.foreignTracedErr(part, job, trace) || foreignJobCommandErr(part, job) {
 			continue
 		}
-		if jce, ok := c.ownJoinedPart(part, job, trace); ok {
+		if jce, ok := c.ownJoinedPart(part, job, trace, budget); ok {
 			return jce, true
 		}
 	}

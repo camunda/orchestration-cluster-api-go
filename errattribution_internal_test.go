@@ -629,3 +629,20 @@ func TestOwnJobCommandErrTerminatesOnHookYieldedUnwrapCycle(t *testing.T) {
 		t.Fatal("ownJobCommandErr did not terminate on an Unwrap cycle")
 	}
 }
+
+func TestMarkTracedJobCommandErrTerminatesOnSelfUnwrappingAdapters(t *testing.T) {
+	c := &CamundaClient{}
+	job := &Job{key: "1"}
+	for _, err := range []error{asLoopAdapter{}, selfLoopWrap{}, errors.Join(asLoopAdapter{}, selfLoopWrap{})} {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_ = c.markTracedJobCommandErr(err, job, &retry.CommandTrace{})
+		}()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("markTracedJobCommandErr did not terminate on %T", err)
+		}
+	}
+}
