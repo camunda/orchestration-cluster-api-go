@@ -190,10 +190,10 @@ func (o MappingRuleFilterFields) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.ClaimValue) {
 		toSerialize["claimValue"] = o.ClaimValue
 	}
-	if !IsNil(o.Name) {
+	if !IsNil(o.Name) && !isUnsetOnWire(o.Name) {
 		toSerialize["name"] = o.Name
 	}
-	if !IsNil(o.MappingRuleId) {
+	if !IsNil(o.MappingRuleId) && !isUnsetOnWire(o.MappingRuleId) {
 		toSerialize["mappingRuleId"] = o.MappingRuleId
 	}
 	return toSerialize, nil
@@ -233,4 +233,14 @@ func (v NullableMappingRuleFilterFields) MarshalJSON() ([]byte, error) {
 func (v *NullableMappingRuleFilterFields) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *MappingRuleFilterFields) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }

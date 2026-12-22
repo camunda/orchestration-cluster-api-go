@@ -359,3 +359,16 @@ func newStrictDecoder(data []byte) *json.Decoder {
 func reportError(format string, a ...interface{}) error {
 	return fmt.Errorf(format, a...)
 }
+
+// wireUnsetter is implemented by values that carry no data on the wire (an
+// unset filter-property union, or a filter whose properties are all unset).
+type wireUnsetter interface {
+	isUnsetOnWire() bool
+}
+
+// isUnsetOnWire reports whether v should be omitted from a request body
+// (orchestration-cluster-api-go#167).
+func isUnsetOnWire(v interface{}) bool {
+	u, ok := v.(wireUnsetter)
+	return ok && u.isUnsetOnWire()
+}

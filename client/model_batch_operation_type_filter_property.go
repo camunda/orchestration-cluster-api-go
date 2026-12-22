@@ -185,3 +185,9 @@ func (v *NullableBatchOperationTypeFilterProperty) UnmarshalJSON(src []byte) err
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
 }
+
+// isUnsetOnWire reports whether no branch is set, so a parent omits the key
+// instead of sending `null` (orchestration-cluster-api-go#167).
+func (obj *BatchOperationTypeFilterProperty) isUnsetOnWire() bool {
+	return obj == nil || obj.GetActualInstance() == nil
+}

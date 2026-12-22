@@ -898,52 +898,52 @@ func (o UserTaskFilter) MarshalJSON() ([]byte, error) {
 
 func (o UserTaskFilter) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.State) {
+	if !IsNil(o.State) && !isUnsetOnWire(o.State) {
 		toSerialize["state"] = o.State
 	}
 	if !IsNil(o.IsSuspended) {
 		toSerialize["isSuspended"] = o.IsSuspended
 	}
-	if !IsNil(o.Assignee) {
+	if !IsNil(o.Assignee) && !isUnsetOnWire(o.Assignee) {
 		toSerialize["assignee"] = o.Assignee
 	}
-	if !IsNil(o.BusinessId) {
+	if !IsNil(o.BusinessId) && !isUnsetOnWire(o.BusinessId) {
 		toSerialize["businessId"] = o.BusinessId
 	}
-	if !IsNil(o.Priority) {
+	if !IsNil(o.Priority) && !isUnsetOnWire(o.Priority) {
 		toSerialize["priority"] = o.Priority
 	}
 	if !IsNil(o.ElementId) {
 		toSerialize["elementId"] = o.ElementId
 	}
-	if !IsNil(o.Name) {
+	if !IsNil(o.Name) && !isUnsetOnWire(o.Name) {
 		toSerialize["name"] = o.Name
 	}
-	if !IsNil(o.DisplayName) {
+	if !IsNil(o.DisplayName) && !isUnsetOnWire(o.DisplayName) {
 		toSerialize["displayName"] = o.DisplayName
 	}
-	if !IsNil(o.CandidateGroup) {
+	if !IsNil(o.CandidateGroup) && !isUnsetOnWire(o.CandidateGroup) {
 		toSerialize["candidateGroup"] = o.CandidateGroup
 	}
-	if !IsNil(o.CandidateUser) {
+	if !IsNil(o.CandidateUser) && !isUnsetOnWire(o.CandidateUser) {
 		toSerialize["candidateUser"] = o.CandidateUser
 	}
-	if !IsNil(o.TenantId) {
+	if !IsNil(o.TenantId) && !isUnsetOnWire(o.TenantId) {
 		toSerialize["tenantId"] = o.TenantId
 	}
-	if !IsNil(o.ProcessDefinitionId) {
+	if !IsNil(o.ProcessDefinitionId) && !isUnsetOnWire(o.ProcessDefinitionId) {
 		toSerialize["processDefinitionId"] = o.ProcessDefinitionId
 	}
-	if !IsNil(o.CreationDate) {
+	if !IsNil(o.CreationDate) && !isUnsetOnWire(o.CreationDate) {
 		toSerialize["creationDate"] = o.CreationDate
 	}
-	if !IsNil(o.CompletionDate) {
+	if !IsNil(o.CompletionDate) && !isUnsetOnWire(o.CompletionDate) {
 		toSerialize["completionDate"] = o.CompletionDate
 	}
-	if !IsNil(o.FollowUpDate) {
+	if !IsNil(o.FollowUpDate) && !isUnsetOnWire(o.FollowUpDate) {
 		toSerialize["followUpDate"] = o.FollowUpDate
 	}
-	if !IsNil(o.DueDate) {
+	if !IsNil(o.DueDate) && !isUnsetOnWire(o.DueDate) {
 		toSerialize["dueDate"] = o.DueDate
 	}
 	if !IsNil(o.ProcessInstanceVariables) {
@@ -955,13 +955,13 @@ func (o UserTaskFilter) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.UserTaskKey) {
 		toSerialize["userTaskKey"] = o.UserTaskKey
 	}
-	if !IsNil(o.ProcessDefinitionKey) {
+	if !IsNil(o.ProcessDefinitionKey) && !isUnsetOnWire(o.ProcessDefinitionKey) {
 		toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey
 	}
-	if !IsNil(o.ProcessInstanceKey) {
+	if !IsNil(o.ProcessInstanceKey) && !isUnsetOnWire(o.ProcessInstanceKey) {
 		toSerialize["processInstanceKey"] = o.ProcessInstanceKey
 	}
-	if !IsNil(o.RootProcessInstanceKey) {
+	if !IsNil(o.RootProcessInstanceKey) && !isUnsetOnWire(o.RootProcessInstanceKey) {
 		toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey
 	}
 	if !IsNil(o.ElementInstanceKey) {
@@ -1010,4 +1010,14 @@ func (v NullableUserTaskFilter) MarshalJSON() ([]byte, error) {
 func (v *NullableUserTaskFilter) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *UserTaskFilter) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }

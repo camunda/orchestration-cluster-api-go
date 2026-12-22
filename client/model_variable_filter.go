@@ -286,10 +286,10 @@ func (o VariableFilter) MarshalJSON() ([]byte, error) {
 
 func (o VariableFilter) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.Name) {
+	if !IsNil(o.Name) && !isUnsetOnWire(o.Name) {
 		toSerialize["name"] = o.Name
 	}
-	if !IsNil(o.Value) {
+	if !IsNil(o.Value) && !isUnsetOnWire(o.Value) {
 		toSerialize["value"] = o.Value
 	}
 	if !IsNil(o.TenantId) {
@@ -298,13 +298,13 @@ func (o VariableFilter) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.IsTruncated) {
 		toSerialize["isTruncated"] = o.IsTruncated
 	}
-	if !IsNil(o.VariableKey) {
+	if !IsNil(o.VariableKey) && !isUnsetOnWire(o.VariableKey) {
 		toSerialize["variableKey"] = o.VariableKey
 	}
-	if !IsNil(o.ScopeKey) {
+	if !IsNil(o.ScopeKey) && !isUnsetOnWire(o.ScopeKey) {
 		toSerialize["scopeKey"] = o.ScopeKey
 	}
-	if !IsNil(o.ProcessInstanceKey) {
+	if !IsNil(o.ProcessInstanceKey) && !isUnsetOnWire(o.ProcessInstanceKey) {
 		toSerialize["processInstanceKey"] = o.ProcessInstanceKey
 	}
 	return toSerialize, nil
@@ -344,4 +344,14 @@ func (v NullableVariableFilter) MarshalJSON() ([]byte, error) {
 func (v *NullableVariableFilter) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *VariableFilter) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }

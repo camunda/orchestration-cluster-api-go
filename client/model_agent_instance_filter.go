@@ -558,49 +558,49 @@ func (o AgentInstanceFilter) MarshalJSON() ([]byte, error) {
 
 func (o AgentInstanceFilter) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.AgentInstanceKey) {
+	if !IsNil(o.AgentInstanceKey) && !isUnsetOnWire(o.AgentInstanceKey) {
 		toSerialize["agentInstanceKey"] = o.AgentInstanceKey
 	}
-	if !IsNil(o.AgentDefinitionKey) {
+	if !IsNil(o.AgentDefinitionKey) && !isUnsetOnWire(o.AgentDefinitionKey) {
 		toSerialize["agentDefinitionKey"] = o.AgentDefinitionKey
 	}
-	if !IsNil(o.Status) {
+	if !IsNil(o.Status) && !isUnsetOnWire(o.Status) {
 		toSerialize["status"] = o.Status
 	}
-	if !IsNil(o.ElementId) {
+	if !IsNil(o.ElementId) && !isUnsetOnWire(o.ElementId) {
 		toSerialize["elementId"] = o.ElementId
 	}
-	if !IsNil(o.ProcessInstanceKey) {
+	if !IsNil(o.ProcessInstanceKey) && !isUnsetOnWire(o.ProcessInstanceKey) {
 		toSerialize["processInstanceKey"] = o.ProcessInstanceKey
 	}
-	if !IsNil(o.RootProcessInstanceKey) {
+	if !IsNil(o.RootProcessInstanceKey) && !isUnsetOnWire(o.RootProcessInstanceKey) {
 		toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey
 	}
-	if !IsNil(o.ProcessDefinitionKey) {
+	if !IsNil(o.ProcessDefinitionKey) && !isUnsetOnWire(o.ProcessDefinitionKey) {
 		toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey
 	}
-	if !IsNil(o.TenantId) {
+	if !IsNil(o.TenantId) && !isUnsetOnWire(o.TenantId) {
 		toSerialize["tenantId"] = o.TenantId
 	}
-	if !IsNil(o.CreationDate) {
+	if !IsNil(o.CreationDate) && !isUnsetOnWire(o.CreationDate) {
 		toSerialize["creationDate"] = o.CreationDate
 	}
-	if !IsNil(o.LastUpdatedDate) {
+	if !IsNil(o.LastUpdatedDate) && !isUnsetOnWire(o.LastUpdatedDate) {
 		toSerialize["lastUpdatedDate"] = o.LastUpdatedDate
 	}
-	if !IsNil(o.CompletionDate) {
+	if !IsNil(o.CompletionDate) && !isUnsetOnWire(o.CompletionDate) {
 		toSerialize["completionDate"] = o.CompletionDate
 	}
 	if !IsNil(o.ElementInstanceKeys) {
 		toSerialize["elementInstanceKeys"] = o.ElementInstanceKeys
 	}
-	if !IsNil(o.ProcessDefinitionId) {
+	if !IsNil(o.ProcessDefinitionId) && !isUnsetOnWire(o.ProcessDefinitionId) {
 		toSerialize["processDefinitionId"] = o.ProcessDefinitionId
 	}
-	if !IsNil(o.ProcessDefinitionVersion) {
+	if !IsNil(o.ProcessDefinitionVersion) && !isUnsetOnWire(o.ProcessDefinitionVersion) {
 		toSerialize["processDefinitionVersion"] = o.ProcessDefinitionVersion
 	}
-	if !IsNil(o.ProcessDefinitionVersionTag) {
+	if !IsNil(o.ProcessDefinitionVersionTag) && !isUnsetOnWire(o.ProcessDefinitionVersionTag) {
 		toSerialize["processDefinitionVersionTag"] = o.ProcessDefinitionVersionTag
 	}
 	return toSerialize, nil
@@ -640,4 +640,14 @@ func (v NullableAgentInstanceFilter) MarshalJSON() ([]byte, error) {
 func (v *NullableAgentInstanceFilter) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *AgentInstanceFilter) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }

@@ -286,13 +286,13 @@ func (o GlobalTaskListenerSearchQueryFilterRequest) MarshalJSON() ([]byte, error
 
 func (o GlobalTaskListenerSearchQueryFilterRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.Id) {
+	if !IsNil(o.Id) && !isUnsetOnWire(o.Id) {
 		toSerialize["id"] = o.Id
 	}
-	if !IsNil(o.Type) {
+	if !IsNil(o.Type) && !isUnsetOnWire(o.Type) {
 		toSerialize["type"] = o.Type
 	}
-	if !IsNil(o.Retries) {
+	if !IsNil(o.Retries) && !isUnsetOnWire(o.Retries) {
 		toSerialize["retries"] = o.Retries
 	}
 	if !IsNil(o.EventTypes) {
@@ -301,10 +301,10 @@ func (o GlobalTaskListenerSearchQueryFilterRequest) ToMap() (map[string]interfac
 	if !IsNil(o.AfterNonGlobal) {
 		toSerialize["afterNonGlobal"] = o.AfterNonGlobal
 	}
-	if !IsNil(o.Priority) {
+	if !IsNil(o.Priority) && !isUnsetOnWire(o.Priority) {
 		toSerialize["priority"] = o.Priority
 	}
-	if !IsNil(o.Source) {
+	if !IsNil(o.Source) && !isUnsetOnWire(o.Source) {
 		toSerialize["source"] = o.Source
 	}
 	return toSerialize, nil
@@ -344,4 +344,14 @@ func (v NullableGlobalTaskListenerSearchQueryFilterRequest) MarshalJSON() ([]byt
 func (v *NullableGlobalTaskListenerSearchQueryFilterRequest) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *GlobalTaskListenerSearchQueryFilterRequest) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }

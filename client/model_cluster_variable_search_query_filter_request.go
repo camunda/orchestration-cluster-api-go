@@ -286,16 +286,16 @@ func (o ClusterVariableSearchQueryFilterRequest) MarshalJSON() ([]byte, error) {
 
 func (o ClusterVariableSearchQueryFilterRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.Name) {
+	if !IsNil(o.Name) && !isUnsetOnWire(o.Name) {
 		toSerialize["name"] = o.Name
 	}
-	if !IsNil(o.Value) {
+	if !IsNil(o.Value) && !isUnsetOnWire(o.Value) {
 		toSerialize["value"] = o.Value
 	}
-	if !IsNil(o.Scope) {
+	if !IsNil(o.Scope) && !isUnsetOnWire(o.Scope) {
 		toSerialize["scope"] = o.Scope
 	}
-	if !IsNil(o.TenantId) {
+	if !IsNil(o.TenantId) && !isUnsetOnWire(o.TenantId) {
 		toSerialize["tenantId"] = o.TenantId
 	}
 	if !IsNil(o.IsTruncated) {
@@ -304,7 +304,7 @@ func (o ClusterVariableSearchQueryFilterRequest) ToMap() (map[string]interface{}
 	if !IsNil(o.Metadata) {
 		toSerialize["metadata"] = o.Metadata
 	}
-	if !IsNil(o.Kind) {
+	if !IsNil(o.Kind) && !isUnsetOnWire(o.Kind) {
 		toSerialize["kind"] = o.Kind
 	}
 	return toSerialize, nil
@@ -344,4 +344,14 @@ func (v NullableClusterVariableSearchQueryFilterRequest) MarshalJSON() ([]byte, 
 func (v *NullableClusterVariableSearchQueryFilterRequest) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *ClusterVariableSearchQueryFilterRequest) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }

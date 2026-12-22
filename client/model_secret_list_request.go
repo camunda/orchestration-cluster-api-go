@@ -82,7 +82,7 @@ func (o SecretListRequest) MarshalJSON() ([]byte, error) {
 
 func (o SecretListRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.Filter) {
+	if !IsNil(o.Filter) && !isUnsetOnWire(o.Filter) {
 		toSerialize["filter"] = o.Filter
 	}
 	return toSerialize, nil

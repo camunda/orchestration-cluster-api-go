@@ -286,22 +286,22 @@ func (o ResourceFilter) MarshalJSON() ([]byte, error) {
 
 func (o ResourceFilter) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.ResourceKey) {
+	if !IsNil(o.ResourceKey) && !isUnsetOnWire(o.ResourceKey) {
 		toSerialize["resourceKey"] = o.ResourceKey
 	}
-	if !IsNil(o.ResourceName) {
+	if !IsNil(o.ResourceName) && !isUnsetOnWire(o.ResourceName) {
 		toSerialize["resourceName"] = o.ResourceName
 	}
-	if !IsNil(o.ResourceId) {
+	if !IsNil(o.ResourceId) && !isUnsetOnWire(o.ResourceId) {
 		toSerialize["resourceId"] = o.ResourceId
 	}
-	if !IsNil(o.Version) {
+	if !IsNil(o.Version) && !isUnsetOnWire(o.Version) {
 		toSerialize["version"] = o.Version
 	}
-	if !IsNil(o.VersionTag) {
+	if !IsNil(o.VersionTag) && !isUnsetOnWire(o.VersionTag) {
 		toSerialize["versionTag"] = o.VersionTag
 	}
-	if !IsNil(o.DeploymentKey) {
+	if !IsNil(o.DeploymentKey) && !isUnsetOnWire(o.DeploymentKey) {
 		toSerialize["deploymentKey"] = o.DeploymentKey
 	}
 	if !IsNil(o.TenantId) {
@@ -344,4 +344,14 @@ func (v NullableResourceFilter) MarshalJSON() ([]byte, error) {
 func (v *NullableResourceFilter) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// isUnsetOnWire reports whether every property is unset, so a parent omits
+// the key (orchestration-cluster-api-go#167).
+func (o *ResourceFilter) isUnsetOnWire() bool {
+	if o == nil {
+		return true
+	}
+	m, err := o.ToMap()
+	return err == nil && len(m) == 0
 }
