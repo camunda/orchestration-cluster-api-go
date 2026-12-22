@@ -22,6 +22,9 @@ type ClusterRestoreOperation struct {
 	ClusterRestoreModeChangeOperation       *ClusterRestoreModeChangeOperation
 	ClusterRestorePartitionOperation        *ClusterRestorePartitionOperation
 	ClusterRestorePartitionRestoreOperation *ClusterRestorePartitionRestoreOperation
+	// UnknownVariant holds the raw JSON of a variant this SDK does not know
+	// (a newer server). It is nil when a known variant is set.
+	UnknownVariant *json.RawMessage
 }
 
 // ClusterRestoreAwaitModeChangeOperationAsClusterRestoreOperation is a convenience function that returns ClusterRestoreAwaitModeChangeOperation wrapped in ClusterRestoreOperation
@@ -157,6 +160,12 @@ func (dst *ClusterRestoreOperation) UnmarshalJSON(data []byte) error {
 		}
 	}
 
+	// hook_13: a response union keeps a variant it does not know, raw.
+	if jsonDict == nil || jsonDict["operation"] == nil {
+		return fmt.Errorf("data failed to match schemas in oneOf(ClusterRestoreOperation): missing operation")
+	}
+	raw := json.RawMessage(append([]byte(nil), data...))
+	dst.UnknownVariant = &raw
 	return nil
 }
 
@@ -182,7 +191,12 @@ func (src ClusterRestoreOperation) MarshalJSON() ([]byte, error) {
 		return json.Marshal(&src.ClusterRestorePartitionRestoreOperation)
 	}
 
-	return nil, nil // no data in oneOf schemas
+	if src.UnknownVariant != nil {
+		return *src.UnknownVariant, nil
+	}
+
+	// hook_13: an empty wrapper is an error, not empty output.
+	return nil, fmt.Errorf("ClusterRestoreOperation: no oneOf variant is set")
 }
 
 // Get the actual instance

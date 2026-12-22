@@ -20,6 +20,9 @@ type AgentInstanceMessageContent struct {
 	AgentInstanceDocumentContent *AgentInstanceDocumentContent
 	AgentInstanceObjectContent   *AgentInstanceObjectContent
 	AgentInstanceTextContent     *AgentInstanceTextContent
+	// UnknownVariant holds the raw JSON of a variant this SDK does not know
+	// (a newer server). It is nil when a known variant is set.
+	UnknownVariant *json.RawMessage
 }
 
 // AgentInstanceDocumentContentAsAgentInstanceMessageContent is a convenience function that returns AgentInstanceDocumentContent wrapped in AgentInstanceMessageContent
@@ -93,6 +96,12 @@ func (dst *AgentInstanceMessageContent) UnmarshalJSON(data []byte) error {
 		}
 	}
 
+	// hook_13: a response union keeps a variant it does not know, raw.
+	if jsonDict == nil || jsonDict["contentType"] == nil {
+		return fmt.Errorf("data failed to match schemas in oneOf(AgentInstanceMessageContent): missing contentType")
+	}
+	raw := json.RawMessage(append([]byte(nil), data...))
+	dst.UnknownVariant = &raw
 	return nil
 }
 
@@ -110,7 +119,12 @@ func (src AgentInstanceMessageContent) MarshalJSON() ([]byte, error) {
 		return json.Marshal(&src.AgentInstanceTextContent)
 	}
 
-	return nil, nil // no data in oneOf schemas
+	if src.UnknownVariant != nil {
+		return *src.UnknownVariant, nil
+	}
+
+	// hook_13: an empty wrapper is an error, not empty output.
+	return nil, fmt.Errorf("AgentInstanceMessageContent: no oneOf variant is set")
 }
 
 // Get the actual instance

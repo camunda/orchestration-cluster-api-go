@@ -13,9 +13,16 @@ Two rules, both read from the bundled spec:
   selects that member, as the server does.
 * **Request-only unions are strict.** A union no response reaches (hook 10's
   reachability) errors on a tag it cannot dispatch. It only ever decodes client
-  input, so failing early beats an unusable value. Response unions stay lenient:
-  a newer server may send a variant this SDK does not know, which must not fail
-  the whole call; that policy stays open in #239.
+  input, so failing early beats an unusable value.
+* **Response unions keep an unknown variant raw.** A newer server may send a
+  variant this SDK does not know, which must not fail the whole call. The wrapper
+  keeps that JSON in ``UnknownVariant`` (a pointer, so the wrapper stays
+  comparable), and ``MarshalJSON`` re-emits it. A missing or ``null`` tag is not
+  forward compatibility but a malformed payload, and errors.
+
+Every wrapper's ``MarshalJSON`` errors when no variant is set, instead of
+returning ``nil, nil`` (which ``encoding/json`` reports as "unexpected end of
+JSON input").
 """
 from __future__ import annotations
 
@@ -114,9 +121,49 @@ def patch(text: str, name: str, tag: str, default: str | None, strict: bool) -> 
             f'\treturn fmt.Errorf("data failed to match schemas in oneOf({name}): '
             f'unknown or missing {tag} %v", jsonDict["{tag}"])\n'
         )
-    elif default is None:
-        return text
-    return text[: m.start("body")] + body + text[m.end("body"):]
+    else:
+        tail = "\n\treturn nil\n"
+        if not body.endswith(tail):
+            raise RuntimeError(f"hook_13: unexpected fall-through in {name}")
+        body = body[: -len(tail)] + (
+            f"\n\t{_MARKER}a response union keeps a variant it does not know, raw.\n"
+            f'\tif jsonDict == nil || jsonDict["{tag}"] == nil {{\n'
+            f'\t\treturn fmt.Errorf("data failed to match schemas in oneOf({name}): missing {tag}")\n'
+            "\t}\n"
+            "\traw := json.RawMessage(append([]byte(nil), data...))\n"
+            "\tdst.UnknownVariant = &raw\n"
+            "\treturn nil\n"
+        )
+    text = text[: m.start("body")] + body + text[m.end("body"):]
+    if not strict:
+        text = _add_unknown_field(text, name)
+    return _strict_marshal(text, name, not strict)
+
+
+def _add_unknown_field(text: str, name: str) -> str:
+    m = re.search(rf"^type {name} struct \{{\n(?P<fields>.*?)^\}}\n", text, re.MULTILINE | re.DOTALL)
+    if not m:
+        raise RuntimeError(f"hook_13: no struct for {name}")
+    field = (
+        "\t// UnknownVariant holds the raw JSON of a variant this SDK does not know\n"
+        "\t// (a newer server). It is nil when a known variant is set.\n"
+        "\tUnknownVariant *json.RawMessage\n"
+    )
+    return text[: m.end("fields")] + field + text[m.end("fields"):]
+
+
+def _strict_marshal(text: str, name: str, unknown: bool) -> str:
+    old = "\treturn nil, nil // no data in oneOf schemas\n"
+    if text.count(old) != 1:
+        raise RuntimeError(f"hook_13: unexpected MarshalJSON tail in {name}")
+    new = ""
+    if unknown:
+        new += "\tif src.UnknownVariant != nil {\n\t\treturn *src.UnknownVariant, nil\n\t}\n\n"
+    new += (
+        f"\t{_MARKER}an empty wrapper is an error, not empty output.\n"
+        f'\treturn nil, fmt.Errorf("{name}: no oneOf variant is set")\n'
+    )
+    return text.replace(old, new)
 
 
 def run(ctx) -> None:
