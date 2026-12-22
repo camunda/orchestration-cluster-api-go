@@ -1041,6 +1041,45 @@ func TestPoolGateIdleCloseBeforeDialFails(t *testing.T) {
 	}
 }
 
+// TestPoolGateReplacementDuringDelayedCloseNotification: at cap 1, a
+// replacement is acquired while the close notification of the only (idle)
+// connection is delayed. Close publishes closed and the kernel's close
+// accounting in one critical section, so the replacement sees the close
+// fully counted: the fresh socket is the one open connection and nothing
+// is orphaned.
+func TestPoolGateReplacementDuringDelayedCloseNotification(t *testing.T) {
+	g := trackedGate(1)
+	r0, _ := g.acquire(context.Background())
+	idle := &poolConn{Conn: nopConn{}, gate: g}
+	r0 = g.gotConn(nil, idle, r0)
+	g.release(idle, r0)
+
+	var reserved bool
+	var fresh *poolConn
+	hook := func() {
+		var err error
+		reserved, err = g.acquire(context.Background())
+		if err != nil {
+			t.Errorf("replacement acquire: %v", err)
+			return
+		}
+		fresh = &poolConn{Conn: nopConn{}, gate: g}
+		reserved = g.gotConn(nil, fresh, reserved)
+	}
+	idle.established = hook
+	_ = idle.Close()
+	if fresh == nil {
+		t.Fatal("replacement not acquired")
+	}
+	if st := g.snapshot(); st.Open != 1 || st.InFlight != 1 || st.Orphaned != 0 || st.IdleStreams() != 0 {
+		t.Fatalf("during replacement: %+v idle %d, want Open 1, InFlight 1, Orphaned 0, idle 0", st, st.IdleStreams())
+	}
+	g.release(fresh, reserved)
+	if st := g.snapshot(); st.InFlight != 0 || st.Orphaned != 0 || st.Open != 1 {
+		t.Fatalf("after release: %+v", st)
+	}
+}
+
 // trackedDialer returns a transport whose dials report to g, with a base dial
 // that waits for release before connecting (ignoring cancellation, as a dial
 // net/http detached from its request can complete late).

@@ -285,6 +285,11 @@ func (g *poolGate) release(pc *poolConn, reserved bool) {
 func (g *poolGate) connectionClosed(pc *poolConn) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.connectionClosedLocked(pc)
+}
+
+// connectionClosedLocked is connectionClosed with g.mu held.
+func (g *poolGate) connectionClosedLocked(pc *poolConn) {
 	if !pc.used {
 		return
 	}
@@ -829,14 +834,21 @@ func (c *poolConn) Write(b []byte) (int, error) {
 
 func (c *poolConn) Close() error {
 	err := c.Conn.Close()
-	if c.closed.CompareAndSwap(false, true) {
+	// Publishing closed, stopping the idle expiry and the kernel's close
+	// accounting happen in one critical section, so a call admitted
+	// concurrently either sees the socket open or sees its close fully
+	// counted. Callbacks run after the lock is released.
+	c.gate.mu.Lock()
+	first := c.closed.CompareAndSwap(false, true)
+	if first {
+		c.stopIdleExpiryLocked()
+		c.gate.connectionClosedLocked(c)
+	}
+	c.gate.mu.Unlock()
+	if first {
 		if c.established != nil {
 			c.established()
 		}
-		c.gate.mu.Lock()
-		c.stopIdleExpiryLocked()
-		c.gate.mu.Unlock()
-		c.gate.connectionClosed(c)
 	}
 	return err
 }
