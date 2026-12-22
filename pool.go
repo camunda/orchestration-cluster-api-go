@@ -120,6 +120,11 @@ type poolGate struct {
 	// that closed or was swapped can never leave Open counting it.
 	live     map[*poolConn]struct{}
 	reserves int
+	// reconnectReserves is how many of reserves the kernel's admission
+	// already counted as a reconnect of a lost connection. A reconnect is
+	// only real once the replacement dial succeeds, so a reservation that
+	// ends without a socket gives its reconnect back (release).
+	reconnectReserves int
 }
 
 func newPoolGate(base http.RoundTripper, clock Clock, capacity int, overflow PoolOverflow, maxWait time.Duration) *poolGate {
@@ -214,10 +219,13 @@ func (g *poolGate) acquire(ctx context.Context) (bool, error) {
 		adm, opened, next := g.state.Acquire(waited)
 		switch adm {
 		case contract.Admitted:
-			g.state = next
 			if opened && g.tracking {
 				g.reserves++
+				if next.Reconnects > g.state.Reconnects {
+					g.reconnectReserves++
+				}
 			}
+			g.state = next
 			g.syncOpenLocked()
 			g.mu.Unlock()
 			return opened, nil
@@ -248,8 +256,17 @@ func (g *poolGate) release(pc *poolConn, reserved bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if reserved && g.tracking && g.reserves > 0 {
-		// The call ended without a socket: its reservation never existed.
+		// The call ended without a socket: its reservation never existed,
+		// and neither did the reconnect its admission counted.
 		g.reserves--
+		if g.reconnectReserves > 0 {
+			g.reconnectReserves--
+			g.state.Lost++
+			if g.state.Reconnects > 0 {
+				g.state.Reconnects--
+			}
+		}
+		g.reconnectReserves = min(g.reconnectReserves, g.reserves)
 	}
 	closed := false
 	if pc == nil && g.pendingOrphans > 0 {
@@ -277,18 +294,11 @@ func (g *poolGate) release(pc *poolConn, reserved bool) {
 	}
 }
 
-// connectionClosed is Pool_Connection_Closed.
+// connectionClosedLocked is Pool_Connection_Closed; g.mu must be held.
 //
 // A connection no call ever obtained (its TLS handshake failed, say) is not
 // reported: the call that reserved it rolls the reservation back in release,
 // so the close is accounted exactly once.
-func (g *poolGate) connectionClosed(pc *poolConn) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.connectionClosedLocked(pc)
-}
-
-// connectionClosedLocked is connectionClosed with g.mu held.
 func (g *poolGate) connectionClosedLocked(pc *poolConn) {
 	if !pc.used {
 		return
@@ -349,6 +359,7 @@ func (g *poolGate) gotConn(prev, pc *poolConn, reserved bool) bool {
 		// over: the socket itself is what is counted from here on.
 		if reserved && g.reserves > 0 {
 			g.reserves--
+			g.reconnectReserves = min(g.reconnectReserves, g.reserves)
 		}
 		reserved = false
 	}

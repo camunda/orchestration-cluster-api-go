@@ -331,6 +331,43 @@ func TestPoolGateFailedDialRollsBackOpen(t *testing.T) {
 	}
 }
 
+// TestPoolGateReconnectCountedOnlyAfterDialSucceeds: after a connection is
+// lost, a replacement dial that fails is not a reconnect; only the call that
+// obtains a freshly dialed socket counts one.
+func TestPoolGateReconnectCountedOnlyAfterDialSucceeds(t *testing.T) {
+	srv := newBlockingServer(t, false)
+	c, hc := gateClient(t, PoolOverflowFailFast, 0, 4)
+	if err := get(hc, context.Background(), srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	<-srv.arrived
+	c.pool.CloseIdleConnections()
+	if st := c.gate.snapshot(); st.Lost != 1 || st.Reconnects != 0 {
+		t.Fatalf("after close: %+v, want Lost 1, Reconnects 0", st)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dead := "http://" + l.Addr().String()
+	_ = l.Close()
+	for i := 0; i < 3; i++ {
+		if err := get(hc, context.Background(), dead); err == nil {
+			t.Fatal("want dial error")
+		}
+	}
+	if st := c.gate.snapshot(); st.Reconnects != 0 || st.Lost != 1 || st.Open != 0 {
+		t.Fatalf("after failed redials: %+v, want Reconnects 0, Lost 1, Open 0", st)
+	}
+	if err := get(hc, context.Background(), srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	<-srv.arrived
+	if st := c.gate.snapshot(); st.Reconnects != 1 || st.Lost != 0 {
+		t.Fatalf("after successful redial: %+v, want Reconnects 1, Lost 0", st)
+	}
+}
+
 // The SDK-owned transport is pinned to HTTP/1.1 (one call per connection),
 // and the gate times on the wall clock whatever clock is injected.
 func TestPoolGateHTTP1AndWallClock(t *testing.T) {
