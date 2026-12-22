@@ -47,6 +47,11 @@ func TestAsOnlyAdapterKeepsOwnCommandAttribution(t *testing.T) {
 		{"join adapter, stale", func(s, c error) error { return errors.Join(asOnlyNoIs{c}, s) }},
 		{"adapter around join", func(s, c error) error { return asOnlyNoIs{errors.Join(s, c)} }},
 		{"adapter around join current first", func(s, c error) error { return asOnlyErr{errors.Join(c, s)} }},
+		{"adapter around join of two requests", func(_, c error) error {
+			other := &testSDKRequestError{err: errors.New("rejected"), method: http.MethodPost,
+				url: "http://other.example.com/v2/jobs/8/completion"}
+			return asOnlyNoIs{errors.Join(other, c)}
+		}},
 		{"wrapped adapter in join", func(s, c error) error {
 			return fmt.Errorf("h: %w", errors.Join(s, fmt.Errorf("w: %w", asOnlyNoIs{c})))
 		}},
@@ -89,6 +94,8 @@ func TestSavedRawClientRejectionKeepsLeaseIdentity(t *testing.T) {
 		{"wrapped join", func(s, v error) error { return fmt.Errorf("h: %w", errors.Join(s, v)) }},
 		{"adapted saved", func(s, v error) error { return errors.Join(s, asOnlyNoIs{v}) }},
 		{"saved alone", func(_, v error) error { return v }},
+		{"adapter around join", func(s, v error) error { return asOnlyNoIs{errors.Join(s, v)} }},
+		{"adapter around join saved first", func(s, v error) error { return asOnlyErr{errors.Join(v, s)} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var failures atomic.Int32

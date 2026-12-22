@@ -1082,8 +1082,14 @@ func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandT
 		parts = []error{u.Unwrap()}
 	default:
 		// An adapter that exposes the errors it wraps only through an
-		// As(any) bool hook: attribute what the hook yields on its own.
-		parts = asHookParts(err)
+		// As(any) bool hook: traverse the subtree it wraps when the hook
+		// yields it (keeping every sibling and activation boundary), else
+		// attribute what the hook projects.
+		if sub := asHookSubtree(err); sub != nil {
+			parts = []error{sub}
+		} else {
+			parts = asHookParts(err)
+		}
 		if len(parts) == 0 {
 			return nil, false
 		}
@@ -1126,6 +1132,10 @@ func isJoinedErr(err error) bool {
 		case interface{ Unwrap() error }:
 			e = u.Unwrap()
 		default:
+			if sub := asHookSubtree(e); sub != nil {
+				e = sub
+				continue
+			}
 			return false
 		}
 	}
@@ -1161,6 +1171,10 @@ func (c *CamundaClient) foreignTracedErr(err error, job *Job, trace *retry.Comma
 		case interface{ Unwrap() error }:
 			e = u.Unwrap()
 		default:
+			if sub := asHookSubtree(e); sub != nil {
+				e = sub
+				continue
+			}
 			return true
 		}
 	}
@@ -1177,6 +1191,11 @@ func foreignJobCommandErr(err error, job *Job) bool {
 		}
 		u, ok := e.(interface{ Unwrap() error })
 		if !ok {
+			// An As-only adapter around a single chain (not a join).
+			if sub := asHookSubtree(e); sub != nil && !isJoinedErr(sub) {
+				e = sub
+				continue
+			}
 			return false
 		}
 		e = u.Unwrap()
@@ -1443,7 +1462,11 @@ func ownJobCommandErr(err error, job *Job) (*jobCommandError, bool) {
 	case interface{ Unwrap() error }:
 		return ownJobCommandErr(u.Unwrap(), job)
 	default:
-		// An As-only adapter (no Unwrap): honor its hook, as errors.As would.
+		// An As-only adapter (no Unwrap): walk the subtree its hook yields,
+		// else honor its hook, as errors.As would.
+		if sub := asHookSubtree(err); sub != nil {
+			return ownJobCommandErr(sub, job)
+		}
 		var jce *jobCommandError
 		if a, ok := err.(interface{ As(any) bool }); ok && a.As(&jce) && jce != nil &&
 			jce.jobKey == job.key && jce.sameActivation(job) {
@@ -1451,6 +1474,32 @@ func ownJobCommandErr(err error, job *Job) (*jobCommandError, bool) {
 		}
 	}
 	return nil, false
+}
+
+// asHookSubtree recovers the wrapped error tree an adapter without Unwrap
+// exposes through its As(any) bool hook: the first joined error, else the
+// first single-wrapping error, in what it wraps. Walking that tree keeps every
+// sibling request and each *jobCommandError's activation boundary, which
+// projecting single types through the hook would lose. Nil when the hook
+// yields none (or yields the adapter itself).
+func asHookSubtree(err error) error {
+	a, ok := err.(interface{ As(any) bool })
+	if !ok {
+		return nil
+	}
+	var multi interface{ Unwrap() []error }
+	if a.As(&multi) && multi != nil {
+		if e, ok := multi.(error); ok && e != err {
+			return e
+		}
+	}
+	var single interface{ Unwrap() error }
+	if a.As(&single) && single != nil {
+		if e, ok := single.(error); ok && e != err {
+			return e
+		}
+	}
+	return nil
 }
 
 // asHookParts returns the errors an adapter without Unwrap exposes through its
@@ -1467,11 +1516,13 @@ func asHookParts(err error) []error {
 	var parts []error
 	var jce *jobCommandError
 	if a.As(&jce) && jce != nil {
-		parts = append(parts, jce)
+		// The command error carries its own request error and APIError;
+		// projecting them detached would drop its activation boundary.
+		return []error{jce}
 	}
 	var sdkReq interface{ SDKRequest() (string, string) }
 	if a.As(&sdkReq) && sdkReq != nil {
-		if e, ok := sdkReq.(error); ok && e != error(jce) {
+		if e, ok := sdkReq.(error); ok {
 			parts = append(parts, e)
 		}
 	}
