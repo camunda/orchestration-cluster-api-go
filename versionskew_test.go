@@ -360,3 +360,42 @@ func TestToleratedNullableFieldsRoundTripAsOmitted(t *testing.T) {
 		t.Errorf("explicit null startCursor dropped: %s", out)
 	}
 }
+
+// A nonzero value written straight to a version-added field after decoding an older
+// server's response must read back as present and serialise; the absence bit only
+// describes the decoded response.
+func TestVersionAddedFieldDirectWriteIsPresent(t *testing.T) {
+	var p camundaapi.Partition
+	if err := json.Unmarshal([]byte(`{}`), &p); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	p.Role = "LEADER"
+	if !p.HasRole() {
+		t.Fatal("HasRole must report a directly assigned Role")
+	}
+	if _, ok := p.GetRoleOk(); !ok {
+		t.Fatal("GetRoleOk must report a directly assigned Role")
+	}
+	out, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	_ = json.Unmarshal(out, &m)
+	if m["role"] != "LEADER" {
+		t.Fatalf("directly assigned role dropped on encode: %s", out)
+	}
+	if _, ok := m["health"]; ok {
+		t.Fatalf("untouched omitted health must stay omitted: %s", out)
+	}
+}
+
+// A schema reached only through a property or array item of an older schema's allOf
+// member keeps its own operation floor: DocumentCreationBatchResponse's arrays exist
+// since its operation and stay required.
+func TestPropertyReferenceDoesNotLowerVersionFloor(t *testing.T) {
+	var r camundaapi.DocumentCreationBatchResponse
+	if err := json.Unmarshal([]byte(`{}`), &r); err == nil {
+		t.Fatal("an empty upload response must fail the required checks")
+	}
+}

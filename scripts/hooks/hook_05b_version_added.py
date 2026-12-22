@@ -14,7 +14,8 @@ and, for each listed property dated after that operation:
   value, e.g. ``isAnonymous`` as ``false``), records its absence in an unexported
   bitmask: ``Has<Field>()`` reports it, ``Get<Field>Ok()`` returns ``false``,
   ``Set<Field>`` clears it, and ``ToMap``/``MarshalJSON`` leave the property out rather
-  than invent a value;
+  than invent a value. A nonzero value written to the field directly also counts as
+  present;
 * for a ``Nullable`` field, guards its ``ToMap`` entry with ``IsSet()``, so an omitted
   property re-marshals as omitted rather than as an explicit ``null``.
 
@@ -119,13 +120,27 @@ def _op_floors(spec: dict) -> dict[str, tuple[int, ...]]:
         for name, node in schemas.items():
             if not isinstance(node, dict):
                 continue
-            bases: set[str] = set()
-            _refs(node.get("allOf", []), bases)
+            bases = _bases(node)
             for base in bases:
                 if base in floors and (name not in floors or floors[base] < floors[name]):
                     floors[name] = floors[base]
                     grew = True
     return floors
+
+
+def _bases(node: dict) -> set[str]:
+    """The schemas ``node`` inherits from: the ``$ref`` members of its ``allOf``, and of
+    the ``allOf`` of its inline members. A reference under ``properties`` or ``items`` is a
+    field type, not a base, so it never lowers the floor."""
+    out: set[str] = set()
+    for sub in node.get("allOf") or []:
+        if not isinstance(sub, dict):
+            continue
+        if isinstance(sub.get("$ref"), str):
+            out.add(_ref_name(sub["$ref"]))
+        else:
+            out |= _bases(sub)
+    return out
 
 
 def _refs(node, acc: set[str]) -> None:
@@ -191,6 +206,20 @@ def _track_presence(model: str, text: str, fields: list[tuple[str, str]]) -> str
     )
     if n != 1:
         raise RuntimeError(f"hook_05b: no struct for {model}")
+    # The absence bit only describes the decoded response: a nonzero value written to the
+    # exported field afterwards is present, so it reads back and serialises.
+    present = "versionAddedPresent"
+    if f") {present}(" in text:
+        raise RuntimeError(f"hook_05b: {model} already has {present}")
+    text, n = re.subn(r"^import \(\n", 'import (\n\t"reflect"\n', text, count=1, flags=re.MULTILINE)
+    if n != 1:
+        raise RuntimeError(f"hook_05b: no import block in {model}")
+    text += (
+        f"\n// {present} reports whether a version-added field holds a value: the decoded\n"
+        f"// response sent it, or it was set (directly or through its setter) since.\n"
+        f"func (o *{model}) {present}(bit uint64, v any) bool {{\n"
+        f"\treturn o.{PRESENCE}&bit == 0 || !reflect.ValueOf(v).IsZero()\n}}\n"
+    )
     # 2. Decoding: mark the missing keys.
     assign = re.compile(r"^(\t\*o = " + re.escape(model) + r"\(var" + re.escape(model) + r"\)\n)", re.MULTILINE)
     marks = "".join(
@@ -208,14 +237,14 @@ def _track_presence(model: str, text: str, fields: list[tuple[str, str]]) -> str
         ok = re.compile(
             r"(func \(o \*" + re.escape(model) + r"\) Get" + go + r"Ok\(\) \([^)]*\) \{\n(?:.*\n)*?\treturn (&?o\." + go + r"), )true\n"
         )
-        text, n = ok.subn(lambda m: m.group(1) + f"o.{PRESENCE}&{bit} == 0\n", text, count=1)
+        text, n = ok.subn(lambda m: m.group(1) + f"o.{present}({bit}, o.{go})\n", text, count=1)
         if n != 1:
             raise RuntimeError(f"hook_05b: unexpected Get{go}Ok in {model}")
         setter = re.compile(r"(func \(o \*" + re.escape(model) + r"\) Set" + go + r"\(v [^)]*\) \{\n(?:.*\n)*?)\}\n")
         has = (
             f"// Has{go} reports whether the server sent {wire}. A server older than the\n"
             f"// version that added it omits it, and Get{go} then returns the zero value.\n"
-            f"func (o *{model}) Has{go}() bool {{\n\treturn o != nil && o.{PRESENCE}&{bit} == 0\n}}\n\n"
+            f"func (o *{model}) Has{go}() bool {{\n\treturn o != nil && o.{present}({bit}, o.{go})\n}}\n\n"
         )
         text, n = setter.subn(lambda m: m.group(1) + f"\to.{PRESENCE} &^= {bit}\n}}\n\n" + has, text, count=1)
         if n != 1:
@@ -223,7 +252,7 @@ def _track_presence(model: str, text: str, fields: list[tuple[str, str]]) -> str
         # 4. Encoding: leave an absent property out.
         put = re.compile(r'^\ttoSerialize\["' + re.escape(wire) + r'"\] = (.*)\n', re.MULTILINE)
         text, n = put.subn(
-            lambda m: f"\tif o.{PRESENCE}&{bit} == 0 {{\n\t\ttoSerialize[\"{wire}\"] = {m.group(1)}\n\t}}\n",
+            lambda m: f"\tif o.{present}({bit}, o.{go}) {{\n\t\ttoSerialize[\"{wire}\"] = {m.group(1)}\n\t}}\n",
             text,
             count=1,
         )
