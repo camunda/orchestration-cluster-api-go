@@ -1099,7 +1099,7 @@ func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandT
 		if sub := asHookSubtree(err); sub != nil {
 			parts = []error{sub}
 		} else {
-			parts = asHookParts(err)
+			parts = withoutNestedParts(asHookParts(err))
 		}
 		if len(parts) == 0 {
 			return nil, false
@@ -1133,7 +1133,7 @@ func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandT
 // incomplete: fail closed to an unknown outcome of this activation, so the
 // worker sends no automatic terminal command it cannot justify.
 func (c *CamundaClient) ownAmbiguousAdapter(err error, cands []error, job *Job, trace *retry.CommandTrace) (*jobCommandError, bool) {
-	parts := append(append([]error(nil), cands...), asHookParts(err)...)
+	parts := withoutNestedParts(append(append([]error(nil), cands...), asHookParts(err)...))
 	for _, part := range parts {
 		if part == nil || sameError(part, err) {
 			continue
@@ -1162,6 +1162,35 @@ func (c *CamundaClient) ownAmbiguousAdapter(err error, cands []error, job *Job, 
 			unknown: true, possiblyApplied: true}, true
 	}
 	return nil, false
+}
+
+// withoutNestedParts drops every hook yield or projection that lies inside
+// another one's subtree: a projection nested in a saved foreign error (for
+// example the *APIError inside another activation's *jobCommandError) is
+// attributed with its enclosing error, never detached from that boundary and
+// reattributed to the current activation. Independent parts are kept; of two
+// parts that contain each other (a cycle) both are kept.
+func withoutNestedParts(parts []error) []error {
+	out := make([]error, 0, len(parts))
+	for i, p := range parts {
+		if p == nil {
+			continue
+		}
+		nested := false
+		for j, q := range parts {
+			if i == j || q == nil || sameError(p, q) {
+				continue
+			}
+			if treeContains(q, p) && !treeContains(p, q) {
+				nested = true
+				break
+			}
+		}
+		if !nested {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // asHookIncomplete reports whether a yield of err's hook (other than a

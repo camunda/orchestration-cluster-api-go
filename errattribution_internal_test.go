@@ -488,3 +488,33 @@ func TestBudgetExhaustedJoinFailsClosed(t *testing.T) {
 		t.Fatal("wide error without a job command attributed to the job")
 	}
 }
+
+// An unleased activation's hook exposing a saved helper's command error, that
+// helper's nested *APIError, and an unrelated request error must not attribute
+// the detached nested *APIError to the current activation: it lies inside the
+// foreign helper's subtree. An independent own yield is still found.
+func TestNestedAsHookProjectionNotAttributed(t *testing.T) {
+	trace := &retry.CommandTrace{}
+	job := &Job{key: "9", ledger: trace}
+	api := &APIError{Status: http.StatusGatewayTimeout, requestMethod: http.MethodPost,
+		requestURL: "http://example.com/v2/jobs/9/completion"}
+	saved := &jobCommandError{command: "completeJob", jobKey: "9", activation: &retry.CommandTrace{}, err: api}
+	unrelated := &testSDKRequestError{err: errors.New("boom"), method: http.MethodGet,
+		url: "http://example.com/v2/process-instances/1"}
+	adapter := disjointAs{stale: saved, api: api, req: unrelated}
+	cfg, err := loadConfig(func(string) string { return "" }, nil, WithRestAddress("http://example.com"), WithNoAuth())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &CamundaClient{cfg: cfg}
+	if _, ok := ownJobCommandErr(c.markTracedJobCommandErr(adapter, job, trace), job); ok {
+		t.Fatal("nested projection of a saved helper attributed to the unleased activation")
+	}
+	// Disjoint: the own command is an independent yield, not nested.
+	cur := &jobCommandError{command: "completeJob", jobKey: "9", activation: trace, err: context.DeadlineExceeded, unknown: true}
+	own := disjointAs{stale: saved, api: api, req: &testSDKRequestError{err: cur, method: http.MethodPost,
+		url: "http://example.com/v2/jobs/9/completion"}}
+	if _, ok := ownJobCommandErr(c.markTracedJobCommandErr(own, job, trace), job); !ok {
+		t.Fatal("independent own yield beside a nested projection not attributed")
+	}
+}
