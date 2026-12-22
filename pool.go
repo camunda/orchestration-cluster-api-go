@@ -89,7 +89,10 @@ type poolGate struct {
 	// limit, when positive, bounds the admission cap: a caller-supplied
 	// transport's MaxConnsPerHost. Calls past it would queue inside net/http,
 	// bypassing the overflow policy, so neither the initial cap nor worker
-	// growth may exceed it. Set before the gate is used.
+	// growth may exceed it. Set before the gate is used. For a caller
+	// transport this is a best-effort bound: the SDK does not own its dialer,
+	// so a cancelled dial that is still finishing can hold a MaxConnsPerHost
+	// slot net/http counts. Only the SDK-owned transport is strict.
 	limit int
 
 	mu    sync.Mutex

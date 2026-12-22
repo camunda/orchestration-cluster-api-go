@@ -254,6 +254,13 @@ func WithHTTPClient(client *http.Client) Option {
 // user-supplied transport — configure it on the transport itself. Mutually
 // exclusive with [WithHTTPClient]; setting both fails [New] with a
 // configuration error.
+//
+// If rt is an *http.Transport with MaxConnsPerHost set, the SDK bounds the
+// pool's admission cap by it, but it neither clones nor wraps the transport's
+// dialer. The bound is therefore best-effort: while a cancelled dial is still
+// finishing, net/http can briefly count it against MaxConnsPerHost, so a call
+// may queue inside net/http rather than follow the pool overflow policy. The
+// SDK-owned default transport keeps the strict guarantee.
 func WithTransport(rt http.RoundTripper) Option {
 	return func(c *Config) { c.Transport = rt }
 }
