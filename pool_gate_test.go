@@ -577,11 +577,10 @@ func TestPoolGateCanceledDialHoldsAdmission(t *testing.T) {
 	}
 }
 
-// TestPoolGateCanceledTLSHandshakeHoldsAdmission: TCP connects but the TLS
-// handshake stalls; a call canceled then still holds admission until the
-// handshake ended (here: the server drops the socket), so FAIL_FAST rejects
-// the next call instead of letting it queue inside net/http.
-func TestPoolGateCanceledTLSHandshakeHoldsAdmission(t *testing.T) {
+// TestPoolGateCanceledTLSHandshakeIsAborted: TCP connects but the TLS
+// handshake stalls; the call's end closes the socket in setup, so the stalled
+// handshake neither holds admission nor a net/http slot past the call.
+func TestPoolGateCanceledTLSHandshakeIsAborted(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -614,50 +613,175 @@ func TestPoolGateCanceledTLSHandshakeHoldsAdmission(t *testing.T) {
 	if err := <-errc; err == nil {
 		t.Fatal("want canceled")
 	}
-	if _, err := g.acquire(context.Background()); !errors.Is(err, ErrTransportPoolFull) {
-		t.Fatalf("second call admitted while the handshake holds the slot: %v", err)
+	defer sc.Close()
+	// The server sees the client drop the stalled handshake.
+	_ = sc.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := io.Copy(io.Discard, sc); err != nil {
+		t.Fatalf("stalled socket not closed by the call's end: %v", err)
 	}
-	_ = sc.Close()
 	deadline := time.Now().Add(2 * time.Second)
 	for g.snapshot().InFlight != 0 && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
 	if st := g.snapshot(); st.InFlight != 0 || st.Open != 0 {
-		t.Fatalf("after handshake ended: %+v, want released", st)
+		t.Fatalf("after the call ended: %+v, want released", st)
 	}
 }
 
-// TestPoolGateHTTPSProxyHoldsAdmissionThroughOriginHandshake: through an
-// HTTPS proxy a dial runs two handshakes (proxy, then origin after CONNECT);
-// the proxy's alone must not end the dial's hold on admission.
-func TestPoolGateHTTPSProxyHoldsAdmissionThroughOriginHandshake(t *testing.T) {
+// TestPoolGateSetupHeldUntilGotConn: a dialed socket holds admission through
+// every setup step net/http runs on it, with or without a trace hook (proxy
+// and origin TLS, CONNECT, SOCKS5), until the call gets it.
+func TestPoolGateSetupHeldUntilGotConn(t *testing.T) {
 	g := newPoolGate(nil, LiveClock{}, 1, PoolOverflowFailFast, 0)
-	tr := &http.Transport{Proxy: func(*http.Request) (*url.URL, error) { return url.Parse("https://proxy.example.com") }}
-	g.trackConnections(tr)
-	for _, tc := range []struct {
-		target string
-		want   int
-	}{{"https://example.com", 2}, {"http://example.com", 1}} {
-		req, _ := http.NewRequest(http.MethodGet, tc.target, nil)
-		if n := g.handshakesFor(req); n != tc.want {
-			t.Fatalf("%s: handshakes %d, want %d", tc.target, n, tc.want)
-		}
-	}
-	d := &callDials{tls: 2}
+	d := &callDials{}
 	d.start()
 	c1, c2 := net.Pipe()
 	defer c2.Close()
 	pc := &poolConn{Conn: c1, gate: g}
-	d.awaitHandshake(pc, 0)
+	d.awaitSetup(pc, 0)
 	released := false
 	d.release(func() { released = true })
-	d.handshakeDone() // the proxy's
 	if released {
-		t.Fatal("released after the proxy handshake, before CONNECT and the origin handshake")
+		t.Fatal("released while the socket is in setup")
 	}
-	d.handshakeDone() // the origin's
+	d.gotConn(pc)
 	if !released {
-		t.Fatal("not released after the origin handshake")
+		t.Fatal("not released once the call got its socket")
+	}
+	if pc.closed.Load() {
+		t.Fatal("own socket closed")
+	}
+}
+
+// TestPoolGateStalledSOCKSNegotiationHoldsUntilCallEnds: an http target
+// behind a SOCKS5 proxy has no TLS handshake; a call canceled during a
+// stalled negotiation holds admission while it runs and closes the socket
+// when the call ends, so FAIL_FAST never queues the next call inside
+// net/http.
+func TestPoolGateStalledSOCKSNegotiationHoldsUntilCallEnds(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err == nil {
+			accepted <- c // never answers the SOCKS greeting
+		}
+	}()
+	g := newPoolGate(nil, LiveClock{}, 1, PoolOverflowFailFast, 0)
+	proxyURL, _ := url.Parse("socks5://" + ln.Addr().String())
+	tr := &http.Transport{Proxy: http.ProxyURL(proxyURL)}
+	g.trackConnections(tr)
+	tr.MaxConnsPerHost = 1
+	g.base = tr
+	hc := &http.Client{Transport: g}
+	ctx, cancel := context.WithCancel(context.Background())
+	errc := make(chan error, 1)
+	go func() { errc <- get(hc, ctx, "http://example.com") }()
+	var sc net.Conn
+	select {
+	case sc = <-accepted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no connection")
+	}
+	defer sc.Close()
+	time.Sleep(20 * time.Millisecond) // let the negotiation start
+	if _, err := g.acquire(context.Background()); !errors.Is(err, ErrTransportPoolFull) {
+		t.Fatalf("second call admitted during the SOCKS negotiation: %v", err)
+	}
+	cancel()
+	if err := <-errc; err == nil {
+		t.Fatal("want canceled")
+	}
+	_ = sc.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := io.Copy(io.Discard, sc); err != nil {
+		t.Fatalf("stalled SOCKS socket not closed by the call's end: %v", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for g.snapshot().InFlight != 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if st := g.snapshot(); st.InFlight != 0 || st.Open != 0 {
+		t.Fatalf("after the call ended: %+v, want released", st)
+	}
+}
+
+// TestPoolGateAbandonedSetupThenStaleRedial: a speculative socket abandoned
+// mid-setup (e.g. between an https proxy's and the origin's handshake) must
+// not consume the replacement dial's accounting after a stale reused socket:
+// the replacement is released as soon as the call gets it.
+func TestPoolGateAbandonedSetupThenStaleRedial(t *testing.T) {
+	g := newPoolGate(nil, LiveClock{}, 2, PoolOverflowFailFast, 0)
+	d := &callDials{}
+	d.getConn()
+	_, e1, _ := d.dialStarted(func() {})
+	d.start()
+	a1, a2 := net.Pipe()
+	defer a2.Close()
+	spec := &poolConn{Conn: a1, gate: g}
+	d.awaitSetup(spec, e1)
+	r1, r2 := net.Pipe()
+	defer r1.Close()
+	defer r2.Close()
+	d.gotConn(&poolConn{Conn: r1, gate: g}) // reused a socket that is stale
+	if !spec.closed.Load() {
+		t.Fatal("speculative socket in setup not closed")
+	}
+	d.getConn()
+	_, e2, ok := d.dialStarted(func() {})
+	if !ok {
+		t.Fatal("replacement dial refused")
+	}
+	d.start()
+	b1, b2 := net.Pipe()
+	defer b2.Close()
+	repl := &poolConn{Conn: b1, gate: g}
+	d.awaitSetup(repl, e2)
+	d.gotConn(repl)
+	released := false
+	d.release(func() { released = true })
+	if !released {
+		t.Fatal("replacement dial still holds admission after the call got it")
+	}
+}
+
+// TestPoolGateEndAbandonsDials: the call's end cancels its running dials,
+// closes its sockets in setup and refuses later dials.
+func TestPoolGateEndAbandonsDials(t *testing.T) {
+	g := newPoolGate(nil, LiveClock{}, 2, PoolOverflowFailFast, 0)
+	d := &callDials{}
+	canceled := false
+	id, _, _ := d.dialStarted(func() { canceled = true })
+	d.start()
+	d.start()
+	c1, c2 := net.Pipe()
+	defer c2.Close()
+	pc := &poolConn{Conn: c1, gate: g}
+	d.awaitSetup(pc, 0)
+	d.end()
+	if !canceled || !pc.closed.Load() {
+		t.Fatalf("canceled=%v closed=%v, want both", canceled, pc.closed.Load())
+	}
+	d.dialEnded(id)
+	d.finish()
+	released := false
+	d.release(func() { released = true })
+	if !released {
+		t.Fatal("admission held after the call ended")
+	}
+	if _, _, ok := d.dialStarted(func() {}); ok {
+		t.Fatal("dial started after the call ended")
+	}
+	late1, late2 := net.Pipe()
+	defer late2.Close()
+	late := &poolConn{Conn: late1, gate: g}
+	d.start()
+	d.awaitSetup(late, 0)
+	if !late.closed.Load() {
+		t.Fatal("socket dialed after the call ended kept")
 	}
 }
 
@@ -667,7 +791,7 @@ func TestPoolGateHTTPSProxyHoldsAdmissionThroughOriginHandshake(t *testing.T) {
 // is refused.
 func TestPoolGateReuseAbandonsSpeculativeDials(t *testing.T) {
 	g := newPoolGate(nil, LiveClock{}, 2, PoolOverflowFailFast, 0)
-	d := &callDials{tls: 1}
+	d := &callDials{}
 	canceled := false
 	id, _, ok := d.dialStarted(func() { canceled = true })
 	if !ok {
@@ -678,7 +802,7 @@ func TestPoolGateReuseAbandonsSpeculativeDials(t *testing.T) {
 	c1, c2 := net.Pipe()
 	defer c2.Close()
 	pending := &poolConn{Conn: c1, gate: g}
-	d.awaitHandshake(pending, 0)
+	d.awaitSetup(pending, 0)
 	r1, r2 := net.Pipe()
 	defer r1.Close()
 	defer r2.Close()
@@ -707,7 +831,7 @@ func TestPoolGateReuseAbandonsSpeculativeDials(t *testing.T) {
 // acquisition that finishes late is still dropped.
 func TestPoolGateRedialAfterReuseIsAllowed(t *testing.T) {
 	g := newPoolGate(nil, LiveClock{}, 2, PoolOverflowFailFast, 0)
-	d := &callDials{tls: 1}
+	d := &callDials{}
 	d.getConn()
 	oldID, oldEpoch, ok := d.dialStarted(func() {})
 	if !ok {
@@ -729,7 +853,7 @@ func TestPoolGateRedialAfterReuseIsAllowed(t *testing.T) {
 	c1, c2 := net.Pipe()
 	defer c2.Close()
 	late := &poolConn{Conn: c1, gate: g}
-	d.awaitHandshake(late, oldEpoch)
+	d.awaitSetup(late, oldEpoch)
 	if !late.closed.Load() {
 		t.Fatal("late speculative socket of the abandoned acquisition kept")
 	}
@@ -741,14 +865,14 @@ func TestPoolGateRedialAfterReuseIsAllowed(t *testing.T) {
 func TestPoolGateAwaitHandshakeRacesReuse(t *testing.T) {
 	g := newPoolGate(nil, LiveClock{}, 2, PoolOverflowFailFast, 0)
 	for i := 0; i < 200; i++ {
-		d := &callDials{tls: 1}
+		d := &callDials{}
 		d.start()
 		c1, c2 := net.Pipe()
 		pc := &poolConn{Conn: c1, gate: g}
 		r1, r2 := net.Pipe()
 		done := make(chan struct{})
 		go func() { d.gotConn(&poolConn{Conn: r1, gate: g}); close(done) }()
-		d.awaitHandshake(pc, 0)
+		d.awaitSetup(pc, 0)
 		<-done
 		if !pc.closed.Load() {
 			_ = pc.Close()
