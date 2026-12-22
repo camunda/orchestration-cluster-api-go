@@ -831,14 +831,22 @@ func TestAsHookAttributionFollowsTrace(t *testing.T) {
 		}, "/failure"},
 	}
 	for _, a := range adapters {
-		for _, sendCmd := range []bool{false, true} {
+		for _, mode := range []string{"none", "timeout", "400"} {
+			sendCmd := mode != "none"
 			name := a.name + "/no command sent"
-			if sendCmd {
+			switch mode {
+			case "timeout":
 				name = a.name + "/own command timed out"
+			case "400":
+				name = a.name + "/own command rejected with 400"
 			}
 			t.Run(name, func(t *testing.T) {
 				var acks atomic.Int32
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if strings.HasSuffix(r.URL.Path, "/completion") && mode == "400" {
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
 					if strings.HasSuffix(r.URL.Path, "/completion") {
 						select { // outlast the handler's 50ms deadline
 						case <-r.Context().Done():
@@ -861,14 +869,14 @@ func TestAsHookAttributionFollowsTrace(t *testing.T) {
 						cctx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 						defer cancel()
 						if own = c.CompleteJob(cctx, "9", camundaapi.JobCompletionRequest{}); own == nil {
-							t.Fatal("completion did not time out")
+							t.Fatal("completion did not fail")
 						}
 					}
 					return nil, a.wrap(own)
 				}, job, jc)
 				c.restAck(context.Background(), job, vars, err, jc)
 				want := int32(1)
-				if sendCmd {
+				if mode == "timeout" {
 					want = 0
 				}
 				if got := acks.Load(); got != want {

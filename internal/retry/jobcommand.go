@@ -1987,11 +1987,11 @@ func (t *IdentityTransport) CloseIdleConnections() {
 	}
 }
 
-// FailedOrUnknownActivation reports whether the trace holds a command for the
-// activation of jobKey with lease token token (empty: any activation) that
-// failed or whose outcome is unknown. Without one, no handler error can hide a
-// command error of this activation.
-func (t *CommandTrace) FailedOrUnknownActivation(jobKey, token string) bool {
+// UnknownActivation reports whether the trace holds a command for the
+// activation of jobKey with lease token token (empty: any activation) whose
+// outcome is unknown. A command that definitely did not apply (for example an
+// HTTP 400) leaves the job active, so a business outcome can still be sent.
+func (t *CommandTrace) UnknownActivation(jobKey, token string) bool {
 	if t == nil {
 		return false
 	}
@@ -2000,7 +2000,7 @@ func (t *CommandTrace) FailedOrUnknownActivation(jobKey, token string) bool {
 	r := reservation{scope: t.Scope, jobKey: jobKey, token: token}
 	for i := range t.commands {
 		c := &t.commands[i]
-		if t.matches(c, jobKey) && c.reservation().conflicts(r) && (c.Failed || c.Outcome() == OutcomeUnknown) {
+		if t.matches(c, jobKey) && c.reservation().conflicts(r) && c.Outcome() == OutcomeUnknown {
 			return true
 		}
 	}
