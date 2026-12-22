@@ -21,6 +21,9 @@ var _ MappedNullable = &BrokerInfo{}
 
 // BrokerInfo Provides information on a broker node.
 type BrokerInfo struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// The node ID for the broker. The uniqueness of this identifier depends if the cluster is zone-aware or not. - non zone-aware: (default) nodeId is unique across the cluster - zone-aware:  (opt-in) nodeId is unique only within its zone. If you are migrating to a zone aware cluster, you must use `brokerId` instead. This property is deprecated, as it's been replaced by `brokerId`.
 	// Deprecated
 	NodeId int32 `json:"nodeId"`
@@ -104,12 +107,19 @@ func (o *BrokerInfo) GetBrokerIdOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.BrokerId, true
+	return &o.BrokerId, o.versionAddedAbsent&1 == 0
 }
 
 // SetBrokerId sets field value
 func (o *BrokerInfo) SetBrokerId(v string) {
 	o.BrokerId = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasBrokerId reports whether the server sent brokerId. A server older than the
+// version that added it omits it, and GetBrokerId then returns the zero value.
+func (o *BrokerInfo) HasBrokerId() bool {
+	return o != nil && o.versionAddedAbsent&1 == 0
 }
 
 // GetHost returns the Host field value
@@ -219,7 +229,9 @@ func (o BrokerInfo) MarshalJSON() ([]byte, error) {
 func (o BrokerInfo) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["nodeId"] = o.NodeId
-	toSerialize["brokerId"] = o.BrokerId
+	if o.versionAddedAbsent&1 == 0 {
+		toSerialize["brokerId"] = o.BrokerId
+	}
 	toSerialize["host"] = o.Host
 	toSerialize["port"] = o.Port
 	toSerialize["partitions"] = o.Partitions
@@ -233,7 +245,6 @@ func (o *BrokerInfo) UnmarshalJSON(data []byte) (err error) {
 	// that every required field exists as a key in the generic map.
 	requiredProperties := []string{
 		"nodeId",
-		"brokerId",
 		"host",
 		"port",
 		"partitions",
@@ -264,6 +275,9 @@ func (o *BrokerInfo) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = BrokerInfo(varBrokerInfo)
+	if _, ok := allProperties["brokerId"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
 
 	return err
 }

@@ -474,7 +474,6 @@ func (o *ElementInstanceResult) UnmarshalJSON(data []byte) (err error) {
 		"tenantId",
 		"elementInstanceKey",
 		"processInstanceKey",
-		"rootProcessInstanceKey",
 		"processDefinitionKey",
 		"incidentKey",
 	}

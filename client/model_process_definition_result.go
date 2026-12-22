@@ -21,6 +21,9 @@ var _ MappedNullable = &ProcessDefinitionResult{}
 
 // ProcessDefinitionResult struct for ProcessDefinitionResult
 type ProcessDefinitionResult struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// Name of this process definition.
 	Name NullableString `json:"name"`
 	// Resource name for this process definition.
@@ -281,12 +284,19 @@ func (o *ProcessDefinitionResult) GetStateOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.State, true
+	return &o.State, o.versionAddedAbsent&1 == 0
 }
 
 // SetState sets field value
 func (o *ProcessDefinitionResult) SetState(v string) {
 	o.State = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasState reports whether the server sent state. A server older than the
+// version that added it omits it, and GetState then returns the zero value.
+func (o *ProcessDefinitionResult) HasState() bool {
+	return o != nil && o.versionAddedAbsent&1 == 0
 }
 
 func (o ProcessDefinitionResult) MarshalJSON() ([]byte, error) {
@@ -307,7 +317,9 @@ func (o ProcessDefinitionResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["tenantId"] = o.TenantId
 	toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey
 	toSerialize["hasStartForm"] = o.HasStartForm
-	toSerialize["state"] = o.State
+	if o.versionAddedAbsent&1 == 0 {
+		toSerialize["state"] = o.State
+	}
 	return toSerialize, nil
 }
 
@@ -324,7 +336,6 @@ func (o *ProcessDefinitionResult) UnmarshalJSON(data []byte) (err error) {
 		"tenantId",
 		"processDefinitionKey",
 		"hasStartForm",
-		"state",
 	}
 
 	allProperties := make(map[string]interface{})
@@ -351,6 +362,9 @@ func (o *ProcessDefinitionResult) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = ProcessDefinitionResult(varProcessDefinitionResult)
+	if _, ok := allProperties["state"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
 
 	return err
 }

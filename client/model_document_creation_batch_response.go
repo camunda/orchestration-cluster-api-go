@@ -21,6 +21,9 @@ var _ MappedNullable = &DocumentCreationBatchResponse{}
 
 // DocumentCreationBatchResponse struct for DocumentCreationBatchResponse
 type DocumentCreationBatchResponse struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// Documents that were successfully created.
 	FailedDocuments []DocumentCreationFailureDetail `json:"failedDocuments"`
 	// Documents that failed creation.
@@ -64,12 +67,19 @@ func (o *DocumentCreationBatchResponse) GetFailedDocumentsOk() ([]DocumentCreati
 	if o == nil {
 		return nil, false
 	}
-	return o.FailedDocuments, true
+	return o.FailedDocuments, o.versionAddedAbsent&2 == 0
 }
 
 // SetFailedDocuments sets field value
 func (o *DocumentCreationBatchResponse) SetFailedDocuments(v []DocumentCreationFailureDetail) {
 	o.FailedDocuments = v
+	o.versionAddedAbsent &^= 2
+}
+
+// HasFailedDocuments reports whether the server sent failedDocuments. A server older than the
+// version that added it omits it, and GetFailedDocuments then returns the zero value.
+func (o *DocumentCreationBatchResponse) HasFailedDocuments() bool {
+	return o != nil && o.versionAddedAbsent&2 == 0
 }
 
 // GetCreatedDocuments returns the CreatedDocuments field value
@@ -88,12 +98,19 @@ func (o *DocumentCreationBatchResponse) GetCreatedDocumentsOk() ([]DocumentRefer
 	if o == nil {
 		return nil, false
 	}
-	return o.CreatedDocuments, true
+	return o.CreatedDocuments, o.versionAddedAbsent&1 == 0
 }
 
 // SetCreatedDocuments sets field value
 func (o *DocumentCreationBatchResponse) SetCreatedDocuments(v []DocumentReference) {
 	o.CreatedDocuments = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasCreatedDocuments reports whether the server sent createdDocuments. A server older than the
+// version that added it omits it, and GetCreatedDocuments then returns the zero value.
+func (o *DocumentCreationBatchResponse) HasCreatedDocuments() bool {
+	return o != nil && o.versionAddedAbsent&1 == 0
 }
 
 func (o DocumentCreationBatchResponse) MarshalJSON() ([]byte, error) {
@@ -106,8 +123,12 @@ func (o DocumentCreationBatchResponse) MarshalJSON() ([]byte, error) {
 
 func (o DocumentCreationBatchResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["failedDocuments"] = o.FailedDocuments
-	toSerialize["createdDocuments"] = o.CreatedDocuments
+	if o.versionAddedAbsent&2 == 0 {
+		toSerialize["failedDocuments"] = o.FailedDocuments
+	}
+	if o.versionAddedAbsent&1 == 0 {
+		toSerialize["createdDocuments"] = o.CreatedDocuments
+	}
 	return toSerialize, nil
 }
 
@@ -115,10 +136,7 @@ func (o *DocumentCreationBatchResponse) UnmarshalJSON(data []byte) (err error) {
 	// This validates that all required properties are included in the JSON object
 	// by unmarshalling the object into a generic map with string keys and checking
 	// that every required field exists as a key in the generic map.
-	requiredProperties := []string{
-		"failedDocuments",
-		"createdDocuments",
-	}
+	requiredProperties := []string{}
 
 	allProperties := make(map[string]interface{})
 
@@ -144,6 +162,12 @@ func (o *DocumentCreationBatchResponse) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = DocumentCreationBatchResponse(varDocumentCreationBatchResponse)
+	if _, ok := allProperties["createdDocuments"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
+	if _, ok := allProperties["failedDocuments"]; !ok {
+		o.versionAddedAbsent |= 2
+	}
 
 	return err
 }

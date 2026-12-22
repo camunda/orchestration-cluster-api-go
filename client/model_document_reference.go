@@ -21,6 +21,9 @@ var _ MappedNullable = &DocumentReference{}
 
 // DocumentReference struct for DocumentReference
 type DocumentReference struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// Document discriminator. Always set to \"camunda\".
 	CamundaDocumentType string `json:"camunda.document.type"`
 	// The ID of the document store.
@@ -72,12 +75,19 @@ func (o *DocumentReference) GetCamundaDocumentTypeOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.CamundaDocumentType, true
+	return &o.CamundaDocumentType, o.versionAddedAbsent&1 == 0
 }
 
 // SetCamundaDocumentType sets field value
 func (o *DocumentReference) SetCamundaDocumentType(v string) {
 	o.CamundaDocumentType = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasCamundaDocumentType reports whether the server sent camunda.document.type. A server older than the
+// version that added it omits it, and GetCamundaDocumentType then returns the zero value.
+func (o *DocumentReference) HasCamundaDocumentType() bool {
+	return o != nil && o.versionAddedAbsent&1 == 0
 }
 
 // GetStoreId returns the StoreId field value
@@ -188,7 +198,9 @@ func (o DocumentReference) MarshalJSON() ([]byte, error) {
 
 func (o DocumentReference) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["camunda.document.type"] = o.CamundaDocumentType
+	if o.versionAddedAbsent&1 == 0 {
+		toSerialize["camunda.document.type"] = o.CamundaDocumentType
+	}
 	toSerialize["storeId"] = o.StoreId
 	toSerialize["documentId"] = o.DocumentId
 	toSerialize["contentHash"] = o.ContentHash.Get()
@@ -201,10 +213,8 @@ func (o *DocumentReference) UnmarshalJSON(data []byte) (err error) {
 	// by unmarshalling the object into a generic map with string keys and checking
 	// that every required field exists as a key in the generic map.
 	requiredProperties := []string{
-		"camunda.document.type",
 		"storeId",
 		"documentId",
-		"contentHash",
 		"metadata",
 	}
 
@@ -232,6 +242,9 @@ func (o *DocumentReference) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = DocumentReference(varDocumentReference)
+	if _, ok := allProperties["camunda.document.type"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
 
 	return err
 }

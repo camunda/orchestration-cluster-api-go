@@ -21,6 +21,9 @@ var _ MappedNullable = &AuthenticationConfigurationResponse{}
 
 // AuthenticationConfigurationResponse Configuration for authentication and session management.
 type AuthenticationConfigurationResponse struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// Whether users can log out (false for SaaS deployments).
 	CanLogout bool `json:"canLogout"`
 	// Whether login is delegated to an external identity provider.
@@ -115,12 +118,19 @@ func (o *AuthenticationConfigurationResponse) GetIsCamundaGroupsEnabledOk() (*bo
 	if o == nil {
 		return nil, false
 	}
-	return &o.IsCamundaGroupsEnabled, true
+	return &o.IsCamundaGroupsEnabled, o.versionAddedAbsent&1 == 0
 }
 
 // SetIsCamundaGroupsEnabled sets field value
 func (o *AuthenticationConfigurationResponse) SetIsCamundaGroupsEnabled(v bool) {
 	o.IsCamundaGroupsEnabled = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasIsCamundaGroupsEnabled reports whether the server sent isCamundaGroupsEnabled. A server older than the
+// version that added it omits it, and GetIsCamundaGroupsEnabled then returns the zero value.
+func (o *AuthenticationConfigurationResponse) HasIsCamundaGroupsEnabled() bool {
+	return o != nil && o.versionAddedAbsent&1 == 0
 }
 
 func (o AuthenticationConfigurationResponse) MarshalJSON() ([]byte, error) {
@@ -135,7 +145,9 @@ func (o AuthenticationConfigurationResponse) ToMap() (map[string]interface{}, er
 	toSerialize := map[string]interface{}{}
 	toSerialize["canLogout"] = o.CanLogout
 	toSerialize["isLoginDelegated"] = o.IsLoginDelegated
-	toSerialize["isCamundaGroupsEnabled"] = o.IsCamundaGroupsEnabled
+	if o.versionAddedAbsent&1 == 0 {
+		toSerialize["isCamundaGroupsEnabled"] = o.IsCamundaGroupsEnabled
+	}
 	return toSerialize, nil
 }
 
@@ -172,6 +184,9 @@ func (o *AuthenticationConfigurationResponse) UnmarshalJSON(data []byte) (err er
 	}
 
 	*o = AuthenticationConfigurationResponse(varAuthenticationConfigurationResponse)
+	if _, ok := allProperties["isCamundaGroupsEnabled"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
 
 	return err
 }

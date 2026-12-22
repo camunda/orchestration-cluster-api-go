@@ -21,7 +21,10 @@ var _ MappedNullable = &OwnAuthorizationSearchResult{}
 
 // OwnAuthorizationSearchResult struct for OwnAuthorizationSearchResult
 type OwnAuthorizationSearchResult struct {
-	Page SearchQueryPageResponse `json:"page"`
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
+	Page               SearchQueryPageResponse `json:"page"`
 	// The matching authorizations.
 	Items []AuthorizationResult `json:"items"`
 	// Indicates whether authorization checks are enabled for the physical tenant of the request.
@@ -90,12 +93,19 @@ func (o *OwnAuthorizationSearchResult) GetItemsOk() ([]AuthorizationResult, bool
 	if o == nil {
 		return nil, false
 	}
-	return o.Items, true
+	return o.Items, o.versionAddedAbsent&1 == 0
 }
 
 // SetItems sets field value
 func (o *OwnAuthorizationSearchResult) SetItems(v []AuthorizationResult) {
 	o.Items = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasItems reports whether the server sent items. A server older than the
+// version that added it omits it, and GetItems then returns the zero value.
+func (o *OwnAuthorizationSearchResult) HasItems() bool {
+	return o != nil && o.versionAddedAbsent&1 == 0
 }
 
 // GetAuthorizationsEnabled returns the AuthorizationsEnabled field value
@@ -133,7 +143,9 @@ func (o OwnAuthorizationSearchResult) MarshalJSON() ([]byte, error) {
 func (o OwnAuthorizationSearchResult) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["page"] = o.Page
-	toSerialize["items"] = o.Items
+	if o.versionAddedAbsent&1 == 0 {
+		toSerialize["items"] = o.Items
+	}
 	toSerialize["authorizationsEnabled"] = o.AuthorizationsEnabled
 	return toSerialize, nil
 }
@@ -144,7 +156,6 @@ func (o *OwnAuthorizationSearchResult) UnmarshalJSON(data []byte) (err error) {
 	// that every required field exists as a key in the generic map.
 	requiredProperties := []string{
 		"page",
-		"items",
 		"authorizationsEnabled",
 	}
 
@@ -172,6 +183,9 @@ func (o *OwnAuthorizationSearchResult) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = OwnAuthorizationSearchResult(varOwnAuthorizationSearchResult)
+	if _, ok := allProperties["items"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
 
 	return err
 }

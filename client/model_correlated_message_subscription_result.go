@@ -473,7 +473,6 @@ func (o *CorrelatedMessageSubscriptionResult) UnmarshalJSON(data []byte) (err er
 		"processDefinitionId",
 		"processDefinitionKey",
 		"processInstanceKey",
-		"rootProcessInstanceKey",
 		"subscriptionKey",
 		"tenantId",
 	}

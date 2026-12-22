@@ -22,6 +22,9 @@ var _ MappedNullable = &ProcessInstanceResult{}
 
 // ProcessInstanceResult Process instance search response item.
 type ProcessInstanceResult struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// Id of a process definition, from the model. Only ids of process definitions that are deployed are useful.
 	ProcessDefinitionId ProcessDefinitionId `json:"processDefinitionId" validate:"regexp=^[\\\\p{L}_][\\\\p{L}\\\\p{N}_\\\\-\\\\.]*$"`
 	// The process definition name.
@@ -112,12 +115,19 @@ func (o *ProcessInstanceResult) GetProcessDefinitionIdOk() (*ProcessDefinitionId
 	if o == nil {
 		return nil, false
 	}
-	return &o.ProcessDefinitionId, true
+	return &o.ProcessDefinitionId, o.versionAddedAbsent&2 == 0
 }
 
 // SetProcessDefinitionId sets field value
 func (o *ProcessInstanceResult) SetProcessDefinitionId(v ProcessDefinitionId) {
 	o.ProcessDefinitionId = v
+	o.versionAddedAbsent &^= 2
+}
+
+// HasProcessDefinitionId reports whether the server sent processDefinitionId. A server older than the
+// version that added it omits it, and GetProcessDefinitionId then returns the zero value.
+func (o *ProcessInstanceResult) HasProcessDefinitionId() bool {
+	return o != nil && o.versionAddedAbsent&2 == 0
 }
 
 // GetProcessDefinitionName returns the ProcessDefinitionName field value
@@ -312,12 +322,19 @@ func (o *ProcessInstanceResult) GetHasIncidentOk() (*bool, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.HasIncident, true
+	return &o.HasIncident, o.versionAddedAbsent&1 == 0
 }
 
 // SetHasIncident sets field value
 func (o *ProcessInstanceResult) SetHasIncident(v bool) {
 	o.HasIncident = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasHasIncident reports whether the server sent hasIncident. A server older than the
+// version that added it omits it, and GetHasIncident then returns the zero value.
+func (o *ProcessInstanceResult) HasHasIncident() bool {
+	return o != nil && o.versionAddedAbsent&1 == 0
 }
 
 // GetTenantId returns the TenantId field value
@@ -360,12 +377,19 @@ func (o *ProcessInstanceResult) GetProcessInstanceKeyOk() (*ProcessInstanceKey, 
 	if o == nil {
 		return nil, false
 	}
-	return &o.ProcessInstanceKey, true
+	return &o.ProcessInstanceKey, o.versionAddedAbsent&4 == 0
 }
 
 // SetProcessInstanceKey sets field value
 func (o *ProcessInstanceResult) SetProcessInstanceKey(v ProcessInstanceKey) {
 	o.ProcessInstanceKey = v
+	o.versionAddedAbsent &^= 4
+}
+
+// HasProcessInstanceKey reports whether the server sent processInstanceKey. A server older than the
+// version that added it omits it, and GetProcessInstanceKey then returns the zero value.
+func (o *ProcessInstanceResult) HasProcessInstanceKey() bool {
+	return o != nil && o.versionAddedAbsent&4 == 0
 }
 
 // GetProcessDefinitionKey returns the ProcessDefinitionKey field value
@@ -486,12 +510,19 @@ func (o *ProcessInstanceResult) GetTagsOk() ([]Tag, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return o.Tags, true
+	return o.Tags, o.versionAddedAbsent&8 == 0
 }
 
 // SetTags sets field value
 func (o *ProcessInstanceResult) SetTags(v []Tag) {
 	o.Tags = v
+	o.versionAddedAbsent &^= 8
+}
+
+// HasTags reports whether the server sent tags. A server older than the
+// version that added it omits it, and GetTags then returns the zero value.
+func (o *ProcessInstanceResult) HasTags() bool {
+	return o != nil && o.versionAddedAbsent&8 == 0
 }
 
 // GetBusinessId returns the BusinessId field value
@@ -556,7 +587,9 @@ func (o ProcessInstanceResult) MarshalJSON() ([]byte, error) {
 
 func (o ProcessInstanceResult) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["processDefinitionId"] = o.ProcessDefinitionId
+	if o.versionAddedAbsent&2 == 0 {
+		toSerialize["processDefinitionId"] = o.ProcessDefinitionId
+	}
 	toSerialize["processDefinitionName"] = o.ProcessDefinitionName.Get()
 	toSerialize["processDefinitionVersion"] = o.ProcessDefinitionVersion
 	toSerialize["processDefinitionVersionTag"] = o.ProcessDefinitionVersionTag.Get()
@@ -564,14 +597,20 @@ func (o ProcessInstanceResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["endDate"] = o.EndDate.Get()
 	toSerialize["state"] = o.State
 	toSerialize["suspendedDate"] = o.SuspendedDate.Get()
-	toSerialize["hasIncident"] = o.HasIncident
+	if o.versionAddedAbsent&1 == 0 {
+		toSerialize["hasIncident"] = o.HasIncident
+	}
 	toSerialize["tenantId"] = o.TenantId
-	toSerialize["processInstanceKey"] = o.ProcessInstanceKey
+	if o.versionAddedAbsent&4 == 0 {
+		toSerialize["processInstanceKey"] = o.ProcessInstanceKey
+	}
 	toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey
 	toSerialize["parentProcessInstanceKey"] = o.ParentProcessInstanceKey.Get()
 	toSerialize["parentElementInstanceKey"] = o.ParentElementInstanceKey.Get()
 	toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
-	toSerialize["tags"] = o.Tags
+	if o.versionAddedAbsent&8 == 0 {
+		toSerialize["tags"] = o.Tags
+	}
 	toSerialize["businessId"] = o.BusinessId.Get()
 	toSerialize["storageOrdinal"] = o.StorageOrdinal.Get()
 	return toSerialize, nil
@@ -582,21 +621,13 @@ func (o *ProcessInstanceResult) UnmarshalJSON(data []byte) (err error) {
 	// by unmarshalling the object into a generic map with string keys and checking
 	// that every required field exists as a key in the generic map.
 	requiredProperties := []string{
-		"processDefinitionId",
 		"processDefinitionName",
 		"processDefinitionVersion",
-		"processDefinitionVersionTag",
 		"startDate",
 		"endDate",
 		"state",
-		"hasIncident",
 		"tenantId",
-		"processInstanceKey",
 		"processDefinitionKey",
-		"parentProcessInstanceKey",
-		"parentElementInstanceKey",
-		"rootProcessInstanceKey",
-		"tags",
 	}
 
 	allProperties := make(map[string]interface{})
@@ -623,6 +654,18 @@ func (o *ProcessInstanceResult) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = ProcessInstanceResult(varProcessInstanceResult)
+	if _, ok := allProperties["hasIncident"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
+	if _, ok := allProperties["processDefinitionId"]; !ok {
+		o.versionAddedAbsent |= 2
+	}
+	if _, ok := allProperties["processInstanceKey"]; !ok {
+		o.versionAddedAbsent |= 4
+	}
+	if _, ok := allProperties["tags"]; !ok {
+		o.versionAddedAbsent |= 8
+	}
 
 	return err
 }

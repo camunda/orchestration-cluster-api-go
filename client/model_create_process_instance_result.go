@@ -21,6 +21,9 @@ var _ MappedNullable = &CreateProcessInstanceResult{}
 
 // CreateProcessInstanceResult struct for CreateProcessInstanceResult
 type CreateProcessInstanceResult struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// The BPMN process id of the process definition which was used to create the process. instance
 	ProcessDefinitionId ProcessDefinitionId `json:"processDefinitionId" validate:"regexp=^[\\\\p{L}_][\\\\p{L}\\\\p{N}_\\\\-\\\\.]*$"`
 	// The version of the process definition which was used to create the process instance.
@@ -229,12 +232,19 @@ func (o *CreateProcessInstanceResult) GetTagsOk() ([]Tag, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return o.Tags, true
+	return o.Tags, o.versionAddedAbsent&2 == 0
 }
 
 // SetTags sets field value
 func (o *CreateProcessInstanceResult) SetTags(v []Tag) {
 	o.Tags = v
+	o.versionAddedAbsent &^= 2
+}
+
+// HasTags reports whether the server sent tags. A server older than the
+// version that added it omits it, and GetTags then returns the zero value.
+func (o *CreateProcessInstanceResult) HasTags() bool {
+	return o != nil && o.versionAddedAbsent&2 == 0
 }
 
 // GetBusinessId returns the BusinessId field value
@@ -279,12 +289,19 @@ func (o *CreateProcessInstanceResult) GetProcessNameOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.ProcessName, true
+	return &o.ProcessName, o.versionAddedAbsent&1 == 0
 }
 
 // SetProcessName sets field value
 func (o *CreateProcessInstanceResult) SetProcessName(v string) {
 	o.ProcessName = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasProcessName reports whether the server sent processName. A server older than the
+// version that added it omits it, and GetProcessName then returns the zero value.
+func (o *CreateProcessInstanceResult) HasProcessName() bool {
+	return o != nil && o.versionAddedAbsent&1 == 0
 }
 
 func (o CreateProcessInstanceResult) MarshalJSON() ([]byte, error) {
@@ -303,9 +320,13 @@ func (o CreateProcessInstanceResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["variables"] = o.Variables
 	toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey
 	toSerialize["processInstanceKey"] = o.ProcessInstanceKey
-	toSerialize["tags"] = o.Tags
+	if o.versionAddedAbsent&2 == 0 {
+		toSerialize["tags"] = o.Tags
+	}
 	toSerialize["businessId"] = o.BusinessId.Get()
-	toSerialize["processName"] = o.ProcessName
+	if o.versionAddedAbsent&1 == 0 {
+		toSerialize["processName"] = o.ProcessName
+	}
 	return toSerialize, nil
 }
 
@@ -320,7 +341,6 @@ func (o *CreateProcessInstanceResult) UnmarshalJSON(data []byte) (err error) {
 		"variables",
 		"processDefinitionKey",
 		"processInstanceKey",
-		"tags",
 	}
 
 	allProperties := make(map[string]interface{})
@@ -347,6 +367,12 @@ func (o *CreateProcessInstanceResult) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = CreateProcessInstanceResult(varCreateProcessInstanceResult)
+	if _, ok := allProperties["processName"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
+	if _, ok := allProperties["tags"]; !ok {
+		o.versionAddedAbsent |= 2
+	}
 
 	return err
 }

@@ -1064,8 +1064,6 @@ func (o *AuditLogResult) UnmarshalJSON(data []byte) (err error) {
 		"relatedEntityKey",
 		"relatedEntityType",
 		"entityDescription",
-		"inboundChannelType",
-		"inboundChannelToolName",
 	}
 
 	allProperties := make(map[string]interface{})

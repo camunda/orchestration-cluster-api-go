@@ -21,11 +21,14 @@ var _ MappedNullable = &SystemConfigurationResponse{}
 
 // SystemConfigurationResponse Envelope for all system configuration sections. Each property represents a feature area.
 type SystemConfigurationResponse struct {
-	JobMetrics     JobMetricsConfigurationResponse     `json:"jobMetrics"`
-	Components     ComponentsConfigurationResponse     `json:"components"`
-	Deployment     DeploymentConfigurationResponse     `json:"deployment"`
-	Authentication AuthenticationConfigurationResponse `json:"authentication"`
-	Cloud          CloudConfigurationResponse          `json:"cloud"`
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
+	JobMetrics         JobMetricsConfigurationResponse     `json:"jobMetrics"`
+	Components         ComponentsConfigurationResponse     `json:"components"`
+	Deployment         DeploymentConfigurationResponse     `json:"deployment"`
+	Authentication     AuthenticationConfigurationResponse `json:"authentication"`
+	Cloud              CloudConfigurationResponse          `json:"cloud"`
 }
 
 type _SystemConfigurationResponse SystemConfigurationResponse
@@ -92,12 +95,19 @@ func (o *SystemConfigurationResponse) GetComponentsOk() (*ComponentsConfiguratio
 	if o == nil {
 		return nil, false
 	}
-	return &o.Components, true
+	return &o.Components, o.versionAddedAbsent&4 == 0
 }
 
 // SetComponents sets field value
 func (o *SystemConfigurationResponse) SetComponents(v ComponentsConfigurationResponse) {
 	o.Components = v
+	o.versionAddedAbsent &^= 4
+}
+
+// HasComponents reports whether the server sent components. A server older than the
+// version that added it omits it, and GetComponents then returns the zero value.
+func (o *SystemConfigurationResponse) HasComponents() bool {
+	return o != nil && o.versionAddedAbsent&4 == 0
 }
 
 // GetDeployment returns the Deployment field value
@@ -116,12 +126,19 @@ func (o *SystemConfigurationResponse) GetDeploymentOk() (*DeploymentConfiguratio
 	if o == nil {
 		return nil, false
 	}
-	return &o.Deployment, true
+	return &o.Deployment, o.versionAddedAbsent&8 == 0
 }
 
 // SetDeployment sets field value
 func (o *SystemConfigurationResponse) SetDeployment(v DeploymentConfigurationResponse) {
 	o.Deployment = v
+	o.versionAddedAbsent &^= 8
+}
+
+// HasDeployment reports whether the server sent deployment. A server older than the
+// version that added it omits it, and GetDeployment then returns the zero value.
+func (o *SystemConfigurationResponse) HasDeployment() bool {
+	return o != nil && o.versionAddedAbsent&8 == 0
 }
 
 // GetAuthentication returns the Authentication field value
@@ -140,12 +157,19 @@ func (o *SystemConfigurationResponse) GetAuthenticationOk() (*AuthenticationConf
 	if o == nil {
 		return nil, false
 	}
-	return &o.Authentication, true
+	return &o.Authentication, o.versionAddedAbsent&1 == 0
 }
 
 // SetAuthentication sets field value
 func (o *SystemConfigurationResponse) SetAuthentication(v AuthenticationConfigurationResponse) {
 	o.Authentication = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasAuthentication reports whether the server sent authentication. A server older than the
+// version that added it omits it, and GetAuthentication then returns the zero value.
+func (o *SystemConfigurationResponse) HasAuthentication() bool {
+	return o != nil && o.versionAddedAbsent&1 == 0
 }
 
 // GetCloud returns the Cloud field value
@@ -164,12 +188,19 @@ func (o *SystemConfigurationResponse) GetCloudOk() (*CloudConfigurationResponse,
 	if o == nil {
 		return nil, false
 	}
-	return &o.Cloud, true
+	return &o.Cloud, o.versionAddedAbsent&2 == 0
 }
 
 // SetCloud sets field value
 func (o *SystemConfigurationResponse) SetCloud(v CloudConfigurationResponse) {
 	o.Cloud = v
+	o.versionAddedAbsent &^= 2
+}
+
+// HasCloud reports whether the server sent cloud. A server older than the
+// version that added it omits it, and GetCloud then returns the zero value.
+func (o *SystemConfigurationResponse) HasCloud() bool {
+	return o != nil && o.versionAddedAbsent&2 == 0
 }
 
 func (o SystemConfigurationResponse) MarshalJSON() ([]byte, error) {
@@ -183,10 +214,18 @@ func (o SystemConfigurationResponse) MarshalJSON() ([]byte, error) {
 func (o SystemConfigurationResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["jobMetrics"] = o.JobMetrics
-	toSerialize["components"] = o.Components
-	toSerialize["deployment"] = o.Deployment
-	toSerialize["authentication"] = o.Authentication
-	toSerialize["cloud"] = o.Cloud
+	if o.versionAddedAbsent&4 == 0 {
+		toSerialize["components"] = o.Components
+	}
+	if o.versionAddedAbsent&8 == 0 {
+		toSerialize["deployment"] = o.Deployment
+	}
+	if o.versionAddedAbsent&1 == 0 {
+		toSerialize["authentication"] = o.Authentication
+	}
+	if o.versionAddedAbsent&2 == 0 {
+		toSerialize["cloud"] = o.Cloud
+	}
 	return toSerialize, nil
 }
 
@@ -196,10 +235,6 @@ func (o *SystemConfigurationResponse) UnmarshalJSON(data []byte) (err error) {
 	// that every required field exists as a key in the generic map.
 	requiredProperties := []string{
 		"jobMetrics",
-		"components",
-		"deployment",
-		"authentication",
-		"cloud",
 	}
 
 	allProperties := make(map[string]interface{})
@@ -226,6 +261,18 @@ func (o *SystemConfigurationResponse) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = SystemConfigurationResponse(varSystemConfigurationResponse)
+	if _, ok := allProperties["authentication"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
+	if _, ok := allProperties["cloud"]; !ok {
+		o.versionAddedAbsent |= 2
+	}
+	if _, ok := allProperties["components"]; !ok {
+		o.versionAddedAbsent |= 4
+	}
+	if _, ok := allProperties["deployment"]; !ok {
+		o.versionAddedAbsent |= 8
+	}
 
 	return err
 }

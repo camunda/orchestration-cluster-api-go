@@ -263,7 +263,6 @@ func (o *AuthorizationResult) UnmarshalJSON(data []byte) (err error) {
 		"ownerType",
 		"resourceType",
 		"resourceId",
-		"resourcePropertyName",
 		"permissionTypes",
 		"authorizationKey",
 	}

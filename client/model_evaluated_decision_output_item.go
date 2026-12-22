@@ -207,8 +207,6 @@ func (o *EvaluatedDecisionOutputItem) UnmarshalJSON(data []byte) (err error) {
 		"outputId",
 		"outputName",
 		"outputValue",
-		"ruleId",
-		"ruleIndex",
 	}
 
 	allProperties := make(map[string]interface{})

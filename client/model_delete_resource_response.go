@@ -21,6 +21,9 @@ var _ MappedNullable = &DeleteResourceResponse{}
 
 // DeleteResourceResponse struct for DeleteResourceResponse
 type DeleteResourceResponse struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// The system-assigned key for this resource, requested to be deleted.
 	ResourceKey ResourceKey `json:"resourceKey"`
 	// The batch operation created for asynchronously deleting the historic data.  Populated when `deleteHistory` is `true` and either the resource is a decision requirements definition, or the resource is a process definition that is already fully deleted from the runtime state (its history is purged directly by a batch operation).  For a process definition that still exists in the runtime state, deletion first drains the definition and its history is removed asynchronously as part of that lifecycle, so no batch operation is returned and this field is `null`. It is also `null` for forms and generic resources.
@@ -64,12 +67,19 @@ func (o *DeleteResourceResponse) GetResourceKeyOk() (*ResourceKey, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.ResourceKey, true
+	return &o.ResourceKey, o.versionAddedAbsent&1 == 0
 }
 
 // SetResourceKey sets field value
 func (o *DeleteResourceResponse) SetResourceKey(v ResourceKey) {
 	o.ResourceKey = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasResourceKey reports whether the server sent resourceKey. A server older than the
+// version that added it omits it, and GetResourceKey then returns the zero value.
+func (o *DeleteResourceResponse) HasResourceKey() bool {
+	return o != nil && o.versionAddedAbsent&1 == 0
 }
 
 // GetBatchOperation returns the BatchOperation field value
@@ -108,7 +118,9 @@ func (o DeleteResourceResponse) MarshalJSON() ([]byte, error) {
 
 func (o DeleteResourceResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["resourceKey"] = o.ResourceKey
+	if o.versionAddedAbsent&1 == 0 {
+		toSerialize["resourceKey"] = o.ResourceKey
+	}
 	toSerialize["batchOperation"] = o.BatchOperation.Get()
 	return toSerialize, nil
 }
@@ -117,10 +129,7 @@ func (o *DeleteResourceResponse) UnmarshalJSON(data []byte) (err error) {
 	// This validates that all required properties are included in the JSON object
 	// by unmarshalling the object into a generic map with string keys and checking
 	// that every required field exists as a key in the generic map.
-	requiredProperties := []string{
-		"resourceKey",
-		"batchOperation",
-	}
+	requiredProperties := []string{}
 
 	allProperties := make(map[string]interface{})
 
@@ -146,6 +155,9 @@ func (o *DeleteResourceResponse) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = DeleteResourceResponse(varDeleteResourceResponse)
+	if _, ok := allProperties["resourceKey"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
 
 	return err
 }

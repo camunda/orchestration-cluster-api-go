@@ -21,6 +21,9 @@ var _ MappedNullable = &ActivatedJobResult{}
 
 // ActivatedJobResult struct for ActivatedJobResult
 type ActivatedJobResult struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// The type of the job (should match what was requested).
 	Type string `json:"type"`
 	// The bpmn process ID of the job's process definition.
@@ -365,12 +368,19 @@ func (o *ActivatedJobResult) GetPhysicalTenantIdOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.PhysicalTenantId, true
+	return &o.PhysicalTenantId, o.versionAddedAbsent&4 == 0
 }
 
 // SetPhysicalTenantId sets field value
 func (o *ActivatedJobResult) SetPhysicalTenantId(v string) {
 	o.PhysicalTenantId = v
+	o.versionAddedAbsent &^= 4
+}
+
+// HasPhysicalTenantId reports whether the server sent physicalTenantId. A server older than the
+// version that added it omits it, and GetPhysicalTenantId then returns the zero value.
+func (o *ActivatedJobResult) HasPhysicalTenantId() bool {
+	return o != nil && o.versionAddedAbsent&4 == 0
 }
 
 // GetJobKey returns the JobKey field value
@@ -485,12 +495,19 @@ func (o *ActivatedJobResult) GetKindOk() (*JobKindEnum, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Kind, true
+	return &o.Kind, o.versionAddedAbsent&1 == 0
 }
 
 // SetKind sets field value
 func (o *ActivatedJobResult) SetKind(v JobKindEnum) {
 	o.Kind = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasKind reports whether the server sent kind. A server older than the
+// version that added it omits it, and GetKind then returns the zero value.
+func (o *ActivatedJobResult) HasKind() bool {
+	return o != nil && o.versionAddedAbsent&1 == 0
 }
 
 // GetListenerEventType returns the ListenerEventType field value
@@ -509,12 +526,19 @@ func (o *ActivatedJobResult) GetListenerEventTypeOk() (*JobListenerEventTypeEnum
 	if o == nil {
 		return nil, false
 	}
-	return &o.ListenerEventType, true
+	return &o.ListenerEventType, o.versionAddedAbsent&2 == 0
 }
 
 // SetListenerEventType sets field value
 func (o *ActivatedJobResult) SetListenerEventType(v JobListenerEventTypeEnum) {
 	o.ListenerEventType = v
+	o.versionAddedAbsent &^= 2
+}
+
+// HasListenerEventType reports whether the server sent listenerEventType. A server older than the
+// version that added it omits it, and GetListenerEventType then returns the zero value.
+func (o *ActivatedJobResult) HasListenerEventType() bool {
+	return o != nil && o.versionAddedAbsent&2 == 0
 }
 
 // GetUserTask returns the UserTask field value
@@ -559,12 +583,19 @@ func (o *ActivatedJobResult) GetTagsOk() ([]Tag, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return o.Tags, true
+	return o.Tags, o.versionAddedAbsent&16 == 0
 }
 
 // SetTags sets field value
 func (o *ActivatedJobResult) SetTags(v []Tag) {
 	o.Tags = v
+	o.versionAddedAbsent &^= 16
+}
+
+// HasTags reports whether the server sent tags. A server older than the
+// version that added it omits it, and GetTags then returns the zero value.
+func (o *ActivatedJobResult) HasTags() bool {
+	return o != nil && o.versionAddedAbsent&16 == 0
 }
 
 // GetRootProcessInstanceKey returns the RootProcessInstanceKey field value
@@ -635,12 +666,19 @@ func (o *ActivatedJobResult) GetPriorityOk() (*int32, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Priority, true
+	return &o.Priority, o.versionAddedAbsent&8 == 0
 }
 
 // SetPriority sets field value
 func (o *ActivatedJobResult) SetPriority(v int32) {
 	o.Priority = v
+	o.versionAddedAbsent &^= 8
+}
+
+// HasPriority reports whether the server sent priority. A server older than the
+// version that added it omits it, and GetPriority then returns the zero value.
+func (o *ActivatedJobResult) HasPriority() bool {
+	return o != nil && o.versionAddedAbsent&8 == 0
 }
 
 // GetJobLeaseToken returns the JobLeaseToken field value
@@ -689,18 +727,28 @@ func (o ActivatedJobResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["deadline"] = o.Deadline
 	toSerialize["variables"] = o.Variables
 	toSerialize["tenantId"] = o.TenantId
-	toSerialize["physicalTenantId"] = o.PhysicalTenantId
+	if o.versionAddedAbsent&4 == 0 {
+		toSerialize["physicalTenantId"] = o.PhysicalTenantId
+	}
 	toSerialize["jobKey"] = o.JobKey
 	toSerialize["processInstanceKey"] = o.ProcessInstanceKey
 	toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey
 	toSerialize["elementInstanceKey"] = o.ElementInstanceKey
-	toSerialize["kind"] = o.Kind
-	toSerialize["listenerEventType"] = o.ListenerEventType
+	if o.versionAddedAbsent&1 == 0 {
+		toSerialize["kind"] = o.Kind
+	}
+	if o.versionAddedAbsent&2 == 0 {
+		toSerialize["listenerEventType"] = o.ListenerEventType
+	}
 	toSerialize["userTask"] = o.UserTask.Get()
-	toSerialize["tags"] = o.Tags
+	if o.versionAddedAbsent&16 == 0 {
+		toSerialize["tags"] = o.Tags
+	}
 	toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
 	toSerialize["businessId"] = o.BusinessId.Get()
-	toSerialize["priority"] = o.Priority
+	if o.versionAddedAbsent&8 == 0 {
+		toSerialize["priority"] = o.Priority
+	}
 	toSerialize["jobLeaseToken"] = o.JobLeaseToken.Get()
 	return toSerialize, nil
 }
@@ -724,12 +772,6 @@ func (o *ActivatedJobResult) UnmarshalJSON(data []byte) (err error) {
 		"processInstanceKey",
 		"processDefinitionKey",
 		"elementInstanceKey",
-		"kind",
-		"listenerEventType",
-		"userTask",
-		"tags",
-		"rootProcessInstanceKey",
-		"priority",
 	}
 
 	allProperties := make(map[string]interface{})
@@ -756,6 +798,21 @@ func (o *ActivatedJobResult) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = ActivatedJobResult(varActivatedJobResult)
+	if _, ok := allProperties["kind"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
+	if _, ok := allProperties["listenerEventType"]; !ok {
+		o.versionAddedAbsent |= 2
+	}
+	if _, ok := allProperties["physicalTenantId"]; !ok {
+		o.versionAddedAbsent |= 4
+	}
+	if _, ok := allProperties["priority"]; !ok {
+		o.versionAddedAbsent |= 8
+	}
+	if _, ok := allProperties["tags"]; !ok {
+		o.versionAddedAbsent |= 16
+	}
 
 	return err
 }

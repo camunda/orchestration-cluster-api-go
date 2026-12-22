@@ -296,7 +296,6 @@ func (o *BatchOperationItemResponse) UnmarshalJSON(data []byte) (err error) {
 		"batchOperationKey",
 		"itemKey",
 		"processInstanceKey",
-		"rootProcessInstanceKey",
 		"state",
 		"processedDate",
 		"errorMessage",

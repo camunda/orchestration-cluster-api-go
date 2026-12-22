@@ -264,7 +264,6 @@ func (o *ProcessInstanceSequenceFlowResult) UnmarshalJSON(data []byte) (err erro
 	requiredProperties := []string{
 		"sequenceFlowId",
 		"processInstanceKey",
-		"rootProcessInstanceKey",
 		"processDefinitionKey",
 		"processDefinitionId",
 		"elementId",

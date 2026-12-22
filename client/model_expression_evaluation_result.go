@@ -21,6 +21,9 @@ var _ MappedNullable = &ExpressionEvaluationResult{}
 
 // ExpressionEvaluationResult struct for ExpressionEvaluationResult
 type ExpressionEvaluationResult struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// The evaluated expression
 	Expression string `json:"expression"`
 	// The result value. Its type can vary.
@@ -144,12 +147,19 @@ func (o *ExpressionEvaluationResult) GetReferencedSecretsOk() ([]ExpressionSecre
 	if o == nil {
 		return nil, false
 	}
-	return o.ReferencedSecrets, true
+	return o.ReferencedSecrets, o.versionAddedAbsent&1 == 0
 }
 
 // SetReferencedSecrets sets field value
 func (o *ExpressionEvaluationResult) SetReferencedSecrets(v []ExpressionSecretReferenceItem) {
 	o.ReferencedSecrets = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasReferencedSecrets reports whether the server sent referencedSecrets. A server older than the
+// version that added it omits it, and GetReferencedSecrets then returns the zero value.
+func (o *ExpressionEvaluationResult) HasReferencedSecrets() bool {
+	return o != nil && o.versionAddedAbsent&1 == 0
 }
 
 func (o ExpressionEvaluationResult) MarshalJSON() ([]byte, error) {
@@ -167,7 +177,9 @@ func (o ExpressionEvaluationResult) ToMap() (map[string]interface{}, error) {
 		toSerialize["result"] = o.Result
 	}
 	toSerialize["warnings"] = o.Warnings
-	toSerialize["referencedSecrets"] = o.ReferencedSecrets
+	if o.versionAddedAbsent&1 == 0 {
+		toSerialize["referencedSecrets"] = o.ReferencedSecrets
+	}
 	return toSerialize, nil
 }
 
@@ -179,7 +191,6 @@ func (o *ExpressionEvaluationResult) UnmarshalJSON(data []byte) (err error) {
 		"expression",
 		"result",
 		"warnings",
-		"referencedSecrets",
 	}
 
 	allProperties := make(map[string]interface{})
@@ -206,6 +217,9 @@ func (o *ExpressionEvaluationResult) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = ExpressionEvaluationResult(varExpressionEvaluationResult)
+	if _, ok := allProperties["referencedSecrets"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
 
 	return err
 }

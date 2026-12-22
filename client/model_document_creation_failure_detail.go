@@ -21,6 +21,9 @@ var _ MappedNullable = &DocumentCreationFailureDetail{}
 
 // DocumentCreationFailureDetail struct for DocumentCreationFailureDetail
 type DocumentCreationFailureDetail struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// The name of the file that failed to upload.
 	FileName string `json:"fileName"`
 	// The HTTP status code of the failure.
@@ -94,12 +97,19 @@ func (o *DocumentCreationFailureDetail) GetStatusOk() (*int32, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Status, true
+	return &o.Status, o.versionAddedAbsent&1 == 0
 }
 
 // SetStatus sets field value
 func (o *DocumentCreationFailureDetail) SetStatus(v int32) {
 	o.Status = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasStatus reports whether the server sent status. A server older than the
+// version that added it omits it, and GetStatus then returns the zero value.
+func (o *DocumentCreationFailureDetail) HasStatus() bool {
+	return o != nil && o.versionAddedAbsent&1 == 0
 }
 
 // GetTitle returns the Title field value
@@ -118,12 +128,19 @@ func (o *DocumentCreationFailureDetail) GetTitleOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Title, true
+	return &o.Title, o.versionAddedAbsent&2 == 0
 }
 
 // SetTitle sets field value
 func (o *DocumentCreationFailureDetail) SetTitle(v string) {
 	o.Title = v
+	o.versionAddedAbsent &^= 2
+}
+
+// HasTitle reports whether the server sent title. A server older than the
+// version that added it omits it, and GetTitle then returns the zero value.
+func (o *DocumentCreationFailureDetail) HasTitle() bool {
+	return o != nil && o.versionAddedAbsent&2 == 0
 }
 
 // GetDetail returns the Detail field value
@@ -161,8 +178,12 @@ func (o DocumentCreationFailureDetail) MarshalJSON() ([]byte, error) {
 func (o DocumentCreationFailureDetail) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["fileName"] = o.FileName
-	toSerialize["status"] = o.Status
-	toSerialize["title"] = o.Title
+	if o.versionAddedAbsent&1 == 0 {
+		toSerialize["status"] = o.Status
+	}
+	if o.versionAddedAbsent&2 == 0 {
+		toSerialize["title"] = o.Title
+	}
 	toSerialize["detail"] = o.Detail
 	return toSerialize, nil
 }
@@ -173,8 +194,6 @@ func (o *DocumentCreationFailureDetail) UnmarshalJSON(data []byte) (err error) {
 	// that every required field exists as a key in the generic map.
 	requiredProperties := []string{
 		"fileName",
-		"status",
-		"title",
 		"detail",
 	}
 
@@ -202,6 +221,12 @@ func (o *DocumentCreationFailureDetail) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = DocumentCreationFailureDetail(varDocumentCreationFailureDetail)
+	if _, ok := allProperties["status"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
+	if _, ok := allProperties["title"]; !ok {
+		o.versionAddedAbsent |= 2
+	}
 
 	return err
 }

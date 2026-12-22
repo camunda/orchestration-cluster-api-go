@@ -22,6 +22,9 @@ var _ MappedNullable = &DecisionInstanceResult{}
 
 // DecisionInstanceResult struct for DecisionInstanceResult
 type DecisionInstanceResult struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// The business ID of the owning process instance, inherited when the decision instance was evaluated. This is `null` for decision instances created before version 8.10, for standalone decision evaluations, and for decision instances whose owning process instance has no business ID.
 	BusinessId NullableBusinessId `json:"businessId"`
 	// The ID of the DMN decision.
@@ -260,12 +263,19 @@ func (o *DecisionInstanceResult) GetDecisionEvaluationInstanceKeyOk() (*Decision
 	if o == nil {
 		return nil, false
 	}
-	return &o.DecisionEvaluationInstanceKey, true
+	return &o.DecisionEvaluationInstanceKey, o.versionAddedAbsent&1 == 0
 }
 
 // SetDecisionEvaluationInstanceKey sets field value
 func (o *DecisionInstanceResult) SetDecisionEvaluationInstanceKey(v DecisionEvaluationInstanceKey) {
 	o.DecisionEvaluationInstanceKey = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasDecisionEvaluationInstanceKey reports whether the server sent decisionEvaluationInstanceKey. A server older than the
+// version that added it omits it, and GetDecisionEvaluationInstanceKey then returns the zero value.
+func (o *DecisionInstanceResult) HasDecisionEvaluationInstanceKey() bool {
+	return o != nil && o.versionAddedAbsent&1 == 0
 }
 
 // GetDecisionEvaluationKey returns the DecisionEvaluationKey field value
@@ -284,12 +294,19 @@ func (o *DecisionInstanceResult) GetDecisionEvaluationKeyOk() (*DecisionEvaluati
 	if o == nil {
 		return nil, false
 	}
-	return &o.DecisionEvaluationKey, true
+	return &o.DecisionEvaluationKey, o.versionAddedAbsent&2 == 0
 }
 
 // SetDecisionEvaluationKey sets field value
 func (o *DecisionInstanceResult) SetDecisionEvaluationKey(v DecisionEvaluationKey) {
 	o.DecisionEvaluationKey = v
+	o.versionAddedAbsent &^= 2
+}
+
+// HasDecisionEvaluationKey reports whether the server sent decisionEvaluationKey. A server older than the
+// version that added it omits it, and GetDecisionEvaluationKey then returns the zero value.
+func (o *DecisionInstanceResult) HasDecisionEvaluationKey() bool {
+	return o != nil && o.versionAddedAbsent&2 == 0
 }
 
 // GetElementInstanceKey returns the ElementInstanceKey field value
@@ -460,12 +477,19 @@ func (o *DecisionInstanceResult) GetRootDecisionDefinitionKeyOk() (*DecisionDefi
 	if o == nil {
 		return nil, false
 	}
-	return &o.RootDecisionDefinitionKey, true
+	return &o.RootDecisionDefinitionKey, o.versionAddedAbsent&4 == 0
 }
 
 // SetRootDecisionDefinitionKey sets field value
 func (o *DecisionInstanceResult) SetRootDecisionDefinitionKey(v DecisionDefinitionKey) {
 	o.RootDecisionDefinitionKey = v
+	o.versionAddedAbsent &^= 4
+}
+
+// HasRootDecisionDefinitionKey reports whether the server sent rootDecisionDefinitionKey. A server older than the
+// version that added it omits it, and GetRootDecisionDefinitionKey then returns the zero value.
+func (o *DecisionInstanceResult) HasRootDecisionDefinitionKey() bool {
+	return o != nil && o.versionAddedAbsent&4 == 0
 }
 
 // GetRootProcessInstanceKey returns the RootProcessInstanceKey field value
@@ -584,15 +608,21 @@ func (o DecisionInstanceResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["decisionDefinitionName"] = o.DecisionDefinitionName
 	toSerialize["decisionDefinitionType"] = o.DecisionDefinitionType
 	toSerialize["decisionDefinitionVersion"] = o.DecisionDefinitionVersion
-	toSerialize["decisionEvaluationInstanceKey"] = o.DecisionEvaluationInstanceKey
-	toSerialize["decisionEvaluationKey"] = o.DecisionEvaluationKey
+	if o.versionAddedAbsent&1 == 0 {
+		toSerialize["decisionEvaluationInstanceKey"] = o.DecisionEvaluationInstanceKey
+	}
+	if o.versionAddedAbsent&2 == 0 {
+		toSerialize["decisionEvaluationKey"] = o.DecisionEvaluationKey
+	}
 	toSerialize["elementInstanceKey"] = o.ElementInstanceKey.Get()
 	toSerialize["evaluationDate"] = o.EvaluationDate
 	toSerialize["evaluationFailure"] = o.EvaluationFailure.Get()
 	toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey.Get()
 	toSerialize["processInstanceKey"] = o.ProcessInstanceKey.Get()
 	toSerialize["result"] = o.Result
-	toSerialize["rootDecisionDefinitionKey"] = o.RootDecisionDefinitionKey
+	if o.versionAddedAbsent&4 == 0 {
+		toSerialize["rootDecisionDefinitionKey"] = o.RootDecisionDefinitionKey
+	}
 	toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
 	toSerialize["state"] = o.State
 	toSerialize["storageOrdinal"] = o.StorageOrdinal.Get()
@@ -610,16 +640,11 @@ func (o *DecisionInstanceResult) UnmarshalJSON(data []byte) (err error) {
 		"decisionDefinitionName",
 		"decisionDefinitionType",
 		"decisionDefinitionVersion",
-		"decisionEvaluationInstanceKey",
-		"decisionEvaluationKey",
-		"elementInstanceKey",
 		"evaluationDate",
 		"evaluationFailure",
 		"processDefinitionKey",
 		"processInstanceKey",
 		"result",
-		"rootDecisionDefinitionKey",
-		"rootProcessInstanceKey",
 		"state",
 		"tenantId",
 	}
@@ -648,6 +673,15 @@ func (o *DecisionInstanceResult) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = DecisionInstanceResult(varDecisionInstanceResult)
+	if _, ok := allProperties["decisionEvaluationInstanceKey"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
+	if _, ok := allProperties["decisionEvaluationKey"]; !ok {
+		o.versionAddedAbsent |= 2
+	}
+	if _, ok := allProperties["rootDecisionDefinitionKey"]; !ok {
+		o.versionAddedAbsent |= 4
+	}
 
 	return err
 }

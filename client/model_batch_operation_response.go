@@ -383,8 +383,6 @@ func (o *BatchOperationResponse) UnmarshalJSON(data []byte) (err error) {
 		"batchOperationType",
 		"startDate",
 		"endDate",
-		"actorType",
-		"actorId",
 		"operationsTotalCount",
 		"operationsFailedCount",
 		"operationsCompletedCount",

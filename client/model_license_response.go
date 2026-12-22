@@ -22,6 +22,9 @@ var _ MappedNullable = &LicenseResponse{}
 
 // LicenseResponse The response of a license request.
 type LicenseResponse struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// True if the Camunda license is valid, false if otherwise
 	ValidLicense bool `json:"validLicense"`
 	// Will return the license type property of the Camunda license
@@ -119,12 +122,19 @@ func (o *LicenseResponse) GetIsCommercialOk() (*bool, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.IsCommercial, true
+	return &o.IsCommercial, o.versionAddedAbsent&1 == 0
 }
 
 // SetIsCommercial sets field value
 func (o *LicenseResponse) SetIsCommercial(v bool) {
 	o.IsCommercial = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasIsCommercial reports whether the server sent isCommercial. A server older than the
+// version that added it omits it, and GetIsCommercial then returns the zero value.
+func (o *LicenseResponse) HasIsCommercial() bool {
+	return o != nil && o.versionAddedAbsent&1 == 0
 }
 
 // GetExpiresAt returns the ExpiresAt field value
@@ -165,7 +175,9 @@ func (o LicenseResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["validLicense"] = o.ValidLicense
 	toSerialize["licenseType"] = o.LicenseType
-	toSerialize["isCommercial"] = o.IsCommercial
+	if o.versionAddedAbsent&1 == 0 {
+		toSerialize["isCommercial"] = o.IsCommercial
+	}
 	toSerialize["expiresAt"] = o.ExpiresAt.Get()
 	return toSerialize, nil
 }
@@ -177,8 +189,6 @@ func (o *LicenseResponse) UnmarshalJSON(data []byte) (err error) {
 	requiredProperties := []string{
 		"validLicense",
 		"licenseType",
-		"isCommercial",
-		"expiresAt",
 	}
 
 	allProperties := make(map[string]interface{})
@@ -205,6 +215,9 @@ func (o *LicenseResponse) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = LicenseResponse(varLicenseResponse)
+	if _, ok := allProperties["isCommercial"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
 
 	return err
 }

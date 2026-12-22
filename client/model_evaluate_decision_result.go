@@ -21,6 +21,9 @@ var _ MappedNullable = &EvaluateDecisionResult{}
 
 // EvaluateDecisionResult struct for EvaluateDecisionResult
 type EvaluateDecisionResult struct {
+	// versionAddedAbsent has bit i set when the decoded response lacked the i-th
+	// property the spec dates after this operation (an older server omits it).
+	versionAddedAbsent uint64
 	// The ID of the decision which was evaluated.
 	DecisionDefinitionId DecisionDefinitionId `json:"decisionDefinitionId" validate:"regexp=^[\\\\p{L}_][\\\\p{L}\\\\p{N}_\\\\-\\\\.]*$"`
 	// The unique key identifying the decision which was evaluated.
@@ -194,12 +197,19 @@ func (o *EvaluateDecisionResult) GetDecisionEvaluationKeyOk() (*DecisionEvaluati
 	if o == nil {
 		return nil, false
 	}
-	return &o.DecisionEvaluationKey, true
+	return &o.DecisionEvaluationKey, o.versionAddedAbsent&1 == 0
 }
 
 // SetDecisionEvaluationKey sets field value
 func (o *EvaluateDecisionResult) SetDecisionEvaluationKey(v DecisionEvaluationKey) {
 	o.DecisionEvaluationKey = v
+	o.versionAddedAbsent &^= 1
+}
+
+// HasDecisionEvaluationKey reports whether the server sent decisionEvaluationKey. A server older than the
+// version that added it omits it, and GetDecisionEvaluationKey then returns the zero value.
+func (o *EvaluateDecisionResult) HasDecisionEvaluationKey() bool {
+	return o != nil && o.versionAddedAbsent&1 == 0
 }
 
 // GetDecisionInstanceKey returns the DecisionInstanceKey field value
@@ -415,7 +425,9 @@ func (o EvaluateDecisionResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["decisionDefinitionKey"] = o.DecisionDefinitionKey
 	toSerialize["decisionDefinitionName"] = o.DecisionDefinitionName
 	toSerialize["decisionDefinitionVersion"] = o.DecisionDefinitionVersion
-	toSerialize["decisionEvaluationKey"] = o.DecisionEvaluationKey
+	if o.versionAddedAbsent&1 == 0 {
+		toSerialize["decisionEvaluationKey"] = o.DecisionEvaluationKey
+	}
 	toSerialize["decisionInstanceKey"] = o.DecisionInstanceKey
 	toSerialize["decisionRequirementsId"] = o.DecisionRequirementsId
 	toSerialize["decisionRequirementsKey"] = o.DecisionRequirementsKey
@@ -436,7 +448,6 @@ func (o *EvaluateDecisionResult) UnmarshalJSON(data []byte) (err error) {
 		"decisionDefinitionKey",
 		"decisionDefinitionName",
 		"decisionDefinitionVersion",
-		"decisionEvaluationKey",
 		"decisionInstanceKey",
 		"decisionRequirementsId",
 		"decisionRequirementsKey",
@@ -471,6 +482,9 @@ func (o *EvaluateDecisionResult) UnmarshalJSON(data []byte) (err error) {
 	}
 
 	*o = EvaluateDecisionResult(varEvaluateDecisionResult)
+	if _, ok := allProperties["decisionEvaluationKey"]; !ok {
+		o.versionAddedAbsent |= 1
+	}
 
 	return err
 }
