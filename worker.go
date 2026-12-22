@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"reflect"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -882,6 +883,13 @@ func (c *CamundaClient) restAck(ctx context.Context, job *Job, vars map[string]a
 // debug record follows; a command sent through any other call (for example
 // the generated CompleteJob) is logged here, once, with its aggregated outcome.
 func (c *CamundaClient) logOwnJobCommandErr(job *Job, jce *jobCommandError) {
+	if jce.possiblyApplied && !jce.logged {
+		// A synthesized unknown outcome no trace warning covers (for example
+		// an untraced raw request error behind a truncated adapter walk):
+		// warn once, and still send no automatic command.
+		c.logJobCommandFailure(jce.command, job.key, jobCommandUnknown, jce.attempts, jce.err)
+		return
+	}
 	if jce.possiblyApplied {
 		c.logger.Debug("skipping the automatic job command: the handler already sent "+jce.command+" for this job",
 			"job", job.key, "handlerError", jce.err)
@@ -1075,15 +1083,81 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 	// part on its own. If any part is this activation's own command error,
 	// the whole error is (its outcome may be unknown or applied), and the
 	// worker sends no automatic failJob.
-	if c.foreignTracedErr(err, job, trace) || foreignJobCommandErr(err, job) {
+	// Only a chain of plain single Unwrap() error links is attributed as a
+	// whole (above). Any other shape (Unwrap() []error, an As hook, a
+	// back-edge or a declined target) is attributed part by part where it
+	// can be, and otherwise counts as incomplete attribution: when it carries
+	// anything a job command can fail with, the outcome is unknown and the
+	// worker sends no automatic failJob.
+	if plainTree(err) && !isJoinedErr(err) {
 		return marked
 	}
-	if jce, ok := c.ownJoinedPart(err, job, trace); ok {
+	budget := maxHookWalkNodes
+	if jce, ok := c.ownJoinedPart(err, job, trace, &budget); ok {
 		whole := *jce
 		whole.err = err
 		return &whole
 	}
+	if budget <= 0 || (!plainTree(err) && carriesCommandErr(err, trace.UnknownActivation(job.key, job.leaseToken))) {
+		return ambiguousOwn(job)
+	}
 	return marked
+}
+
+// plainTree reports whether every branch of err's tree is a plain chain:
+// joins (Unwrap() []error) are allowed, but only of parts that are
+// themselves plain trees, so each part is attributed on its own. An As hook
+// anywhere, a cycle or a tree past the node budget is not plain.
+func plainTree(err error) bool {
+	budget := maxHookWalkNodes
+	var walk func(error) bool
+	walk = func(e error) bool {
+		for e != nil {
+			if budget--; budget < 0 {
+				return false
+			}
+			if _, ok := e.(interface{ As(any) bool }); ok {
+				return false
+			}
+			switch u := e.(type) {
+			case interface{ Unwrap() []error }:
+				for _, p := range u.Unwrap() {
+					if !walk(p) {
+						return false
+					}
+				}
+				return true
+			case interface{ Unwrap() error }:
+				e = u.Unwrap()
+			default:
+				return true
+			}
+		}
+		return true
+	}
+	return walk(err)
+}
+
+// carriesCommandErr reports whether err's tree has (or may have, when the
+// walk cannot finish, or an As hook may hide it) an error a job command can
+// fail with: a *jobCommandError, an error the SDK attributed to its request,
+// or an *APIError. An As hook counts as possibly hiding one only when
+// hookMayHide: the activation's trace holds a command whose outcome is
+// unknown. With no such command (none sent, or only ones that definitely did
+// not apply) a business-outcome adapter (BpmnError, JobFailure) keeps its
+// meaning.
+func carriesCommandErr(err error, hookMayHide bool) bool {
+	found := false
+	complete := walkTree(err, func(e error) bool {
+		switch e.(type) {
+		case *jobCommandError, *APIError, interface{ SDKRequest() (string, string) }:
+			found = true
+		case interface{ As(any) bool }:
+			found = hookMayHide // an As hook may hide this activation's unknown-outcome command
+		}
+		return !found
+	})
+	return found || !complete
 }
 
 // ownJoinedPart looks for a part of err's tree that, attributed on its own, is
@@ -1092,7 +1166,16 @@ func (c *CamundaClient) markTracedJobCommandErr(err error, job *Job, trace *retr
 // an error (for example the parts *ResponseBodyError unwraps to) no longer
 // match the trace's stored error, and the URL fallback would reattribute them
 // to this activation.
-func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandTrace) (*jobCommandError, bool) {
+//
+// budget is a node budget shared by every ownJoinedPart and
+// ownAmbiguousAdapter call of one attribution, so a self-unwrapping or cyclic
+// adapter cannot recurse without bound. Exhaustion is incomplete attribution:
+// the caller fails closed when err carries a command error of this job.
+func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandTrace, budget *int) (*jobCommandError, bool) {
+	if *budget <= 0 {
+		return nil, false
+	}
+	*budget--
 	if _, ok := err.(interface{ SDKRequest() (string, string) }); ok {
 		return nil, false // one request's error: attributed whole, never split
 	}
@@ -1103,7 +1186,28 @@ func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandT
 	case interface{ Unwrap() error }:
 		parts = []error{u.Unwrap()}
 	default:
-		return nil, false
+		// An adapter that exposes the errors it wraps only through an
+		// As(any) bool hook: traverse the subtree it wraps when the hook
+		// yields it (keeping every sibling and activation boundary), else
+		// attribute what the hook projects.
+		cands, ambiguous, _ := asHookAnalysis(err)
+		if ambiguous {
+			// Disjoint or incompletely walked yields: attribute every
+			// yield and projection on its own, so a stale command cannot
+			// hide this activation's own outcome.
+			if jce, ok := c.ownAmbiguousAdapter(err, cands, job, trace, budget); ok {
+				return jce, true
+			}
+			return nil, false
+		}
+		if sub := asHookSubtree(err); sub != nil {
+			parts = []error{sub}
+		} else {
+			parts = withoutNestedParts(asHookParts(err))
+		}
+		if len(parts) == 0 {
+			return nil, false
+		}
 	}
 	for _, part := range parts {
 		if part == nil {
@@ -1119,11 +1223,102 @@ func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandT
 		if c.foreignTracedErr(part, job, trace) || foreignJobCommandErr(part, job) {
 			continue
 		}
-		if jce, ok := c.ownJoinedPart(part, job, trace); ok {
+		if jce, ok := c.ownJoinedPart(part, job, trace, budget); ok {
 			return jce, true
 		}
 	}
 	return nil, false
+}
+
+// ownAmbiguousAdapter attributes each descendable hook yield and projection
+// of an ambiguous As-only adapter on its own. When none is this activation's
+// own but the adapter's tree was not fully walked (a yield exceeded the node
+// budget) and it carries a command error of this job, attribution is
+// incomplete: fail closed to an unknown outcome of this activation, so the
+// worker sends no automatic terminal command it cannot justify.
+func (c *CamundaClient) ownAmbiguousAdapter(err error, cands []error, job *Job, trace *retry.CommandTrace, budget *int) (*jobCommandError, bool) {
+	parts := withoutNestedParts(append(append([]error(nil), cands...), asHookParts(err)...))
+	for _, part := range parts {
+		if part == nil || sameError(part, err) {
+			continue
+		}
+		if !isJoinedErr(part) {
+			if jce, ok := ownJobCommandErr(c.markTracedJobCommandErrOne(part, job, trace), job); ok {
+				return jce, true
+			}
+		} else if jce, ok := ownJobCommandErr(part, job); ok {
+			return jce, true
+		}
+		if c.foreignTracedErr(part, job, trace) || foreignJobCommandErr(part, job) {
+			continue
+		}
+		if jce, ok := c.ownJoinedPart(part, job, trace, budget); ok {
+			return jce, true
+		}
+	}
+	if !asHookIncomplete(err) {
+		return nil, false
+	}
+	return c.incompleteOwn(err, job, trace)
+}
+
+// incompleteOwn handles a walk that could not finish (budget exhausted or a
+// truncated As-only adapter yield): ownership is ambiguous, so it reports an
+// unknown, possibly applied outcome; the worker warns and sends no failJob.
+func (c *CamundaClient) incompleteOwn(err error, job *Job, trace *retry.CommandTrace) (*jobCommandError, bool) {
+	return ambiguousOwn(job), true
+}
+
+// ambiguousOwn is the unknown, possibly applied outcome reported for job when
+// attribution could not finish. It is not logged, so the worker warns.
+func ambiguousOwn(job *Job) *jobCommandError {
+	return &jobCommandError{command: "job command", jobKey: job.key, leaseToken: job.leaseToken,
+		unknown: true, possiblyApplied: true}
+}
+
+// withoutNestedParts drops every hook yield or projection that lies inside
+// another one's subtree: a projection nested in a saved foreign error (for
+// example the *APIError inside another activation's *jobCommandError) is
+// attributed with its enclosing error, never detached from that boundary and
+// reattributed to the current activation. Independent parts are kept; of two
+// parts that contain each other (a cycle) both are kept.
+func withoutNestedParts(parts []error) []error {
+	out := make([]error, 0, len(parts))
+	for i, p := range parts {
+		if p == nil {
+			continue
+		}
+		nested := false
+		for j, q := range parts {
+			if i == j || q == nil || sameError(p, q) {
+				continue
+			}
+			if treeContains(q, p) && !treeContains(p, q) {
+				nested = true
+				break
+			}
+		}
+		if !nested {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// asHookIncomplete reports whether a yield of err's hook has a tree wider
+// than the node budget. Any such yield, including a repeated or same-type
+// yield whose walk does not finish, makes the outcome unknown.
+func asHookIncomplete(err error) bool {
+	a, ok := err.(interface{ As(any) bool })
+	if !ok {
+		return false
+	}
+	for _, e := range hookYields(a) {
+		if _, exhausted := descendableBudget(e, err); exhausted {
+			return true
+		}
+	}
+	return false
 }
 
 // isJoinedErr reports whether err is, or wraps through single-error wrappers,
@@ -1133,7 +1328,10 @@ func (c *CamundaClient) ownJoinedPart(err error, job *Job, trace *retry.CommandT
 // cause may itself be a join), and is attributed as a whole so its request URL
 // is not lost.
 func isJoinedErr(err error) bool {
-	for e := err; e != nil; {
+	for e, steps := err, 0; e != nil; steps++ {
+		if steps >= maxHookWalkNodes {
+			return true // a cycle (e.g. a self-unwrapping wrapper): attribute part by part, where walks are bounded
+		}
 		if _, ok := e.(interface{ SDKRequest() (string, string) }); ok {
 			return false
 		}
@@ -1143,6 +1341,13 @@ func isJoinedErr(err error) bool {
 		case interface{ Unwrap() error }:
 			e = u.Unwrap()
 		default:
+			if asHookAmbiguous(e) {
+				return true // its yields are attributed one by one
+			}
+			if sub := asHookSubtree(e); sub != nil {
+				e = sub
+				continue
+			}
 			return false
 		}
 	}
@@ -1158,12 +1363,15 @@ func (c *CamundaClient) foreignTracedErr(err error, job *Job, trace *retry.Comma
 	if _, other := trace.FailedWith(job.key, err); !other {
 		return false
 	}
-	// FailedWith matches through errors.Is, so it also matches a join that
+	// FailedWith matches through a (bounded) errors.Is walk, so it also matches a join that
 	// merely contains the foreign command's error. Only the foreign error's
 	// own subtree is foreign: a join (possibly wrapped) whose match comes from
 	// one of its parts is not, so its independent siblings are still
 	// inspected.
-	for e := err; e != nil; {
+	for e, steps := err, 0; e != nil; steps++ {
+		if steps >= maxHookWalkNodes {
+			return false // a cycle: not provably wholly foreign
+		}
 		switch u := e.(type) {
 		case interface{ Unwrap() []error }:
 			for _, part := range u.Unwrap() {
@@ -1178,6 +1386,13 @@ func (c *CamundaClient) foreignTracedErr(err error, job *Job, trace *retry.Comma
 		case interface{ Unwrap() error }:
 			e = u.Unwrap()
 		default:
+			if asHookAmbiguous(e) {
+				return false // not wholly foreign: yields attributed one by one
+			}
+			if sub := asHookSubtree(e); sub != nil {
+				e = sub
+				continue
+			}
 			return true
 		}
 	}
@@ -1188,12 +1403,20 @@ func (c *CamundaClient) foreignTracedErr(err error, job *Job, trace *retry.Comma
 // wrappers only) a *jobCommandError that records another activation of job.
 // A join is not foreign as a whole: its parts are attributed independently.
 func foreignJobCommandErr(err error, job *Job) bool {
-	for e := err; e != nil; {
+	for e, steps := err, 0; e != nil; steps++ {
+		if steps >= maxHookWalkNodes {
+			return false // a cycle: not provably foreign
+		}
 		if jce, ok := e.(*jobCommandError); ok {
 			return jce.jobKey == job.key && !jce.sameActivation(job)
 		}
 		u, ok := e.(interface{ Unwrap() error })
 		if !ok {
+			// An As-only adapter around a single chain (not a join).
+			if sub := asHookSubtree(e); sub != nil && !isJoinedErr(sub) {
+				e = sub
+				continue
+			}
 			return false
 		}
 		e = u.Unwrap()
@@ -1441,26 +1664,309 @@ func hostPort(u *url.URL) string {
 // ownJobCommandErr reports whether err came from a job command the handler sent
 // for job itself; such an error must not trigger another command on that job.
 func ownJobCommandErr(err error, job *Job) (*jobCommandError, bool) {
+	budget := maxHookWalkNodes
+	return ownJobCommandErrBudget(err, job, &budget)
+}
+
+// ownJobCommandErrBudget is ownJobCommandErr with a node budget shared
+// across Unwrap and As-hook edges, so a self-yielding or cyclic adapter
+// cannot recurse without bound. Exhaustion reports no ownership.
+func ownJobCommandErrBudget(err error, job *Job, budget *int) (*jobCommandError, bool) {
 	// Walk the whole error tree, not just the first *jobCommandError
 	// errors.As would find: a joined error can carry another activation's
 	// command error (a stale refusal) before this activation's own.
-	if err == nil {
+	if err == nil || *budget <= 0 {
 		return nil, false
 	}
+	*budget--
 	if jce, ok := err.(*jobCommandError); ok && jce.jobKey == job.key && jce.sameActivation(job) {
 		return jce, true
 	}
 	switch u := err.(type) {
 	case interface{ Unwrap() []error }:
 		for _, part := range u.Unwrap() {
-			if jce, ok := ownJobCommandErr(part, job); ok {
+			if jce, ok := ownJobCommandErrBudget(part, job, budget); ok {
 				return jce, true
 			}
 		}
 	case interface{ Unwrap() error }:
-		return ownJobCommandErr(u.Unwrap(), job)
+		return ownJobCommandErrBudget(u.Unwrap(), job, budget)
+	default:
+		// An As-only adapter (no Unwrap): walk the subtree its hook yields,
+		// else honor its hook, as errors.As would.
+		if sub := asHookSubtree(err); sub != nil {
+			return ownJobCommandErrBudget(sub, job, budget)
+		}
+		var jce *jobCommandError
+		if a, ok := err.(interface{ As(any) bool }); ok && a.As(&jce) && jce != nil &&
+			jce.jobKey == job.key && jce.sameActivation(job) {
+			return jce, true
+		}
 	}
 	return nil, false
+}
+
+// asHookSubtree recovers the wrapped error tree an adapter without Unwrap
+// exposes through its As(any) bool hook: the root it adapts, else the first
+// joined error, else the first single-wrapping error, in what it wraps. Walking that tree keeps every
+// sibling request and each *jobCommandError's activation boundary, which
+// projecting single types through the hook would lose. Nil when the hook
+// yields none (or yields the adapter itself).
+func asHookSubtree(err error) error {
+	_, ambiguous, sub := asHookAnalysis(err)
+	if ambiguous {
+		return nil
+	}
+	return sub
+}
+
+// asHookAmbiguous reports whether the adapter's hook yields cannot be reduced
+// to one enclosing subtree: a yield's tree exceeds the node budget (so it is
+// not known what it holds), or the yields are disjoint (none encloses the
+// others). Such an adapter is never attributed as a whole: it is not foreign
+// and not a single chain, so each yield is attributed on its own.
+func asHookAmbiguous(err error) bool {
+	_, ambiguous, _ := asHookAnalysis(err)
+	return ambiguous
+}
+
+// asHookAnalysis returns asHookSubtree's selection, every walkable yield,
+// and whether the selection is ambiguous (see asHookAmbiguous).
+func asHookAnalysis(err error) (cands []error, ambiguous bool, best error) {
+	a, ok := err.(interface{ As(any) bool })
+	if !ok {
+		return nil, false, nil
+	}
+	for _, e := range hookYields(a) {
+		ok, exhausted := descendableBudget(e, err)
+		// An opaque adapter is attributed only when every walk finishes
+		// within the budget: any exhausted yield (a self-copy cycle, a
+		// nested adapter of the same type, or a merely wide tree) makes
+		// the outcome unknown.
+		if exhausted {
+			ambiguous = true
+		}
+		if ok {
+			dup := false
+			for _, c := range cands {
+				if sameError(c, e) {
+					dup = true
+					break
+				}
+			}
+			if !dup {
+				cands = append(cands, e)
+			}
+		}
+	}
+	bestN := -1
+	for _, c := range cands {
+		n := 0
+		for _, o := range cands {
+			if !sameError(o, c) && treeContains(c, o) {
+				n++
+			}
+		}
+		if n > bestN {
+			best, bestN = c, n
+		}
+	}
+	// Disjoint yields (a selective hook that forwards a stale command and
+	// the current request, but no enclosing join): no single subtree holds
+	// them all, so choosing one would drop the other's attribution.
+	if len(cands) > 1 && bestN < len(cands)-1 {
+		ambiguous = true
+	}
+	return cands, ambiguous, best
+}
+
+// walkTree visits every distinct node of root's tree (Unwrap, Unwrap []error
+// and As hook yields) once, stopping when visit returns false. It reports
+// false when the tree has more than maxHookWalkNodes distinct nodes. Nodes are
+// deduplicated, so an acyclic tree reached through repeated projections (an
+// adapter's hook yields the same subtree for several targets) is not counted
+// more than once per node.
+func walkTree(root error, visit func(error) bool) bool {
+	return walkTreeN(root, maxHookWalkNodes, visit)
+}
+
+// walkTreeN is walkTree with a caller-chosen distinct-node cap.
+func walkTreeN(root error, limit int, visit func(error) bool) bool {
+	var seen []error
+	stack := []error{root}
+	for len(stack) > 0 {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if cur == nil {
+			continue
+		}
+		dup := false
+		for _, v := range seen {
+			if sameError(v, cur) {
+				dup = true
+				break
+			}
+		}
+		if dup {
+			continue
+		}
+		if len(seen) >= limit {
+			return false
+		}
+		seen = append(seen, cur)
+		if !visit(cur) {
+			return true
+		}
+		switch u := cur.(type) {
+		case interface{ Unwrap() []error }:
+			stack = append(stack, u.Unwrap()...)
+		case interface{ Unwrap() error }:
+			stack = append(stack, u.Unwrap())
+		default:
+			if a, ok := cur.(interface{ As(any) bool }); ok {
+				stack = append(stack, hookYields(a)...)
+			}
+		}
+	}
+	return true
+}
+
+// treeContains reports whether x is a node of root's tree other than root.
+func treeContains(root, x error) bool {
+	found := false
+	walkTree(root, func(e error) bool {
+		if !sameError(e, root) && sameError(e, x) {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
+}
+
+// hookYields returns what the hook yields for an *error target, then for the
+// targets that carry attribution boundaries (a *jobCommandError, an error the
+// SDK attributed to its request, an *APIError carrying its request), then for an Unwrap() []error and an
+// Unwrap() error target, in that order. A hook that declines *error but
+// delegates other targets to errors.As on what it wraps must not expose a
+// nested join before the request or activation wrapper enclosing it.
+func hookYields(a interface{ As(any) bool }) []error {
+	var out []error
+	var root error
+	if a.As(&root) && root != nil {
+		out = append(out, root)
+	}
+	var jce *jobCommandError
+	if a.As(&jce) && jce != nil {
+		out = append(out, jce)
+	}
+	var sdkReq interface{ SDKRequest() (string, string) }
+	if a.As(&sdkReq) && sdkReq != nil {
+		if e, ok := sdkReq.(error); ok {
+			out = append(out, e)
+		}
+	}
+	var apiErr *APIError
+	if a.As(&apiErr) && apiErr != nil {
+		out = append(out, apiErr)
+	}
+	var multi interface{ Unwrap() []error }
+	if a.As(&multi) && multi != nil {
+		if e, ok := multi.(error); ok {
+			out = append(out, e)
+		}
+	}
+	var single interface{ Unwrap() error }
+	if a.As(&single) && single != nil {
+		if e, ok := single.(error); ok {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// maxHookWalkNodes bounds the distinct nodes walkTree visits in a hook
+// yield's tree; a tree with more is treated as a cycle (copies that equality
+// cannot identify, e.g. a non-nil func field defeats reflect.DeepEqual).
+const maxHookWalkNodes = 256
+
+// descendableBudget reports whether hook yield e of adapter err can be
+// walked without looping (its tree ends within maxHookWalkNodes nodes and
+// never leads back to err), and whether e's tree exhausted the node budget
+// before its walk completed.
+func descendableBudget(e, err error) (ok, exhausted bool) {
+	back := false
+	complete := walkTree(e, func(cur error) bool {
+		if sameError(cur, err) {
+			back = true
+			return false
+		}
+		return true
+	})
+	return complete && !back, !complete
+}
+
+// sameError reports whether a and b are the same error value without
+// panicking: comparing two error interfaces with == panics when their dynamic
+// type is not comparable (a struct holding a slice or map). Such values are
+// compared structurally, so a hook that yields a copy of its adapter still
+// counts as yielding the adapter itself.
+func sameError(a, b error) bool {
+	ta, tb := reflect.TypeOf(a), reflect.TypeOf(b)
+	if ta != tb {
+		return false
+	}
+	if ta == nil {
+		return true
+	}
+	if ta.Comparable() {
+		// A comparable struct can still hold a non-comparable dynamic value
+		// in an interface field, which panics on ==.
+		if eq, ok := comparableEqual(a, b); ok {
+			return eq
+		}
+	}
+	return reflect.DeepEqual(a, b)
+}
+
+func comparableEqual(a, b error) (eq, ok bool) {
+	defer func() {
+		if recover() != nil {
+			eq, ok = false, false
+		}
+	}()
+	return a == b, true
+}
+
+// asHookParts returns the errors an adapter without Unwrap exposes through its
+// As(any) bool hook that matter for job-command attribution: a
+// *jobCommandError, an error the generated client attributed to its request,
+// and an *APIError. Each is attributed on its own, so an adapter around a
+// joined error (whose Is hook may match a sibling, such as a stale refusal)
+// does not hide this activation's own command error. Nil for any other error.
+func asHookParts(err error) []error {
+	a, ok := err.(interface{ As(any) bool })
+	if !ok {
+		return nil
+	}
+	var parts []error
+	var jce *jobCommandError
+	if a.As(&jce) && jce != nil {
+		// The command error carries its own request error and APIError;
+		// projecting them detached would drop its activation boundary.
+		return []error{jce}
+	}
+	var sdkReq interface{ SDKRequest() (string, string) }
+	if a.As(&sdkReq) && sdkReq != nil {
+		if e, ok := sdkReq.(error); ok {
+			parts = append(parts, e)
+		}
+	}
+	var apiErr *APIError
+	if a.As(&apiErr) && apiErr != nil {
+		parts = append(parts, apiErr)
+	}
+	return parts
 }
 
 // FailActivatedJob fails an activated job with cause, decrementing its retries
