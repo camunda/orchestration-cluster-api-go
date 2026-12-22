@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the VariableSearchResult type satisfies the MappedNullable interface at compile time
@@ -85,7 +86,7 @@ func (o *VariableSearchResult) GetNameOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Name, o.versionAddedAbsent&2 == 0
+	return &o.Name, o.versionAddedPresent(2, o.Name)
 }
 
 // SetName sets field value
@@ -97,7 +98,7 @@ func (o *VariableSearchResult) SetName(v string) {
 // HasName reports whether the server sent name. A server older than the
 // version that added it omits it, and GetName then returns the zero value.
 func (o *VariableSearchResult) HasName() bool {
-	return o != nil && o.versionAddedAbsent&2 == 0
+	return o != nil && o.versionAddedPresent(2, o.Name)
 }
 
 // GetTenantId returns the TenantId field value
@@ -116,7 +117,7 @@ func (o *VariableSearchResult) GetTenantIdOk() (*TenantId, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.TenantId, o.versionAddedAbsent&16 == 0
+	return &o.TenantId, o.versionAddedPresent(16, o.TenantId)
 }
 
 // SetTenantId sets field value
@@ -128,7 +129,7 @@ func (o *VariableSearchResult) SetTenantId(v TenantId) {
 // HasTenantId reports whether the server sent tenantId. A server older than the
 // version that added it omits it, and GetTenantId then returns the zero value.
 func (o *VariableSearchResult) HasTenantId() bool {
-	return o != nil && o.versionAddedAbsent&16 == 0
+	return o != nil && o.versionAddedPresent(16, o.TenantId)
 }
 
 // GetVariableKey returns the VariableKey field value
@@ -147,7 +148,7 @@ func (o *VariableSearchResult) GetVariableKeyOk() (*VariableKey, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.VariableKey, o.versionAddedAbsent&64 == 0
+	return &o.VariableKey, o.versionAddedPresent(64, o.VariableKey)
 }
 
 // SetVariableKey sets field value
@@ -159,7 +160,7 @@ func (o *VariableSearchResult) SetVariableKey(v VariableKey) {
 // HasVariableKey reports whether the server sent variableKey. A server older than the
 // version that added it omits it, and GetVariableKey then returns the zero value.
 func (o *VariableSearchResult) HasVariableKey() bool {
-	return o != nil && o.versionAddedAbsent&64 == 0
+	return o != nil && o.versionAddedPresent(64, o.VariableKey)
 }
 
 // GetScopeKey returns the ScopeKey field value
@@ -178,7 +179,7 @@ func (o *VariableSearchResult) GetScopeKeyOk() (*ScopeKey, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.ScopeKey, o.versionAddedAbsent&8 == 0
+	return &o.ScopeKey, o.versionAddedPresent(8, o.ScopeKey)
 }
 
 // SetScopeKey sets field value
@@ -190,7 +191,7 @@ func (o *VariableSearchResult) SetScopeKey(v ScopeKey) {
 // HasScopeKey reports whether the server sent scopeKey. A server older than the
 // version that added it omits it, and GetScopeKey then returns the zero value.
 func (o *VariableSearchResult) HasScopeKey() bool {
-	return o != nil && o.versionAddedAbsent&8 == 0
+	return o != nil && o.versionAddedPresent(8, o.ScopeKey)
 }
 
 // GetProcessInstanceKey returns the ProcessInstanceKey field value
@@ -209,7 +210,7 @@ func (o *VariableSearchResult) GetProcessInstanceKeyOk() (*ProcessInstanceKey, b
 	if o == nil {
 		return nil, false
 	}
-	return &o.ProcessInstanceKey, o.versionAddedAbsent&4 == 0
+	return &o.ProcessInstanceKey, o.versionAddedPresent(4, o.ProcessInstanceKey)
 }
 
 // SetProcessInstanceKey sets field value
@@ -221,7 +222,7 @@ func (o *VariableSearchResult) SetProcessInstanceKey(v ProcessInstanceKey) {
 // HasProcessInstanceKey reports whether the server sent processInstanceKey. A server older than the
 // version that added it omits it, and GetProcessInstanceKey then returns the zero value.
 func (o *VariableSearchResult) HasProcessInstanceKey() bool {
-	return o != nil && o.versionAddedAbsent&4 == 0
+	return o != nil && o.versionAddedPresent(4, o.ProcessInstanceKey)
 }
 
 // GetRootProcessInstanceKey returns the RootProcessInstanceKey field value
@@ -266,7 +267,7 @@ func (o *VariableSearchResult) GetValueOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Value, o.versionAddedAbsent&32 == 0
+	return &o.Value, o.versionAddedPresent(32, o.Value)
 }
 
 // SetValue sets field value
@@ -278,7 +279,7 @@ func (o *VariableSearchResult) SetValue(v string) {
 // HasValue reports whether the server sent value. A server older than the
 // version that added it omits it, and GetValue then returns the zero value.
 func (o *VariableSearchResult) HasValue() bool {
-	return o != nil && o.versionAddedAbsent&32 == 0
+	return o != nil && o.versionAddedPresent(32, o.Value)
 }
 
 // GetIsTruncated returns the IsTruncated field value
@@ -297,7 +298,7 @@ func (o *VariableSearchResult) GetIsTruncatedOk() (*bool, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.IsTruncated, o.versionAddedAbsent&1 == 0
+	return &o.IsTruncated, o.versionAddedPresent(1, o.IsTruncated)
 }
 
 // SetIsTruncated sets field value
@@ -309,7 +310,7 @@ func (o *VariableSearchResult) SetIsTruncated(v bool) {
 // HasIsTruncated reports whether the server sent isTruncated. A server older than the
 // version that added it omits it, and GetIsTruncated then returns the zero value.
 func (o *VariableSearchResult) HasIsTruncated() bool {
-	return o != nil && o.versionAddedAbsent&1 == 0
+	return o != nil && o.versionAddedPresent(1, o.IsTruncated)
 }
 
 func (o VariableSearchResult) MarshalJSON() ([]byte, error) {
@@ -322,28 +323,28 @@ func (o VariableSearchResult) MarshalJSON() ([]byte, error) {
 
 func (o VariableSearchResult) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if o.versionAddedAbsent&2 == 0 {
+	if o.versionAddedPresent(2, o.Name) {
 		toSerialize["name"] = o.Name
 	}
-	if o.versionAddedAbsent&16 == 0 {
+	if o.versionAddedPresent(16, o.TenantId) {
 		toSerialize["tenantId"] = o.TenantId
 	}
-	if o.versionAddedAbsent&64 == 0 {
+	if o.versionAddedPresent(64, o.VariableKey) {
 		toSerialize["variableKey"] = o.VariableKey
 	}
-	if o.versionAddedAbsent&8 == 0 {
+	if o.versionAddedPresent(8, o.ScopeKey) {
 		toSerialize["scopeKey"] = o.ScopeKey
 	}
-	if o.versionAddedAbsent&4 == 0 {
+	if o.versionAddedPresent(4, o.ProcessInstanceKey) {
 		toSerialize["processInstanceKey"] = o.ProcessInstanceKey
 	}
 	if o.RootProcessInstanceKey.IsSet() {
 		toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
 	}
-	if o.versionAddedAbsent&32 == 0 {
+	if o.versionAddedPresent(32, o.Value) {
 		toSerialize["value"] = o.Value
 	}
-	if o.versionAddedAbsent&1 == 0 {
+	if o.versionAddedPresent(1, o.IsTruncated) {
 		toSerialize["isTruncated"] = o.IsTruncated
 	}
 	return toSerialize, nil
@@ -438,4 +439,10 @@ func (v NullableVariableSearchResult) MarshalJSON() ([]byte, error) {
 func (v *NullableVariableSearchResult) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *VariableSearchResult) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the AuthenticationConfigurationResponse type satisfies the MappedNullable interface at compile time
@@ -118,7 +119,7 @@ func (o *AuthenticationConfigurationResponse) GetIsCamundaGroupsEnabledOk() (*bo
 	if o == nil {
 		return nil, false
 	}
-	return &o.IsCamundaGroupsEnabled, o.versionAddedAbsent&1 == 0
+	return &o.IsCamundaGroupsEnabled, o.versionAddedPresent(1, o.IsCamundaGroupsEnabled)
 }
 
 // SetIsCamundaGroupsEnabled sets field value
@@ -130,7 +131,7 @@ func (o *AuthenticationConfigurationResponse) SetIsCamundaGroupsEnabled(v bool) 
 // HasIsCamundaGroupsEnabled reports whether the server sent isCamundaGroupsEnabled. A server older than the
 // version that added it omits it, and GetIsCamundaGroupsEnabled then returns the zero value.
 func (o *AuthenticationConfigurationResponse) HasIsCamundaGroupsEnabled() bool {
-	return o != nil && o.versionAddedAbsent&1 == 0
+	return o != nil && o.versionAddedPresent(1, o.IsCamundaGroupsEnabled)
 }
 
 func (o AuthenticationConfigurationResponse) MarshalJSON() ([]byte, error) {
@@ -145,7 +146,7 @@ func (o AuthenticationConfigurationResponse) ToMap() (map[string]interface{}, er
 	toSerialize := map[string]interface{}{}
 	toSerialize["canLogout"] = o.CanLogout
 	toSerialize["isLoginDelegated"] = o.IsLoginDelegated
-	if o.versionAddedAbsent&1 == 0 {
+	if o.versionAddedPresent(1, o.IsCamundaGroupsEnabled) {
 		toSerialize["isCamundaGroupsEnabled"] = o.IsCamundaGroupsEnabled
 	}
 	return toSerialize, nil
@@ -225,4 +226,10 @@ func (v NullableAuthenticationConfigurationResponse) MarshalJSON() ([]byte, erro
 func (v *NullableAuthenticationConfigurationResponse) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *AuthenticationConfigurationResponse) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

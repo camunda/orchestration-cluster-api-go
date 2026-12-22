@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"time"
 )
 
@@ -176,7 +177,7 @@ func (o *IncidentResult) GetElementIdOk() (*ElementId, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.ElementId, o.versionAddedAbsent&1 == 0
+	return &o.ElementId, o.versionAddedPresent(1, o.ElementId)
 }
 
 // SetElementId sets field value
@@ -188,7 +189,7 @@ func (o *IncidentResult) SetElementId(v ElementId) {
 // HasElementId reports whether the server sent elementId. A server older than the
 // version that added it omits it, and GetElementId then returns the zero value.
 func (o *IncidentResult) HasElementId() bool {
-	return o != nil && o.versionAddedAbsent&1 == 0
+	return o != nil && o.versionAddedPresent(1, o.ElementId)
 }
 
 // GetCreationTime returns the CreationTime field value
@@ -279,7 +280,7 @@ func (o *IncidentResult) GetIncidentKeyOk() (*IncidentKey, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.IncidentKey, o.versionAddedAbsent&4 == 0
+	return &o.IncidentKey, o.versionAddedPresent(4, o.IncidentKey)
 }
 
 // SetIncidentKey sets field value
@@ -291,7 +292,7 @@ func (o *IncidentResult) SetIncidentKey(v IncidentKey) {
 // HasIncidentKey reports whether the server sent incidentKey. A server older than the
 // version that added it omits it, and GetIncidentKey then returns the zero value.
 func (o *IncidentResult) HasIncidentKey() bool {
-	return o != nil && o.versionAddedAbsent&4 == 0
+	return o != nil && o.versionAddedPresent(4, o.IncidentKey)
 }
 
 // GetProcessDefinitionKey returns the ProcessDefinitionKey field value
@@ -384,7 +385,7 @@ func (o *IncidentResult) GetElementInstanceKeyOk() (*ElementInstanceKey, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.ElementInstanceKey, o.versionAddedAbsent&2 == 0
+	return &o.ElementInstanceKey, o.versionAddedPresent(2, o.ElementInstanceKey)
 }
 
 // SetElementInstanceKey sets field value
@@ -396,7 +397,7 @@ func (o *IncidentResult) SetElementInstanceKey(v ElementInstanceKey) {
 // HasElementInstanceKey reports whether the server sent elementInstanceKey. A server older than the
 // version that added it omits it, and GetElementInstanceKey then returns the zero value.
 func (o *IncidentResult) HasElementInstanceKey() bool {
-	return o != nil && o.versionAddedAbsent&2 == 0
+	return o != nil && o.versionAddedPresent(2, o.ElementInstanceKey)
 }
 
 // GetJobKey returns the JobKey field value
@@ -464,13 +465,13 @@ func (o IncidentResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["processDefinitionId"] = o.ProcessDefinitionId
 	toSerialize["errorType"] = o.ErrorType
 	toSerialize["errorMessage"] = o.ErrorMessage
-	if o.versionAddedAbsent&1 == 0 {
+	if o.versionAddedPresent(1, o.ElementId) {
 		toSerialize["elementId"] = o.ElementId
 	}
 	toSerialize["creationTime"] = o.CreationTime
 	toSerialize["state"] = o.State
 	toSerialize["tenantId"] = o.TenantId
-	if o.versionAddedAbsent&4 == 0 {
+	if o.versionAddedPresent(4, o.IncidentKey) {
 		toSerialize["incidentKey"] = o.IncidentKey
 	}
 	toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey
@@ -478,7 +479,7 @@ func (o IncidentResult) ToMap() (map[string]interface{}, error) {
 	if o.RootProcessInstanceKey.IsSet() {
 		toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
 	}
-	if o.versionAddedAbsent&2 == 0 {
+	if o.versionAddedPresent(2, o.ElementInstanceKey) {
 		toSerialize["elementInstanceKey"] = o.ElementInstanceKey
 	}
 	toSerialize["jobKey"] = o.JobKey.Get()
@@ -575,4 +576,10 @@ func (v NullableIncidentResult) MarshalJSON() ([]byte, error) {
 func (v *NullableIncidentResult) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *IncidentResult) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

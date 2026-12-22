@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"time"
 )
 
@@ -792,7 +793,7 @@ func (o *JobSearchResult) GetPriorityOk() (*int32, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Priority, o.versionAddedAbsent&1 == 0
+	return &o.Priority, o.versionAddedPresent(1, o.Priority)
 }
 
 // SetPriority sets field value
@@ -804,7 +805,7 @@ func (o *JobSearchResult) SetPriority(v int32) {
 // HasPriority reports whether the server sent priority. A server older than the
 // version that added it omits it, and GetPriority then returns the zero value.
 func (o *JobSearchResult) HasPriority() bool {
-	return o != nil && o.versionAddedAbsent&1 == 0
+	return o != nil && o.versionAddedPresent(1, o.Priority)
 }
 
 func (o JobSearchResult) MarshalJSON() ([]byte, error) {
@@ -853,7 +854,7 @@ func (o JobSearchResult) ToMap() (map[string]interface{}, error) {
 	if o.LastUpdateTime.IsSet() {
 		toSerialize["lastUpdateTime"] = o.LastUpdateTime.Get()
 	}
-	if o.versionAddedAbsent&1 == 0 {
+	if o.versionAddedPresent(1, o.Priority) {
 		toSerialize["priority"] = o.Priority
 	}
 	return toSerialize, nil
@@ -952,4 +953,10 @@ func (v NullableJobSearchResult) MarshalJSON() ([]byte, error) {
 func (v *NullableJobSearchResult) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *JobSearchResult) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

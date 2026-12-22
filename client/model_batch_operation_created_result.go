@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the BatchOperationCreatedResult type satisfies the MappedNullable interface at compile time
@@ -66,7 +67,7 @@ func (o *BatchOperationCreatedResult) GetBatchOperationKeyOk() (*BatchOperationK
 	if o == nil {
 		return nil, false
 	}
-	return &o.BatchOperationKey, o.versionAddedAbsent&1 == 0
+	return &o.BatchOperationKey, o.versionAddedPresent(1, o.BatchOperationKey)
 }
 
 // SetBatchOperationKey sets field value
@@ -78,7 +79,7 @@ func (o *BatchOperationCreatedResult) SetBatchOperationKey(v BatchOperationKey) 
 // HasBatchOperationKey reports whether the server sent batchOperationKey. A server older than the
 // version that added it omits it, and GetBatchOperationKey then returns the zero value.
 func (o *BatchOperationCreatedResult) HasBatchOperationKey() bool {
-	return o != nil && o.versionAddedAbsent&1 == 0
+	return o != nil && o.versionAddedPresent(1, o.BatchOperationKey)
 }
 
 // GetBatchOperationType returns the BatchOperationType field value
@@ -97,7 +98,7 @@ func (o *BatchOperationCreatedResult) GetBatchOperationTypeOk() (*BatchOperation
 	if o == nil {
 		return nil, false
 	}
-	return &o.BatchOperationType, o.versionAddedAbsent&2 == 0
+	return &o.BatchOperationType, o.versionAddedPresent(2, o.BatchOperationType)
 }
 
 // SetBatchOperationType sets field value
@@ -109,7 +110,7 @@ func (o *BatchOperationCreatedResult) SetBatchOperationType(v BatchOperationType
 // HasBatchOperationType reports whether the server sent batchOperationType. A server older than the
 // version that added it omits it, and GetBatchOperationType then returns the zero value.
 func (o *BatchOperationCreatedResult) HasBatchOperationType() bool {
-	return o != nil && o.versionAddedAbsent&2 == 0
+	return o != nil && o.versionAddedPresent(2, o.BatchOperationType)
 }
 
 func (o BatchOperationCreatedResult) MarshalJSON() ([]byte, error) {
@@ -122,10 +123,10 @@ func (o BatchOperationCreatedResult) MarshalJSON() ([]byte, error) {
 
 func (o BatchOperationCreatedResult) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if o.versionAddedAbsent&1 == 0 {
+	if o.versionAddedPresent(1, o.BatchOperationKey) {
 		toSerialize["batchOperationKey"] = o.BatchOperationKey
 	}
-	if o.versionAddedAbsent&2 == 0 {
+	if o.versionAddedPresent(2, o.BatchOperationType) {
 		toSerialize["batchOperationType"] = o.BatchOperationType
 	}
 	return toSerialize, nil
@@ -205,4 +206,10 @@ func (v NullableBatchOperationCreatedResult) MarshalJSON() ([]byte, error) {
 func (v *NullableBatchOperationCreatedResult) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *BatchOperationCreatedResult) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the Partition type satisfies the MappedNullable interface at compile time
@@ -73,7 +74,7 @@ func (o *Partition) GetPartitionIdOk() (*int32, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.PartitionId, o.versionAddedAbsent&2 == 0
+	return &o.PartitionId, o.versionAddedPresent(2, o.PartitionId)
 }
 
 // SetPartitionId sets field value
@@ -85,7 +86,7 @@ func (o *Partition) SetPartitionId(v int32) {
 // HasPartitionId reports whether the server sent partitionId. A server older than the
 // version that added it omits it, and GetPartitionId then returns the zero value.
 func (o *Partition) HasPartitionId() bool {
-	return o != nil && o.versionAddedAbsent&2 == 0
+	return o != nil && o.versionAddedPresent(2, o.PartitionId)
 }
 
 // GetRole returns the Role field value
@@ -104,7 +105,7 @@ func (o *Partition) GetRoleOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Role, o.versionAddedAbsent&4 == 0
+	return &o.Role, o.versionAddedPresent(4, o.Role)
 }
 
 // SetRole sets field value
@@ -116,7 +117,7 @@ func (o *Partition) SetRole(v string) {
 // HasRole reports whether the server sent role. A server older than the
 // version that added it omits it, and GetRole then returns the zero value.
 func (o *Partition) HasRole() bool {
-	return o != nil && o.versionAddedAbsent&4 == 0
+	return o != nil && o.versionAddedPresent(4, o.Role)
 }
 
 // GetHealth returns the Health field value
@@ -135,7 +136,7 @@ func (o *Partition) GetHealthOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Health, o.versionAddedAbsent&1 == 0
+	return &o.Health, o.versionAddedPresent(1, o.Health)
 }
 
 // SetHealth sets field value
@@ -147,7 +148,7 @@ func (o *Partition) SetHealth(v string) {
 // HasHealth reports whether the server sent health. A server older than the
 // version that added it omits it, and GetHealth then returns the zero value.
 func (o *Partition) HasHealth() bool {
-	return o != nil && o.versionAddedAbsent&1 == 0
+	return o != nil && o.versionAddedPresent(1, o.Health)
 }
 
 // GetState returns the State field value
@@ -166,7 +167,7 @@ func (o *Partition) GetStateOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.State, o.versionAddedAbsent&8 == 0
+	return &o.State, o.versionAddedPresent(8, o.State)
 }
 
 // SetState sets field value
@@ -178,7 +179,7 @@ func (o *Partition) SetState(v string) {
 // HasState reports whether the server sent state. A server older than the
 // version that added it omits it, and GetState then returns the zero value.
 func (o *Partition) HasState() bool {
-	return o != nil && o.versionAddedAbsent&8 == 0
+	return o != nil && o.versionAddedPresent(8, o.State)
 }
 
 func (o Partition) MarshalJSON() ([]byte, error) {
@@ -191,16 +192,16 @@ func (o Partition) MarshalJSON() ([]byte, error) {
 
 func (o Partition) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if o.versionAddedAbsent&2 == 0 {
+	if o.versionAddedPresent(2, o.PartitionId) {
 		toSerialize["partitionId"] = o.PartitionId
 	}
-	if o.versionAddedAbsent&4 == 0 {
+	if o.versionAddedPresent(4, o.Role) {
 		toSerialize["role"] = o.Role
 	}
-	if o.versionAddedAbsent&1 == 0 {
+	if o.versionAddedPresent(1, o.Health) {
 		toSerialize["health"] = o.Health
 	}
-	if o.versionAddedAbsent&8 == 0 {
+	if o.versionAddedPresent(8, o.State) {
 		toSerialize["state"] = o.State
 	}
 	return toSerialize, nil
@@ -286,4 +287,10 @@ func (v NullablePartition) MarshalJSON() ([]byte, error) {
 func (v *NullablePartition) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *Partition) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

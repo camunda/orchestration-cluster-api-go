@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the DecisionDefinitionResult type satisfies the MappedNullable interface at compile time
@@ -184,7 +185,7 @@ func (o *DecisionDefinitionResult) GetDecisionRequirementsNameOk() (*string, boo
 	if o == nil {
 		return nil, false
 	}
-	return &o.DecisionRequirementsName, o.versionAddedAbsent&1 == 0
+	return &o.DecisionRequirementsName, o.versionAddedPresent(1, o.DecisionRequirementsName)
 }
 
 // SetDecisionRequirementsName sets field value
@@ -196,7 +197,7 @@ func (o *DecisionDefinitionResult) SetDecisionRequirementsName(v string) {
 // HasDecisionRequirementsName reports whether the server sent decisionRequirementsName. A server older than the
 // version that added it omits it, and GetDecisionRequirementsName then returns the zero value.
 func (o *DecisionDefinitionResult) HasDecisionRequirementsName() bool {
-	return o != nil && o.versionAddedAbsent&1 == 0
+	return o != nil && o.versionAddedPresent(1, o.DecisionRequirementsName)
 }
 
 // GetDecisionRequirementsVersion returns the DecisionRequirementsVersion field value
@@ -215,7 +216,7 @@ func (o *DecisionDefinitionResult) GetDecisionRequirementsVersionOk() (*int32, b
 	if o == nil {
 		return nil, false
 	}
-	return &o.DecisionRequirementsVersion, o.versionAddedAbsent&2 == 0
+	return &o.DecisionRequirementsVersion, o.versionAddedPresent(2, o.DecisionRequirementsVersion)
 }
 
 // SetDecisionRequirementsVersion sets field value
@@ -227,7 +228,7 @@ func (o *DecisionDefinitionResult) SetDecisionRequirementsVersion(v int32) {
 // HasDecisionRequirementsVersion reports whether the server sent decisionRequirementsVersion. A server older than the
 // version that added it omits it, and GetDecisionRequirementsVersion then returns the zero value.
 func (o *DecisionDefinitionResult) HasDecisionRequirementsVersion() bool {
-	return o != nil && o.versionAddedAbsent&2 == 0
+	return o != nil && o.versionAddedPresent(2, o.DecisionRequirementsVersion)
 }
 
 // GetName returns the Name field value
@@ -246,7 +247,7 @@ func (o *DecisionDefinitionResult) GetNameOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Name, o.versionAddedAbsent&4 == 0
+	return &o.Name, o.versionAddedPresent(4, o.Name)
 }
 
 // SetName sets field value
@@ -258,7 +259,7 @@ func (o *DecisionDefinitionResult) SetName(v string) {
 // HasName reports whether the server sent name. A server older than the
 // version that added it omits it, and GetName then returns the zero value.
 func (o *DecisionDefinitionResult) HasName() bool {
-	return o != nil && o.versionAddedAbsent&4 == 0
+	return o != nil && o.versionAddedPresent(4, o.Name)
 }
 
 // GetTenantId returns the TenantId field value
@@ -323,13 +324,13 @@ func (o DecisionDefinitionResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["decisionDefinitionKey"] = o.DecisionDefinitionKey
 	toSerialize["decisionRequirementsId"] = o.DecisionRequirementsId
 	toSerialize["decisionRequirementsKey"] = o.DecisionRequirementsKey
-	if o.versionAddedAbsent&1 == 0 {
+	if o.versionAddedPresent(1, o.DecisionRequirementsName) {
 		toSerialize["decisionRequirementsName"] = o.DecisionRequirementsName
 	}
-	if o.versionAddedAbsent&2 == 0 {
+	if o.versionAddedPresent(2, o.DecisionRequirementsVersion) {
 		toSerialize["decisionRequirementsVersion"] = o.DecisionRequirementsVersion
 	}
-	if o.versionAddedAbsent&4 == 0 {
+	if o.versionAddedPresent(4, o.Name) {
 		toSerialize["name"] = o.Name
 	}
 	toSerialize["tenantId"] = o.TenantId
@@ -421,4 +422,10 @@ func (v NullableDecisionDefinitionResult) MarshalJSON() ([]byte, error) {
 func (v *NullableDecisionDefinitionResult) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *DecisionDefinitionResult) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

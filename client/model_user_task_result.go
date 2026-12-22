@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"time"
 )
 
@@ -273,7 +274,7 @@ func (o *UserTaskResult) GetCandidateGroupsOk() ([]string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return o.CandidateGroups, o.versionAddedAbsent&1 == 0
+	return o.CandidateGroups, o.versionAddedPresent(1, o.CandidateGroups)
 }
 
 // SetCandidateGroups sets field value
@@ -285,7 +286,7 @@ func (o *UserTaskResult) SetCandidateGroups(v []string) {
 // HasCandidateGroups reports whether the server sent candidateGroups. A server older than the
 // version that added it omits it, and GetCandidateGroups then returns the zero value.
 func (o *UserTaskResult) HasCandidateGroups() bool {
-	return o != nil && o.versionAddedAbsent&1 == 0
+	return o != nil && o.versionAddedPresent(1, o.CandidateGroups)
 }
 
 // GetCandidateUsers returns the CandidateUsers field value
@@ -304,7 +305,7 @@ func (o *UserTaskResult) GetCandidateUsersOk() ([]string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return o.CandidateUsers, o.versionAddedAbsent&2 == 0
+	return o.CandidateUsers, o.versionAddedPresent(2, o.CandidateUsers)
 }
 
 // SetCandidateUsers sets field value
@@ -316,7 +317,7 @@ func (o *UserTaskResult) SetCandidateUsers(v []string) {
 // HasCandidateUsers reports whether the server sent candidateUsers. A server older than the
 // version that added it omits it, and GetCandidateUsers then returns the zero value.
 func (o *UserTaskResult) HasCandidateUsers() bool {
-	return o != nil && o.versionAddedAbsent&2 == 0
+	return o != nil && o.versionAddedPresent(2, o.CandidateUsers)
 }
 
 // GetProcessDefinitionId returns the ProcessDefinitionId field value
@@ -461,7 +462,7 @@ func (o *UserTaskResult) GetTenantIdOk() (*TenantId, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.TenantId, o.versionAddedAbsent&16 == 0
+	return &o.TenantId, o.versionAddedPresent(16, o.TenantId)
 }
 
 // SetTenantId sets field value
@@ -473,7 +474,7 @@ func (o *UserTaskResult) SetTenantId(v TenantId) {
 // HasTenantId reports whether the server sent tenantId. A server older than the
 // version that added it omits it, and GetTenantId then returns the zero value.
 func (o *UserTaskResult) HasTenantId() bool {
-	return o != nil && o.versionAddedAbsent&16 == 0
+	return o != nil && o.versionAddedPresent(16, o.TenantId)
 }
 
 // GetExternalFormReference returns the ExternalFormReference field value
@@ -590,7 +591,7 @@ func (o *UserTaskResult) GetIsSuspendedOk() (*bool, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.IsSuspended, o.versionAddedAbsent&4 == 0
+	return &o.IsSuspended, o.versionAddedPresent(4, o.IsSuspended)
 }
 
 // SetIsSuspended sets field value
@@ -602,7 +603,7 @@ func (o *UserTaskResult) SetIsSuspended(v bool) {
 // HasIsSuspended reports whether the server sent isSuspended. A server older than the
 // version that added it omits it, and GetIsSuspended then returns the zero value.
 func (o *UserTaskResult) HasIsSuspended() bool {
-	return o != nil && o.versionAddedAbsent&4 == 0
+	return o != nil && o.versionAddedPresent(4, o.IsSuspended)
 }
 
 // GetUserTaskKey returns the UserTaskKey field value
@@ -621,7 +622,7 @@ func (o *UserTaskResult) GetUserTaskKeyOk() (*UserTaskKey, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.UserTaskKey, o.versionAddedAbsent&32 == 0
+	return &o.UserTaskKey, o.versionAddedPresent(32, o.UserTaskKey)
 }
 
 // SetUserTaskKey sets field value
@@ -633,7 +634,7 @@ func (o *UserTaskResult) SetUserTaskKey(v UserTaskKey) {
 // HasUserTaskKey reports whether the server sent userTaskKey. A server older than the
 // version that added it omits it, and GetUserTaskKey then returns the zero value.
 func (o *UserTaskResult) HasUserTaskKey() bool {
-	return o != nil && o.versionAddedAbsent&32 == 0
+	return o != nil && o.versionAddedPresent(32, o.UserTaskKey)
 }
 
 // GetElementInstanceKey returns the ElementInstanceKey field value
@@ -828,7 +829,7 @@ func (o *UserTaskResult) GetTagsOk() ([]Tag, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return o.Tags, o.versionAddedAbsent&8 == 0
+	return o.Tags, o.versionAddedPresent(8, o.Tags)
 }
 
 // SetTags sets field value
@@ -840,7 +841,7 @@ func (o *UserTaskResult) SetTags(v []Tag) {
 // HasTags reports whether the server sent tags. A server older than the
 // version that added it omits it, and GetTags then returns the zero value.
 func (o *UserTaskResult) HasTags() bool {
-	return o != nil && o.versionAddedAbsent&8 == 0
+	return o != nil && o.versionAddedPresent(8, o.Tags)
 }
 
 // GetVariables returns the Variables field value
@@ -859,7 +860,7 @@ func (o *UserTaskResult) GetVariablesOk() ([]VariableSearchResult, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return o.Variables, o.versionAddedAbsent&64 == 0
+	return o.Variables, o.versionAddedPresent(64, o.Variables)
 }
 
 // SetVariables sets field value
@@ -871,7 +872,7 @@ func (o *UserTaskResult) SetVariables(v []VariableSearchResult) {
 // HasVariables reports whether the server sent variables. A server older than the
 // version that added it omits it, and GetVariables then returns the zero value.
 func (o *UserTaskResult) HasVariables() bool {
-	return o != nil && o.versionAddedAbsent&64 == 0
+	return o != nil && o.versionAddedPresent(64, o.Variables)
 }
 
 func (o UserTaskResult) MarshalJSON() ([]byte, error) {
@@ -893,10 +894,10 @@ func (o UserTaskResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["state"] = o.State
 	toSerialize["assignee"] = o.Assignee.Get()
 	toSerialize["elementId"] = o.ElementId
-	if o.versionAddedAbsent&1 == 0 {
+	if o.versionAddedPresent(1, o.CandidateGroups) {
 		toSerialize["candidateGroups"] = o.CandidateGroups
 	}
-	if o.versionAddedAbsent&2 == 0 {
+	if o.versionAddedPresent(2, o.CandidateUsers) {
 		toSerialize["candidateUsers"] = o.CandidateUsers
 	}
 	toSerialize["processDefinitionId"] = o.ProcessDefinitionId
@@ -904,17 +905,17 @@ func (o UserTaskResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["completionDate"] = o.CompletionDate.Get()
 	toSerialize["followUpDate"] = o.FollowUpDate.Get()
 	toSerialize["dueDate"] = o.DueDate.Get()
-	if o.versionAddedAbsent&16 == 0 {
+	if o.versionAddedPresent(16, o.TenantId) {
 		toSerialize["tenantId"] = o.TenantId
 	}
 	toSerialize["externalFormReference"] = o.ExternalFormReference.Get()
 	toSerialize["processDefinitionVersion"] = o.ProcessDefinitionVersion
 	toSerialize["customHeaders"] = o.CustomHeaders
 	toSerialize["priority"] = o.Priority
-	if o.versionAddedAbsent&4 == 0 {
+	if o.versionAddedPresent(4, o.IsSuspended) {
 		toSerialize["isSuspended"] = o.IsSuspended
 	}
-	if o.versionAddedAbsent&32 == 0 {
+	if o.versionAddedPresent(32, o.UserTaskKey) {
 		toSerialize["userTaskKey"] = o.UserTaskKey
 	}
 	toSerialize["elementInstanceKey"] = o.ElementInstanceKey
@@ -930,10 +931,10 @@ func (o UserTaskResult) ToMap() (map[string]interface{}, error) {
 		toSerialize["businessId"] = o.BusinessId.Get()
 	}
 	toSerialize["formKey"] = o.FormKey.Get()
-	if o.versionAddedAbsent&8 == 0 {
+	if o.versionAddedPresent(8, o.Tags) {
 		toSerialize["tags"] = o.Tags
 	}
-	if o.versionAddedAbsent&64 == 0 {
+	if o.versionAddedPresent(64, o.Variables) {
 		toSerialize["variables"] = o.Variables
 	}
 	return toSerialize, nil
@@ -1045,4 +1046,10 @@ func (v NullableUserTaskResult) MarshalJSON() ([]byte, error) {
 func (v *NullableUserTaskResult) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *UserTaskResult) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

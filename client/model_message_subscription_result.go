@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"time"
 )
 
@@ -417,7 +418,7 @@ func (o *MessageSubscriptionResult) GetMessageSubscriptionTypeOk() (*MessageSubs
 	if o == nil {
 		return nil, false
 	}
-	return &o.MessageSubscriptionType, o.versionAddedAbsent&1 == 0
+	return &o.MessageSubscriptionType, o.versionAddedPresent(1, o.MessageSubscriptionType)
 }
 
 // SetMessageSubscriptionType sets field value
@@ -429,7 +430,7 @@ func (o *MessageSubscriptionResult) SetMessageSubscriptionType(v MessageSubscrip
 // HasMessageSubscriptionType reports whether the server sent messageSubscriptionType. A server older than the
 // version that added it omits it, and GetMessageSubscriptionType then returns the zero value.
 func (o *MessageSubscriptionResult) HasMessageSubscriptionType() bool {
-	return o != nil && o.versionAddedAbsent&1 == 0
+	return o != nil && o.versionAddedPresent(1, o.MessageSubscriptionType)
 }
 
 // GetToolProperties returns the ToolProperties field value
@@ -448,7 +449,7 @@ func (o *MessageSubscriptionResult) GetToolPropertiesOk() (*map[string]string, b
 	if o == nil {
 		return nil, false
 	}
-	return &o.ToolProperties, o.versionAddedAbsent&2 == 0
+	return &o.ToolProperties, o.versionAddedPresent(2, o.ToolProperties)
 }
 
 // SetToolProperties sets field value
@@ -460,7 +461,7 @@ func (o *MessageSubscriptionResult) SetToolProperties(v map[string]string) {
 // HasToolProperties reports whether the server sent toolProperties. A server older than the
 // version that added it omits it, and GetToolProperties then returns the zero value.
 func (o *MessageSubscriptionResult) HasToolProperties() bool {
-	return o != nil && o.versionAddedAbsent&2 == 0
+	return o != nil && o.versionAddedPresent(2, o.ToolProperties)
 }
 
 // GetProcessDefinitionName returns the ProcessDefinitionName field value
@@ -617,10 +618,10 @@ func (o MessageSubscriptionResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["lastUpdatedDate"] = o.LastUpdatedDate
 	toSerialize["messageName"] = o.MessageName
 	toSerialize["correlationKey"] = o.CorrelationKey.Get()
-	if o.versionAddedAbsent&1 == 0 {
+	if o.versionAddedPresent(1, o.MessageSubscriptionType) {
 		toSerialize["messageSubscriptionType"] = o.MessageSubscriptionType
 	}
-	if o.versionAddedAbsent&2 == 0 {
+	if o.versionAddedPresent(2, o.ToolProperties) {
 		toSerialize["toolProperties"] = o.ToolProperties
 	}
 	if o.ProcessDefinitionName.IsSet() {
@@ -725,4 +726,10 @@ func (v NullableMessageSubscriptionResult) MarshalJSON() ([]byte, error) {
 func (v *NullableMessageSubscriptionResult) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *MessageSubscriptionResult) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

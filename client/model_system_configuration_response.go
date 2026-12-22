@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the SystemConfigurationResponse type satisfies the MappedNullable interface at compile time
@@ -95,7 +96,7 @@ func (o *SystemConfigurationResponse) GetComponentsOk() (*ComponentsConfiguratio
 	if o == nil {
 		return nil, false
 	}
-	return &o.Components, o.versionAddedAbsent&4 == 0
+	return &o.Components, o.versionAddedPresent(4, o.Components)
 }
 
 // SetComponents sets field value
@@ -107,7 +108,7 @@ func (o *SystemConfigurationResponse) SetComponents(v ComponentsConfigurationRes
 // HasComponents reports whether the server sent components. A server older than the
 // version that added it omits it, and GetComponents then returns the zero value.
 func (o *SystemConfigurationResponse) HasComponents() bool {
-	return o != nil && o.versionAddedAbsent&4 == 0
+	return o != nil && o.versionAddedPresent(4, o.Components)
 }
 
 // GetDeployment returns the Deployment field value
@@ -126,7 +127,7 @@ func (o *SystemConfigurationResponse) GetDeploymentOk() (*DeploymentConfiguratio
 	if o == nil {
 		return nil, false
 	}
-	return &o.Deployment, o.versionAddedAbsent&8 == 0
+	return &o.Deployment, o.versionAddedPresent(8, o.Deployment)
 }
 
 // SetDeployment sets field value
@@ -138,7 +139,7 @@ func (o *SystemConfigurationResponse) SetDeployment(v DeploymentConfigurationRes
 // HasDeployment reports whether the server sent deployment. A server older than the
 // version that added it omits it, and GetDeployment then returns the zero value.
 func (o *SystemConfigurationResponse) HasDeployment() bool {
-	return o != nil && o.versionAddedAbsent&8 == 0
+	return o != nil && o.versionAddedPresent(8, o.Deployment)
 }
 
 // GetAuthentication returns the Authentication field value
@@ -157,7 +158,7 @@ func (o *SystemConfigurationResponse) GetAuthenticationOk() (*AuthenticationConf
 	if o == nil {
 		return nil, false
 	}
-	return &o.Authentication, o.versionAddedAbsent&1 == 0
+	return &o.Authentication, o.versionAddedPresent(1, o.Authentication)
 }
 
 // SetAuthentication sets field value
@@ -169,7 +170,7 @@ func (o *SystemConfigurationResponse) SetAuthentication(v AuthenticationConfigur
 // HasAuthentication reports whether the server sent authentication. A server older than the
 // version that added it omits it, and GetAuthentication then returns the zero value.
 func (o *SystemConfigurationResponse) HasAuthentication() bool {
-	return o != nil && o.versionAddedAbsent&1 == 0
+	return o != nil && o.versionAddedPresent(1, o.Authentication)
 }
 
 // GetCloud returns the Cloud field value
@@ -188,7 +189,7 @@ func (o *SystemConfigurationResponse) GetCloudOk() (*CloudConfigurationResponse,
 	if o == nil {
 		return nil, false
 	}
-	return &o.Cloud, o.versionAddedAbsent&2 == 0
+	return &o.Cloud, o.versionAddedPresent(2, o.Cloud)
 }
 
 // SetCloud sets field value
@@ -200,7 +201,7 @@ func (o *SystemConfigurationResponse) SetCloud(v CloudConfigurationResponse) {
 // HasCloud reports whether the server sent cloud. A server older than the
 // version that added it omits it, and GetCloud then returns the zero value.
 func (o *SystemConfigurationResponse) HasCloud() bool {
-	return o != nil && o.versionAddedAbsent&2 == 0
+	return o != nil && o.versionAddedPresent(2, o.Cloud)
 }
 
 func (o SystemConfigurationResponse) MarshalJSON() ([]byte, error) {
@@ -214,16 +215,16 @@ func (o SystemConfigurationResponse) MarshalJSON() ([]byte, error) {
 func (o SystemConfigurationResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["jobMetrics"] = o.JobMetrics
-	if o.versionAddedAbsent&4 == 0 {
+	if o.versionAddedPresent(4, o.Components) {
 		toSerialize["components"] = o.Components
 	}
-	if o.versionAddedAbsent&8 == 0 {
+	if o.versionAddedPresent(8, o.Deployment) {
 		toSerialize["deployment"] = o.Deployment
 	}
-	if o.versionAddedAbsent&1 == 0 {
+	if o.versionAddedPresent(1, o.Authentication) {
 		toSerialize["authentication"] = o.Authentication
 	}
-	if o.versionAddedAbsent&2 == 0 {
+	if o.versionAddedPresent(2, o.Cloud) {
 		toSerialize["cloud"] = o.Cloud
 	}
 	return toSerialize, nil
@@ -311,4 +312,10 @@ func (v NullableSystemConfigurationResponse) MarshalJSON() ([]byte, error) {
 func (v *NullableSystemConfigurationResponse) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *SystemConfigurationResponse) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

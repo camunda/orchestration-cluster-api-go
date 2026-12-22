@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the UserSearchResult type satisfies the MappedNullable interface at compile time
@@ -90,7 +91,7 @@ func (o *UserSearchResult) GetItemsOk() ([]UserResult, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return o.Items, o.versionAddedAbsent&1 == 0
+	return o.Items, o.versionAddedPresent(1, o.Items)
 }
 
 // SetItems sets field value
@@ -102,7 +103,7 @@ func (o *UserSearchResult) SetItems(v []UserResult) {
 // HasItems reports whether the server sent items. A server older than the
 // version that added it omits it, and GetItems then returns the zero value.
 func (o *UserSearchResult) HasItems() bool {
-	return o != nil && o.versionAddedAbsent&1 == 0
+	return o != nil && o.versionAddedPresent(1, o.Items)
 }
 
 func (o UserSearchResult) MarshalJSON() ([]byte, error) {
@@ -116,7 +117,7 @@ func (o UserSearchResult) MarshalJSON() ([]byte, error) {
 func (o UserSearchResult) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["page"] = o.Page
-	if o.versionAddedAbsent&1 == 0 {
+	if o.versionAddedPresent(1, o.Items) {
 		toSerialize["items"] = o.Items
 	}
 	return toSerialize, nil
@@ -195,4 +196,10 @@ func (v NullableUserSearchResult) MarshalJSON() ([]byte, error) {
 func (v *NullableUserSearchResult) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *UserSearchResult) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

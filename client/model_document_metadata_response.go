@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"time"
 )
 
@@ -233,7 +234,7 @@ func (o *DocumentMetadataResponse) GetCustomPropertiesOk() (map[string]interface
 	if o == nil {
 		return map[string]interface{}{}, false
 	}
-	return o.CustomProperties, o.versionAddedAbsent&1 == 0
+	return o.CustomProperties, o.versionAddedPresent(1, o.CustomProperties)
 }
 
 // SetCustomProperties sets field value
@@ -245,7 +246,7 @@ func (o *DocumentMetadataResponse) SetCustomProperties(v map[string]interface{})
 // HasCustomProperties reports whether the server sent customProperties. A server older than the
 // version that added it omits it, and GetCustomProperties then returns the zero value.
 func (o *DocumentMetadataResponse) HasCustomProperties() bool {
-	return o != nil && o.versionAddedAbsent&1 == 0
+	return o != nil && o.versionAddedPresent(1, o.CustomProperties)
 }
 
 func (o DocumentMetadataResponse) MarshalJSON() ([]byte, error) {
@@ -268,7 +269,7 @@ func (o DocumentMetadataResponse) ToMap() (map[string]interface{}, error) {
 	if o.ProcessInstanceKey.IsSet() {
 		toSerialize["processInstanceKey"] = o.ProcessInstanceKey.Get()
 	}
-	if o.versionAddedAbsent&1 == 0 {
+	if o.versionAddedPresent(1, o.CustomProperties) {
 		toSerialize["customProperties"] = o.CustomProperties
 	}
 	return toSerialize, nil
@@ -350,4 +351,10 @@ func (v NullableDocumentMetadataResponse) MarshalJSON() ([]byte, error) {
 func (v *NullableDocumentMetadataResponse) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *DocumentMetadataResponse) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

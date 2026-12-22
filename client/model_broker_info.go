@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the BrokerInfo type satisfies the MappedNullable interface at compile time
@@ -107,7 +108,7 @@ func (o *BrokerInfo) GetBrokerIdOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.BrokerId, o.versionAddedAbsent&1 == 0
+	return &o.BrokerId, o.versionAddedPresent(1, o.BrokerId)
 }
 
 // SetBrokerId sets field value
@@ -119,7 +120,7 @@ func (o *BrokerInfo) SetBrokerId(v string) {
 // HasBrokerId reports whether the server sent brokerId. A server older than the
 // version that added it omits it, and GetBrokerId then returns the zero value.
 func (o *BrokerInfo) HasBrokerId() bool {
-	return o != nil && o.versionAddedAbsent&1 == 0
+	return o != nil && o.versionAddedPresent(1, o.BrokerId)
 }
 
 // GetHost returns the Host field value
@@ -229,7 +230,7 @@ func (o BrokerInfo) MarshalJSON() ([]byte, error) {
 func (o BrokerInfo) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["nodeId"] = o.NodeId
-	if o.versionAddedAbsent&1 == 0 {
+	if o.versionAddedPresent(1, o.BrokerId) {
 		toSerialize["brokerId"] = o.BrokerId
 	}
 	toSerialize["host"] = o.Host
@@ -316,4 +317,10 @@ func (v NullableBrokerInfo) MarshalJSON() ([]byte, error) {
 func (v *NullableBrokerInfo) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *BrokerInfo) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"time"
 )
 
@@ -115,7 +116,7 @@ func (o *ProcessInstanceResult) GetProcessDefinitionIdOk() (*ProcessDefinitionId
 	if o == nil {
 		return nil, false
 	}
-	return &o.ProcessDefinitionId, o.versionAddedAbsent&2 == 0
+	return &o.ProcessDefinitionId, o.versionAddedPresent(2, o.ProcessDefinitionId)
 }
 
 // SetProcessDefinitionId sets field value
@@ -127,7 +128,7 @@ func (o *ProcessInstanceResult) SetProcessDefinitionId(v ProcessDefinitionId) {
 // HasProcessDefinitionId reports whether the server sent processDefinitionId. A server older than the
 // version that added it omits it, and GetProcessDefinitionId then returns the zero value.
 func (o *ProcessInstanceResult) HasProcessDefinitionId() bool {
-	return o != nil && o.versionAddedAbsent&2 == 0
+	return o != nil && o.versionAddedPresent(2, o.ProcessDefinitionId)
 }
 
 // GetProcessDefinitionName returns the ProcessDefinitionName field value
@@ -322,7 +323,7 @@ func (o *ProcessInstanceResult) GetHasIncidentOk() (*bool, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.HasIncident, o.versionAddedAbsent&1 == 0
+	return &o.HasIncident, o.versionAddedPresent(1, o.HasIncident)
 }
 
 // SetHasIncident sets field value
@@ -334,7 +335,7 @@ func (o *ProcessInstanceResult) SetHasIncident(v bool) {
 // HasHasIncident reports whether the server sent hasIncident. A server older than the
 // version that added it omits it, and GetHasIncident then returns the zero value.
 func (o *ProcessInstanceResult) HasHasIncident() bool {
-	return o != nil && o.versionAddedAbsent&1 == 0
+	return o != nil && o.versionAddedPresent(1, o.HasIncident)
 }
 
 // GetTenantId returns the TenantId field value
@@ -377,7 +378,7 @@ func (o *ProcessInstanceResult) GetProcessInstanceKeyOk() (*ProcessInstanceKey, 
 	if o == nil {
 		return nil, false
 	}
-	return &o.ProcessInstanceKey, o.versionAddedAbsent&4 == 0
+	return &o.ProcessInstanceKey, o.versionAddedPresent(4, o.ProcessInstanceKey)
 }
 
 // SetProcessInstanceKey sets field value
@@ -389,7 +390,7 @@ func (o *ProcessInstanceResult) SetProcessInstanceKey(v ProcessInstanceKey) {
 // HasProcessInstanceKey reports whether the server sent processInstanceKey. A server older than the
 // version that added it omits it, and GetProcessInstanceKey then returns the zero value.
 func (o *ProcessInstanceResult) HasProcessInstanceKey() bool {
-	return o != nil && o.versionAddedAbsent&4 == 0
+	return o != nil && o.versionAddedPresent(4, o.ProcessInstanceKey)
 }
 
 // GetProcessDefinitionKey returns the ProcessDefinitionKey field value
@@ -510,7 +511,7 @@ func (o *ProcessInstanceResult) GetTagsOk() ([]Tag, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return o.Tags, o.versionAddedAbsent&8 == 0
+	return o.Tags, o.versionAddedPresent(8, o.Tags)
 }
 
 // SetTags sets field value
@@ -522,7 +523,7 @@ func (o *ProcessInstanceResult) SetTags(v []Tag) {
 // HasTags reports whether the server sent tags. A server older than the
 // version that added it omits it, and GetTags then returns the zero value.
 func (o *ProcessInstanceResult) HasTags() bool {
-	return o != nil && o.versionAddedAbsent&8 == 0
+	return o != nil && o.versionAddedPresent(8, o.Tags)
 }
 
 // GetBusinessId returns the BusinessId field value
@@ -587,7 +588,7 @@ func (o ProcessInstanceResult) MarshalJSON() ([]byte, error) {
 
 func (o ProcessInstanceResult) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if o.versionAddedAbsent&2 == 0 {
+	if o.versionAddedPresent(2, o.ProcessDefinitionId) {
 		toSerialize["processDefinitionId"] = o.ProcessDefinitionId
 	}
 	toSerialize["processDefinitionName"] = o.ProcessDefinitionName.Get()
@@ -601,11 +602,11 @@ func (o ProcessInstanceResult) ToMap() (map[string]interface{}, error) {
 	if o.SuspendedDate.IsSet() {
 		toSerialize["suspendedDate"] = o.SuspendedDate.Get()
 	}
-	if o.versionAddedAbsent&1 == 0 {
+	if o.versionAddedPresent(1, o.HasIncident) {
 		toSerialize["hasIncident"] = o.HasIncident
 	}
 	toSerialize["tenantId"] = o.TenantId
-	if o.versionAddedAbsent&4 == 0 {
+	if o.versionAddedPresent(4, o.ProcessInstanceKey) {
 		toSerialize["processInstanceKey"] = o.ProcessInstanceKey
 	}
 	toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey
@@ -618,7 +619,7 @@ func (o ProcessInstanceResult) ToMap() (map[string]interface{}, error) {
 	if o.RootProcessInstanceKey.IsSet() {
 		toSerialize["rootProcessInstanceKey"] = o.RootProcessInstanceKey.Get()
 	}
-	if o.versionAddedAbsent&8 == 0 {
+	if o.versionAddedPresent(8, o.Tags) {
 		toSerialize["tags"] = o.Tags
 	}
 	if o.BusinessId.IsSet() {
@@ -718,4 +719,10 @@ func (v NullableProcessInstanceResult) MarshalJSON() ([]byte, error) {
 func (v *NullableProcessInstanceResult) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *ProcessInstanceResult) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

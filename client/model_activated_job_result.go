@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the ActivatedJobResult type satisfies the MappedNullable interface at compile time
@@ -368,7 +369,7 @@ func (o *ActivatedJobResult) GetPhysicalTenantIdOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.PhysicalTenantId, o.versionAddedAbsent&4 == 0
+	return &o.PhysicalTenantId, o.versionAddedPresent(4, o.PhysicalTenantId)
 }
 
 // SetPhysicalTenantId sets field value
@@ -380,7 +381,7 @@ func (o *ActivatedJobResult) SetPhysicalTenantId(v string) {
 // HasPhysicalTenantId reports whether the server sent physicalTenantId. A server older than the
 // version that added it omits it, and GetPhysicalTenantId then returns the zero value.
 func (o *ActivatedJobResult) HasPhysicalTenantId() bool {
-	return o != nil && o.versionAddedAbsent&4 == 0
+	return o != nil && o.versionAddedPresent(4, o.PhysicalTenantId)
 }
 
 // GetJobKey returns the JobKey field value
@@ -495,7 +496,7 @@ func (o *ActivatedJobResult) GetKindOk() (*JobKindEnum, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Kind, o.versionAddedAbsent&1 == 0
+	return &o.Kind, o.versionAddedPresent(1, o.Kind)
 }
 
 // SetKind sets field value
@@ -507,7 +508,7 @@ func (o *ActivatedJobResult) SetKind(v JobKindEnum) {
 // HasKind reports whether the server sent kind. A server older than the
 // version that added it omits it, and GetKind then returns the zero value.
 func (o *ActivatedJobResult) HasKind() bool {
-	return o != nil && o.versionAddedAbsent&1 == 0
+	return o != nil && o.versionAddedPresent(1, o.Kind)
 }
 
 // GetListenerEventType returns the ListenerEventType field value
@@ -526,7 +527,7 @@ func (o *ActivatedJobResult) GetListenerEventTypeOk() (*JobListenerEventTypeEnum
 	if o == nil {
 		return nil, false
 	}
-	return &o.ListenerEventType, o.versionAddedAbsent&2 == 0
+	return &o.ListenerEventType, o.versionAddedPresent(2, o.ListenerEventType)
 }
 
 // SetListenerEventType sets field value
@@ -538,7 +539,7 @@ func (o *ActivatedJobResult) SetListenerEventType(v JobListenerEventTypeEnum) {
 // HasListenerEventType reports whether the server sent listenerEventType. A server older than the
 // version that added it omits it, and GetListenerEventType then returns the zero value.
 func (o *ActivatedJobResult) HasListenerEventType() bool {
-	return o != nil && o.versionAddedAbsent&2 == 0
+	return o != nil && o.versionAddedPresent(2, o.ListenerEventType)
 }
 
 // GetUserTask returns the UserTask field value
@@ -583,7 +584,7 @@ func (o *ActivatedJobResult) GetTagsOk() ([]Tag, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return o.Tags, o.versionAddedAbsent&16 == 0
+	return o.Tags, o.versionAddedPresent(16, o.Tags)
 }
 
 // SetTags sets field value
@@ -595,7 +596,7 @@ func (o *ActivatedJobResult) SetTags(v []Tag) {
 // HasTags reports whether the server sent tags. A server older than the
 // version that added it omits it, and GetTags then returns the zero value.
 func (o *ActivatedJobResult) HasTags() bool {
-	return o != nil && o.versionAddedAbsent&16 == 0
+	return o != nil && o.versionAddedPresent(16, o.Tags)
 }
 
 // GetRootProcessInstanceKey returns the RootProcessInstanceKey field value
@@ -666,7 +667,7 @@ func (o *ActivatedJobResult) GetPriorityOk() (*int32, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Priority, o.versionAddedAbsent&8 == 0
+	return &o.Priority, o.versionAddedPresent(8, o.Priority)
 }
 
 // SetPriority sets field value
@@ -678,7 +679,7 @@ func (o *ActivatedJobResult) SetPriority(v int32) {
 // HasPriority reports whether the server sent priority. A server older than the
 // version that added it omits it, and GetPriority then returns the zero value.
 func (o *ActivatedJobResult) HasPriority() bool {
-	return o != nil && o.versionAddedAbsent&8 == 0
+	return o != nil && o.versionAddedPresent(8, o.Priority)
 }
 
 // GetJobLeaseToken returns the JobLeaseToken field value
@@ -727,23 +728,23 @@ func (o ActivatedJobResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["deadline"] = o.Deadline
 	toSerialize["variables"] = o.Variables
 	toSerialize["tenantId"] = o.TenantId
-	if o.versionAddedAbsent&4 == 0 {
+	if o.versionAddedPresent(4, o.PhysicalTenantId) {
 		toSerialize["physicalTenantId"] = o.PhysicalTenantId
 	}
 	toSerialize["jobKey"] = o.JobKey
 	toSerialize["processInstanceKey"] = o.ProcessInstanceKey
 	toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey
 	toSerialize["elementInstanceKey"] = o.ElementInstanceKey
-	if o.versionAddedAbsent&1 == 0 {
+	if o.versionAddedPresent(1, o.Kind) {
 		toSerialize["kind"] = o.Kind
 	}
-	if o.versionAddedAbsent&2 == 0 {
+	if o.versionAddedPresent(2, o.ListenerEventType) {
 		toSerialize["listenerEventType"] = o.ListenerEventType
 	}
 	if o.UserTask.IsSet() {
 		toSerialize["userTask"] = o.UserTask.Get()
 	}
-	if o.versionAddedAbsent&16 == 0 {
+	if o.versionAddedPresent(16, o.Tags) {
 		toSerialize["tags"] = o.Tags
 	}
 	if o.RootProcessInstanceKey.IsSet() {
@@ -752,7 +753,7 @@ func (o ActivatedJobResult) ToMap() (map[string]interface{}, error) {
 	if o.BusinessId.IsSet() {
 		toSerialize["businessId"] = o.BusinessId.Get()
 	}
-	if o.versionAddedAbsent&8 == 0 {
+	if o.versionAddedPresent(8, o.Priority) {
 		toSerialize["priority"] = o.Priority
 	}
 	if o.JobLeaseToken.IsSet() {
@@ -859,4 +860,10 @@ func (v NullableActivatedJobResult) MarshalJSON() ([]byte, error) {
 func (v *NullableActivatedJobResult) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *ActivatedJobResult) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

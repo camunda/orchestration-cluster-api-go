@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the ProcessDefinitionResult type satisfies the MappedNullable interface at compile time
@@ -284,7 +285,7 @@ func (o *ProcessDefinitionResult) GetStateOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.State, o.versionAddedAbsent&1 == 0
+	return &o.State, o.versionAddedPresent(1, o.State)
 }
 
 // SetState sets field value
@@ -296,7 +297,7 @@ func (o *ProcessDefinitionResult) SetState(v string) {
 // HasState reports whether the server sent state. A server older than the
 // version that added it omits it, and GetState then returns the zero value.
 func (o *ProcessDefinitionResult) HasState() bool {
-	return o != nil && o.versionAddedAbsent&1 == 0
+	return o != nil && o.versionAddedPresent(1, o.State)
 }
 
 func (o ProcessDefinitionResult) MarshalJSON() ([]byte, error) {
@@ -317,7 +318,7 @@ func (o ProcessDefinitionResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["tenantId"] = o.TenantId
 	toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey
 	toSerialize["hasStartForm"] = o.HasStartForm
-	if o.versionAddedAbsent&1 == 0 {
+	if o.versionAddedPresent(1, o.State) {
 		toSerialize["state"] = o.State
 	}
 	return toSerialize, nil
@@ -403,4 +404,10 @@ func (v NullableProcessDefinitionResult) MarshalJSON() ([]byte, error) {
 func (v *NullableProcessDefinitionResult) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *ProcessDefinitionResult) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

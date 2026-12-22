@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the CreateProcessInstanceResult type satisfies the MappedNullable interface at compile time
@@ -232,7 +233,7 @@ func (o *CreateProcessInstanceResult) GetTagsOk() ([]Tag, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return o.Tags, o.versionAddedAbsent&2 == 0
+	return o.Tags, o.versionAddedPresent(2, o.Tags)
 }
 
 // SetTags sets field value
@@ -244,7 +245,7 @@ func (o *CreateProcessInstanceResult) SetTags(v []Tag) {
 // HasTags reports whether the server sent tags. A server older than the
 // version that added it omits it, and GetTags then returns the zero value.
 func (o *CreateProcessInstanceResult) HasTags() bool {
-	return o != nil && o.versionAddedAbsent&2 == 0
+	return o != nil && o.versionAddedPresent(2, o.Tags)
 }
 
 // GetBusinessId returns the BusinessId field value
@@ -289,7 +290,7 @@ func (o *CreateProcessInstanceResult) GetProcessNameOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.ProcessName, o.versionAddedAbsent&1 == 0
+	return &o.ProcessName, o.versionAddedPresent(1, o.ProcessName)
 }
 
 // SetProcessName sets field value
@@ -301,7 +302,7 @@ func (o *CreateProcessInstanceResult) SetProcessName(v string) {
 // HasProcessName reports whether the server sent processName. A server older than the
 // version that added it omits it, and GetProcessName then returns the zero value.
 func (o *CreateProcessInstanceResult) HasProcessName() bool {
-	return o != nil && o.versionAddedAbsent&1 == 0
+	return o != nil && o.versionAddedPresent(1, o.ProcessName)
 }
 
 func (o CreateProcessInstanceResult) MarshalJSON() ([]byte, error) {
@@ -320,13 +321,13 @@ func (o CreateProcessInstanceResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["variables"] = o.Variables
 	toSerialize["processDefinitionKey"] = o.ProcessDefinitionKey
 	toSerialize["processInstanceKey"] = o.ProcessInstanceKey
-	if o.versionAddedAbsent&2 == 0 {
+	if o.versionAddedPresent(2, o.Tags) {
 		toSerialize["tags"] = o.Tags
 	}
 	if o.BusinessId.IsSet() {
 		toSerialize["businessId"] = o.BusinessId.Get()
 	}
-	if o.versionAddedAbsent&1 == 0 {
+	if o.versionAddedPresent(1, o.ProcessName) {
 		toSerialize["processName"] = o.ProcessName
 	}
 	return toSerialize, nil
@@ -413,4 +414,10 @@ func (v NullableCreateProcessInstanceResult) MarshalJSON() ([]byte, error) {
 func (v *NullableCreateProcessInstanceResult) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *CreateProcessInstanceResult) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

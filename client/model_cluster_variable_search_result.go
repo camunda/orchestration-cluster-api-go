@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the ClusterVariableSearchResult type satisfies the MappedNullable interface at compile time
@@ -154,7 +155,7 @@ func (o *ClusterVariableSearchResult) GetMetadataOk() (map[string]CreateClusterV
 	if o == nil {
 		return map[string]CreateClusterVariableRequestMetadataValue{}, false
 	}
-	return o.Metadata, o.versionAddedAbsent&2 == 0
+	return o.Metadata, o.versionAddedPresent(2, o.Metadata)
 }
 
 // SetMetadata sets field value
@@ -166,7 +167,7 @@ func (o *ClusterVariableSearchResult) SetMetadata(v map[string]CreateClusterVari
 // HasMetadata reports whether the server sent metadata. A server older than the
 // version that added it omits it, and GetMetadata then returns the zero value.
 func (o *ClusterVariableSearchResult) HasMetadata() bool {
-	return o != nil && o.versionAddedAbsent&2 == 0
+	return o != nil && o.versionAddedPresent(2, o.Metadata)
 }
 
 // GetKind returns the Kind field value
@@ -185,7 +186,7 @@ func (o *ClusterVariableSearchResult) GetKindOk() (*ClusterVariableKindEnum, boo
 	if o == nil {
 		return nil, false
 	}
-	return &o.Kind, o.versionAddedAbsent&1 == 0
+	return &o.Kind, o.versionAddedPresent(1, o.Kind)
 }
 
 // SetKind sets field value
@@ -197,7 +198,7 @@ func (o *ClusterVariableSearchResult) SetKind(v ClusterVariableKindEnum) {
 // HasKind reports whether the server sent kind. A server older than the
 // version that added it omits it, and GetKind then returns the zero value.
 func (o *ClusterVariableSearchResult) HasKind() bool {
-	return o != nil && o.versionAddedAbsent&1 == 0
+	return o != nil && o.versionAddedPresent(1, o.Kind)
 }
 
 // GetValue returns the Value field value
@@ -261,10 +262,10 @@ func (o ClusterVariableSearchResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["name"] = o.Name
 	toSerialize["scope"] = o.Scope
 	toSerialize["tenantId"] = o.TenantId.Get()
-	if o.versionAddedAbsent&2 == 0 {
+	if o.versionAddedPresent(2, o.Metadata) {
 		toSerialize["metadata"] = o.Metadata
 	}
-	if o.versionAddedAbsent&1 == 0 {
+	if o.versionAddedPresent(1, o.Kind) {
 		toSerialize["kind"] = o.Kind
 	}
 	toSerialize["value"] = o.Value
@@ -352,4 +353,10 @@ func (v NullableClusterVariableSearchResult) MarshalJSON() ([]byte, error) {
 func (v *NullableClusterVariableSearchResult) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *ClusterVariableSearchResult) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

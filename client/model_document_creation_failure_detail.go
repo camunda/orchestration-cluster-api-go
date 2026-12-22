@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the DocumentCreationFailureDetail type satisfies the MappedNullable interface at compile time
@@ -97,7 +98,7 @@ func (o *DocumentCreationFailureDetail) GetStatusOk() (*int32, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Status, o.versionAddedAbsent&1 == 0
+	return &o.Status, o.versionAddedPresent(1, o.Status)
 }
 
 // SetStatus sets field value
@@ -109,7 +110,7 @@ func (o *DocumentCreationFailureDetail) SetStatus(v int32) {
 // HasStatus reports whether the server sent status. A server older than the
 // version that added it omits it, and GetStatus then returns the zero value.
 func (o *DocumentCreationFailureDetail) HasStatus() bool {
-	return o != nil && o.versionAddedAbsent&1 == 0
+	return o != nil && o.versionAddedPresent(1, o.Status)
 }
 
 // GetTitle returns the Title field value
@@ -128,7 +129,7 @@ func (o *DocumentCreationFailureDetail) GetTitleOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Title, o.versionAddedAbsent&2 == 0
+	return &o.Title, o.versionAddedPresent(2, o.Title)
 }
 
 // SetTitle sets field value
@@ -140,7 +141,7 @@ func (o *DocumentCreationFailureDetail) SetTitle(v string) {
 // HasTitle reports whether the server sent title. A server older than the
 // version that added it omits it, and GetTitle then returns the zero value.
 func (o *DocumentCreationFailureDetail) HasTitle() bool {
-	return o != nil && o.versionAddedAbsent&2 == 0
+	return o != nil && o.versionAddedPresent(2, o.Title)
 }
 
 // GetDetail returns the Detail field value
@@ -178,10 +179,10 @@ func (o DocumentCreationFailureDetail) MarshalJSON() ([]byte, error) {
 func (o DocumentCreationFailureDetail) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["fileName"] = o.FileName
-	if o.versionAddedAbsent&1 == 0 {
+	if o.versionAddedPresent(1, o.Status) {
 		toSerialize["status"] = o.Status
 	}
-	if o.versionAddedAbsent&2 == 0 {
+	if o.versionAddedPresent(2, o.Title) {
 		toSerialize["title"] = o.Title
 	}
 	toSerialize["detail"] = o.Detail
@@ -265,4 +266,10 @@ func (v NullableDocumentCreationFailureDetail) MarshalJSON() ([]byte, error) {
 func (v *NullableDocumentCreationFailureDetail) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *DocumentCreationFailureDetail) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

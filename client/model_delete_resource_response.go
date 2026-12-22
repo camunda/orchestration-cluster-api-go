@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the DeleteResourceResponse type satisfies the MappedNullable interface at compile time
@@ -67,7 +68,7 @@ func (o *DeleteResourceResponse) GetResourceKeyOk() (*ResourceKey, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.ResourceKey, o.versionAddedAbsent&1 == 0
+	return &o.ResourceKey, o.versionAddedPresent(1, o.ResourceKey)
 }
 
 // SetResourceKey sets field value
@@ -79,7 +80,7 @@ func (o *DeleteResourceResponse) SetResourceKey(v ResourceKey) {
 // HasResourceKey reports whether the server sent resourceKey. A server older than the
 // version that added it omits it, and GetResourceKey then returns the zero value.
 func (o *DeleteResourceResponse) HasResourceKey() bool {
-	return o != nil && o.versionAddedAbsent&1 == 0
+	return o != nil && o.versionAddedPresent(1, o.ResourceKey)
 }
 
 // GetBatchOperation returns the BatchOperation field value
@@ -118,7 +119,7 @@ func (o DeleteResourceResponse) MarshalJSON() ([]byte, error) {
 
 func (o DeleteResourceResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if o.versionAddedAbsent&1 == 0 {
+	if o.versionAddedPresent(1, o.ResourceKey) {
 		toSerialize["resourceKey"] = o.ResourceKey
 	}
 	if o.BatchOperation.IsSet() {
@@ -198,4 +199,10 @@ func (v NullableDeleteResourceResponse) MarshalJSON() ([]byte, error) {
 func (v *NullableDeleteResourceResponse) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *DeleteResourceResponse) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

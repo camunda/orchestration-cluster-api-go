@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the DocumentReference type satisfies the MappedNullable interface at compile time
@@ -75,7 +76,7 @@ func (o *DocumentReference) GetCamundaDocumentTypeOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.CamundaDocumentType, o.versionAddedAbsent&1 == 0
+	return &o.CamundaDocumentType, o.versionAddedPresent(1, o.CamundaDocumentType)
 }
 
 // SetCamundaDocumentType sets field value
@@ -87,7 +88,7 @@ func (o *DocumentReference) SetCamundaDocumentType(v string) {
 // HasCamundaDocumentType reports whether the server sent camunda.document.type. A server older than the
 // version that added it omits it, and GetCamundaDocumentType then returns the zero value.
 func (o *DocumentReference) HasCamundaDocumentType() bool {
-	return o != nil && o.versionAddedAbsent&1 == 0
+	return o != nil && o.versionAddedPresent(1, o.CamundaDocumentType)
 }
 
 // GetStoreId returns the StoreId field value
@@ -198,7 +199,7 @@ func (o DocumentReference) MarshalJSON() ([]byte, error) {
 
 func (o DocumentReference) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if o.versionAddedAbsent&1 == 0 {
+	if o.versionAddedPresent(1, o.CamundaDocumentType) {
 		toSerialize["camunda.document.type"] = o.CamundaDocumentType
 	}
 	toSerialize["storeId"] = o.StoreId
@@ -285,4 +286,10 @@ func (v NullableDocumentReference) MarshalJSON() ([]byte, error) {
 func (v *NullableDocumentReference) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *DocumentReference) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

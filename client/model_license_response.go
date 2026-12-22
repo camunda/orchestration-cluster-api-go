@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"time"
 )
 
@@ -122,7 +123,7 @@ func (o *LicenseResponse) GetIsCommercialOk() (*bool, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.IsCommercial, o.versionAddedAbsent&1 == 0
+	return &o.IsCommercial, o.versionAddedPresent(1, o.IsCommercial)
 }
 
 // SetIsCommercial sets field value
@@ -134,7 +135,7 @@ func (o *LicenseResponse) SetIsCommercial(v bool) {
 // HasIsCommercial reports whether the server sent isCommercial. A server older than the
 // version that added it omits it, and GetIsCommercial then returns the zero value.
 func (o *LicenseResponse) HasIsCommercial() bool {
-	return o != nil && o.versionAddedAbsent&1 == 0
+	return o != nil && o.versionAddedPresent(1, o.IsCommercial)
 }
 
 // GetExpiresAt returns the ExpiresAt field value
@@ -175,7 +176,7 @@ func (o LicenseResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["validLicense"] = o.ValidLicense
 	toSerialize["licenseType"] = o.LicenseType
-	if o.versionAddedAbsent&1 == 0 {
+	if o.versionAddedPresent(1, o.IsCommercial) {
 		toSerialize["isCommercial"] = o.IsCommercial
 	}
 	if o.ExpiresAt.IsSet() {
@@ -258,4 +259,10 @@ func (v NullableLicenseResponse) MarshalJSON() ([]byte, error) {
 func (v *NullableLicenseResponse) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *LicenseResponse) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }

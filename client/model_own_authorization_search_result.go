@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // checks if the OwnAuthorizationSearchResult type satisfies the MappedNullable interface at compile time
@@ -93,7 +94,7 @@ func (o *OwnAuthorizationSearchResult) GetItemsOk() ([]AuthorizationResult, bool
 	if o == nil {
 		return nil, false
 	}
-	return o.Items, o.versionAddedAbsent&1 == 0
+	return o.Items, o.versionAddedPresent(1, o.Items)
 }
 
 // SetItems sets field value
@@ -105,7 +106,7 @@ func (o *OwnAuthorizationSearchResult) SetItems(v []AuthorizationResult) {
 // HasItems reports whether the server sent items. A server older than the
 // version that added it omits it, and GetItems then returns the zero value.
 func (o *OwnAuthorizationSearchResult) HasItems() bool {
-	return o != nil && o.versionAddedAbsent&1 == 0
+	return o != nil && o.versionAddedPresent(1, o.Items)
 }
 
 // GetAuthorizationsEnabled returns the AuthorizationsEnabled field value
@@ -143,7 +144,7 @@ func (o OwnAuthorizationSearchResult) MarshalJSON() ([]byte, error) {
 func (o OwnAuthorizationSearchResult) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["page"] = o.Page
-	if o.versionAddedAbsent&1 == 0 {
+	if o.versionAddedPresent(1, o.Items) {
 		toSerialize["items"] = o.Items
 	}
 	toSerialize["authorizationsEnabled"] = o.AuthorizationsEnabled
@@ -224,4 +225,10 @@ func (v NullableOwnAuthorizationSearchResult) MarshalJSON() ([]byte, error) {
 func (v *NullableOwnAuthorizationSearchResult) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
+}
+
+// versionAddedPresent reports whether a version-added field holds a value: the decoded
+// response sent it, or it was set (directly or through its setter) since.
+func (o *OwnAuthorizationSearchResult) versionAddedPresent(bit uint64, v any) bool {
+	return o.versionAddedAbsent&bit == 0 || !reflect.ValueOf(v).IsZero()
 }
