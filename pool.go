@@ -284,6 +284,37 @@ type callDials struct {
 	mu      sync.Mutex
 	running int
 	pending func() // the deferred release, run when running drops to 0
+	// tls is set for an https call: net/http runs the TLS handshake after
+	// DialContext returns, still holding its MaxConnsPerHost slot, so a dial
+	// counts as running until its handshake finished or its socket closed.
+	tls        bool
+	handshakes []func() // finishers of dialed sockets awaiting their handshake
+}
+
+// awaitHandshake defers the finish of a dial until its TLS handshake ended
+// (handshakeDone) or its socket closed, whichever is first; it returns the
+// close-side finisher.
+func (d *callDials) awaitHandshake() func() {
+	var once sync.Once
+	fin := func() { once.Do(d.finish) }
+	d.mu.Lock()
+	d.handshakes = append(d.handshakes, fin)
+	d.mu.Unlock()
+	return fin
+}
+
+// handshakeDone finishes the oldest dial awaiting its handshake.
+func (d *callDials) handshakeDone() {
+	d.mu.Lock()
+	var fin func()
+	if len(d.handshakes) > 0 {
+		fin = d.handshakes[0]
+		d.handshakes = d.handshakes[1:]
+	}
+	d.mu.Unlock()
+	if fin != nil {
+		fin()
+	}
 }
 
 type callDialsKey struct{}
@@ -342,7 +373,7 @@ func (g *poolGate) RoundTrip(req *http.Request) (*http.Response, error) {
 		mu     sync.Mutex
 		conn   *poolConn
 		sentAt time.Time
-		dials  = &callDials{}
+		dials  = &callDials{tls: req.URL != nil && req.URL.Scheme == "https"}
 	)
 	markSent := func() {
 		mu.Lock()
@@ -365,6 +396,8 @@ func (g *poolGate) RoundTrip(req *http.Request) (*http.Response, error) {
 		// upload can draw an early response before WroteRequest runs.
 		WroteHeaders: markSent,
 		WroteRequest: func(httptrace.WroteRequestInfo) { markSent() },
+		// A dial holds net/http's connection slot until its TLS handshake ends.
+		TLSHandshakeDone: func(tls.ConnectionState, error) { dials.handshakeDone() },
 	}
 	var once sync.Once
 	done := func() {
@@ -432,11 +465,18 @@ type poolConn struct {
 	gate   *poolGate
 	closed atomic.Bool
 	used   bool // a call obtained it (GotConn); guarded by gate.mu
+	// established, when set, ends the dialing call's hold on admission; it is
+	// idempotent and runs at the latest when the socket closes (a handshake
+	// that failed or was abandoned).
+	established func()
 }
 
 func (c *poolConn) Close() error {
 	err := c.Conn.Close()
 	if c.closed.CompareAndSwap(false, true) {
+		if c.established != nil {
+			c.established()
+		}
 		c.gate.connectionClosed(c)
 	}
 	return err
@@ -466,15 +506,28 @@ func (g *poolGate) trackConnections(tr *http.Transport) {
 		dial = (&net.Dialer{}).DialContext
 	}
 	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-		if d, ok := ctx.Value(callDialsKey{}).(*callDials); ok {
+		d, _ := ctx.Value(callDialsKey{}).(*callDials)
+		if d != nil {
 			d.start()
-			defer d.finish()
 		}
 		c, err := dial(ctx, network, addr)
 		if err != nil {
+			if d != nil {
+				d.finish()
+			}
 			return nil, err
 		}
-		return &poolConn{Conn: c, gate: g}, nil
+		pc := &poolConn{Conn: c, gate: g}
+		if d != nil {
+			if d.tls {
+				// The connection is not established until its TLS
+				// handshake ended; hold admission until then.
+				pc.established = d.awaitHandshake()
+			} else {
+				d.finish()
+			}
+		}
+		return pc, nil
 	}
 }
 

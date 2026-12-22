@@ -575,3 +575,53 @@ func TestPoolGateCanceledDialHoldsAdmission(t *testing.T) {
 		t.Fatalf("after dial finished: %+v, want released", st)
 	}
 }
+
+// TestPoolGateCanceledTLSHandshakeHoldsAdmission: TCP connects but the TLS
+// handshake stalls; a call canceled then still holds admission until the
+// handshake ended (here: the server drops the socket), so FAIL_FAST rejects
+// the next call instead of letting it queue inside net/http.
+func TestPoolGateCanceledTLSHandshakeHoldsAdmission(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err == nil {
+			accepted <- c // never answers the ClientHello
+		}
+	}()
+	g := newPoolGate(nil, LiveClock{}, 1, PoolOverflowFailFast, 0)
+	tr := &http.Transport{}
+	g.trackConnections(tr)
+	tr.MaxConnsPerHost = 1
+	g.base = tr
+	hc := &http.Client{Transport: g}
+	ctx, cancel := context.WithCancel(context.Background())
+	errc := make(chan error, 1)
+	go func() { errc <- get(hc, ctx, "https://"+ln.Addr().String()) }()
+	var sc net.Conn
+	select {
+	case sc = <-accepted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no connection")
+	}
+	time.Sleep(20 * time.Millisecond) // let the handshake start
+	cancel()
+	if err := <-errc; err == nil {
+		t.Fatal("want canceled")
+	}
+	if _, err := g.acquire(context.Background()); !errors.Is(err, ErrTransportPoolFull) {
+		t.Fatalf("second call admitted while the handshake holds the slot: %v", err)
+	}
+	_ = sc.Close()
+	deadline := time.Now().Add(2 * time.Second)
+	for g.snapshot().InFlight != 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if st := g.snapshot(); st.InFlight != 0 || st.Open != 0 {
+		t.Fatalf("after handshake ended: %+v, want released", st)
+	}
+}
