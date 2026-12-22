@@ -60,7 +60,10 @@ func (v *JobStateEnum) UnmarshalJSON(src []byte) error {
 		}
 	}
 
-	return fmt.Errorf("%+v is not a valid JobStateEnum", value)
+	// Forward compatibility: keep values added by a newer server
+	// instead of failing the whole response. Use IsValid() to detect them.
+	*v = enumTypeValue
+	return nil
 }
 
 // NewJobStateEnumFromValue returns a pointer to a valid JobStateEnum

@@ -54,7 +54,10 @@ func (v *BatchOperationStateEnum) UnmarshalJSON(src []byte) error {
 		}
 	}
 
-	return fmt.Errorf("%+v is not a valid BatchOperationStateEnum", value)
+	// Forward compatibility: keep values added by a newer server
+	// instead of failing the whole response. Use IsValid() to detect them.
+	*v = enumTypeValue
+	return nil
 }
 
 // NewBatchOperationStateEnumFromValue returns a pointer to a valid BatchOperationStateEnum

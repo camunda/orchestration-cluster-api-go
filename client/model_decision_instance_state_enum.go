@@ -48,7 +48,10 @@ func (v *DecisionInstanceStateEnum) UnmarshalJSON(src []byte) error {
 		}
 	}
 
-	return fmt.Errorf("%+v is not a valid DecisionInstanceStateEnum", value)
+	// Forward compatibility: keep values added by a newer server
+	// instead of failing the whole response. Use IsValid() to detect them.
+	*v = enumTypeValue
+	return nil
 }
 
 // NewDecisionInstanceStateEnumFromValue returns a pointer to a valid DecisionInstanceStateEnum

@@ -94,7 +94,10 @@ func (v *VariableHistoryItemVariableOperationTypeEnum) UnmarshalJSON(src []byte)
 		}
 	}
 
-	return fmt.Errorf("%+v is not a valid VariableHistoryItemVariableOperationTypeEnum", value)
+	// Forward compatibility: keep values added by a newer server
+	// instead of failing the whole response. Use IsValid() to detect them.
+	*v = enumTypeValue
+	return nil
 }
 
 // NewVariableHistoryItemVariableOperationTypeEnumFromValue returns a pointer to a valid VariableHistoryItemVariableOperationTypeEnum
