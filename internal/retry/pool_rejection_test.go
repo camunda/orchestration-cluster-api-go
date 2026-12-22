@@ -121,3 +121,72 @@ func TestPoolRejectedOrdinaryRequestFailsFast(t *testing.T) {
 		t.Fatalf("err = %v calls = %d, want one terminal rejection", err, rt.calls.Load())
 	}
 }
+
+// hookClock runs after each sleep, to simulate what happens during backoff.
+type hookClock struct {
+	steppingClock
+	after func(ctx context.Context)
+}
+
+func (c *hookClock) Sleep(ctx context.Context, d time.Duration) error {
+	c.now = c.now.Add(d)
+	if c.after != nil {
+		c.after(ctx)
+	}
+	return ctx.Err()
+}
+
+// A backoff that wakes past the lease deadline does not send again.
+func TestPoolRejectedJobCommandLateWakeNotResent(t *testing.T) {
+	clk := &hookClock{steppingClock: steppingClock{now: time.Unix(0, 0)}}
+	clk.after = func(context.Context) { clk.now = clk.now.Add(5 * time.Second) }
+	rt := &poolRejectRT{rejects: 1}
+	r := jobCommandReq(t, "http://example")
+	tr := poolRejectionTransport(rt, &clk.steppingClock)
+	tr.Clock = clk
+	r = r.WithContext(WithJobCommandPolicy(r.Context(), JobCommandPolicy{
+		Deadline: clk.now.Add(time.Second), Now: func() time.Time { return clk.now },
+	}))
+	_, err := tr.RoundTrip(r)
+	if !IsPoolRejected(err) || rt.calls.Load() != 1 {
+		t.Fatalf("err = %v calls = %d, want no send after a late wake", err, rt.calls.Load())
+	}
+}
+
+// A newer activation arriving during backoff stops an unfenced command.
+func TestPoolRejectedJobCommandSupersededDuringBackoffNotResent(t *testing.T) {
+	clk := &hookClock{steppingClock: steppingClock{now: time.Unix(0, 0)}}
+	var superseded atomic.Bool
+	clk.after = func(context.Context) { superseded.Store(true) }
+	rt := &poolRejectRT{rejects: 1}
+	r := jobCommandReq(t, "http://example")
+	tr := poolRejectionTransport(rt, &clk.steppingClock)
+	tr.Clock = clk
+	r = r.WithContext(WithJobCommandPolicy(r.Context(), JobCommandPolicy{
+		Deadline: clk.now.Add(time.Second), Now: func() time.Time { return clk.now },
+		Superseded: superseded.Load,
+	}))
+	_, err := tr.RoundTrip(r)
+	if !IsPoolRejected(err) || rt.calls.Load() != 1 {
+		t.Fatalf("err = %v calls = %d, want no send after supersession", err, rt.calls.Load())
+	}
+}
+
+// Cancellation during the pool-rejection backoff surfaces the context error.
+func TestPoolRejectedJobCommandCancelledDuringBackoff(t *testing.T) {
+	clk := &hookClock{steppingClock: steppingClock{now: time.Unix(0, 0)}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	clk.after = func(context.Context) { cancel() }
+	rt := &poolRejectRT{rejects: 1}
+	r := jobCommandReq(t, "http://example").WithContext(ctx)
+	tr := poolRejectionTransport(rt, &clk.steppingClock)
+	tr.Clock = clk
+	r = r.WithContext(WithJobCommandPolicy(r.Context(), JobCommandPolicy{
+		Deadline: clk.now.Add(time.Second), Now: func() time.Time { return clk.now },
+	}))
+	_, err := tr.RoundTrip(r)
+	if !errors.Is(err, context.Canceled) || IsPoolRejected(err) || rt.calls.Load() != 1 {
+		t.Fatalf("err = %v calls = %d, want context.Canceled", err, rt.calls.Load())
+	}
+}

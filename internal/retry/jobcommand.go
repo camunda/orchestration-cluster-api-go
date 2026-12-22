@@ -327,7 +327,12 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		// deadline, so a busy pool (a pending activation long poll, say)
 		// cannot drop a finished handler's command without sending it.
 		for rejected := 1; err != nil && IsPoolRejected(err) && ctx.Err() == nil; rejected++ {
-			if !t.retryPoolRejection(req, policy, leaseBound, stopAt, fenced, rejected) {
+			ok, werr := t.retryPoolRejection(req, policy, leaseBound, stopAt, fenced, rejected)
+			if werr != nil {
+				// Cancelled while waiting: the command was never sent.
+				return nil, werr
+			}
+			if !ok {
 				break
 			}
 			resp, err = t.base().RoundTrip(req)
@@ -417,17 +422,13 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 // (deadline - margin when the command is lease-bound); without one, or once a
 // newer activation of an unfenced command's job is known, it gives up.
 func (t *Transport) retryPoolRejection(req *http.Request, policy JobCommandPolicy, leaseBound bool, stopAt time.Time,
-	fenced bool, rejected int) bool {
+	fenced bool, rejected int) (bool, error) {
 	if !fenced && policy.superseded() {
-		return false
+		return false, nil
 	}
-	deadlineMs := 0
-	if policy.Now != nil && !policy.Deadline.IsZero() {
-		deadline := policy.Deadline
-		if leaseBound {
-			deadline = stopAt
-		}
-		deadlineMs = int(min(max(deadline.Sub(policy.Now()).Milliseconds(), 0), int64(math.MaxInt32)))
+	deadlineMs, ok := t.poolDeadlineMs(policy, leaseBound, stopAt)
+	if !ok {
+		return false, nil
 	}
 	maxMs := max(t.Cfg.MaxDelay.Milliseconds(), 1)
 	baseMs := t.Cfg.BaseDelay.Milliseconds()
@@ -436,19 +437,51 @@ func (t *Transport) retryPoolRejection(req *http.Request, policy JobCommandPolic
 	}
 	d := contract.PoolRejectionStep(contract.PoolCallJobCommand, min(rejected, contract.MaxAttemptCount), 0, deadlineMs, baseMs, maxMs)
 	if d.Action != contract.ActionRetry {
-		return false
+		return false, nil
+	}
+	if req.Body != nil && req.Body != http.NoBody && req.GetBody == nil {
+		return false, nil
+	}
+	if err := t.doSleep(req.Context(), t.jitter(time.Duration(d.Delay)*time.Millisecond)); err != nil {
+		return false, err
+	}
+	// Recheck after the wait: it may wake late, past the lease deadline, or
+	// a newer activation of an unfenced command's job may have arrived.
+	if !fenced && policy.superseded() {
+		return false, nil
+	}
+	if _, ok := t.poolDeadlineMs(policy, leaseBound, stopAt); !ok {
+		return false, nil
 	}
 	if req.Body != nil && req.Body != http.NoBody {
-		if req.GetBody == nil {
-			return false
-		}
 		body, err := req.GetBody()
 		if err != nil {
-			return false
+			return false, nil
+		}
+		if req.Body != nil {
+			_ = req.Body.Close()
 		}
 		req.Body = body
 	}
-	return t.doSleep(req.Context(), t.jitter(time.Duration(d.Delay)*time.Millisecond)) == nil
+	return true, nil
+}
+
+// poolDeadlineMs is the time left until the job's lease deadline in
+// milliseconds (0 when there is none); ok is false once a known deadline has
+// passed.
+func (t *Transport) poolDeadlineMs(policy JobCommandPolicy, leaseBound bool, stopAt time.Time) (int, bool) {
+	if policy.Now == nil || policy.Deadline.IsZero() {
+		return 0, true
+	}
+	deadline := policy.Deadline
+	if leaseBound {
+		deadline = stopAt
+	}
+	left := deadline.Sub(policy.Now()).Milliseconds()
+	if left <= 0 {
+		return 0, false
+	}
+	return int(min(left, int64(math.MaxInt32))), true
 }
 
 // peekBackoff is the largest delay the next attempt can wait, used to decide
