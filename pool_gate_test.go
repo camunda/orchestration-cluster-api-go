@@ -415,7 +415,7 @@ func TestPoolGateEarlyResponseDuringUploadIsServerTime(t *testing.T) {
 	_, hc := gateClient(t, PoolOverflowFailFast, 0, 2)
 	pr, pw := io.Pipe()
 	go func() { _, _ = pw.Write([]byte("x")) }() // first bytes, then the upload stalls
-	defer pw.Close()
+	defer func() { _ = pw.Close() }()
 	var got CallTiming
 	ctx := ContextWithCallTimingObserver(context.Background(), func(ct CallTiming) { got = ct })
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL, pr)
@@ -471,7 +471,7 @@ func TestPoolGateTLSStripsH2FromALPN(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GET over TLS: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(resp.Body)
 	if resp.ProtoMajor != 1 || string(body) != "HTTP/1.1" {
 		t.Fatalf("proto = %s, server saw %q; want HTTP/1.1", resp.Proto, body)
@@ -585,7 +585,7 @@ func TestPoolGateCanceledTLSHandshakeIsAborted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	accepted := make(chan net.Conn, 1)
 	go func() {
 		c, err := ln.Accept()
@@ -613,7 +613,7 @@ func TestPoolGateCanceledTLSHandshakeIsAborted(t *testing.T) {
 	if err := <-errc; err == nil {
 		t.Fatal("want canceled")
 	}
-	defer sc.Close()
+	defer func() { _ = sc.Close() }()
 	// The server sees the client drop the stalled handshake.
 	_ = sc.SetReadDeadline(time.Now().Add(2 * time.Second))
 	if _, err := io.Copy(io.Discard, sc); err != nil {
@@ -636,7 +636,7 @@ func TestPoolGateSetupHeldUntilGotConn(t *testing.T) {
 	d := &callDials{}
 	d.start()
 	c1, c2 := net.Pipe()
-	defer c2.Close()
+	defer func() { _ = c2.Close() }()
 	pc := &poolConn{Conn: c1, gate: g}
 	d.awaitSetup(pc, 0)
 	released := false
@@ -663,7 +663,7 @@ func TestPoolGateStalledSOCKSNegotiationHoldsUntilCallEnds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	accepted := make(chan net.Conn, 1)
 	go func() {
 		c, err := ln.Accept()
@@ -687,7 +687,7 @@ func TestPoolGateStalledSOCKSNegotiationHoldsUntilCallEnds(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("no connection")
 	}
-	defer sc.Close()
+	defer func() { _ = sc.Close() }()
 	time.Sleep(20 * time.Millisecond) // let the negotiation start
 	if _, err := g.acquire(context.Background()); !errors.Is(err, ErrTransportPoolFull) {
 		t.Fatalf("second call admitted during the SOCKS negotiation: %v", err)
@@ -720,12 +720,12 @@ func TestPoolGateAbandonedSetupThenStaleRedial(t *testing.T) {
 	_, e1, _ := d.dialStarted(func() {})
 	d.start()
 	a1, a2 := net.Pipe()
-	defer a2.Close()
+	defer func() { _ = a2.Close() }()
 	spec := &poolConn{Conn: a1, gate: g}
 	d.awaitSetup(spec, e1)
 	r1, r2 := net.Pipe()
-	defer r1.Close()
-	defer r2.Close()
+	defer func() { _ = r1.Close() }()
+	defer func() { _ = r2.Close() }()
 	d.gotConn(&poolConn{Conn: r1, gate: g}) // reused a socket that is stale
 	if !spec.closed.Load() {
 		t.Fatal("speculative socket in setup not closed")
@@ -737,7 +737,7 @@ func TestPoolGateAbandonedSetupThenStaleRedial(t *testing.T) {
 	}
 	d.start()
 	b1, b2 := net.Pipe()
-	defer b2.Close()
+	defer func() { _ = b2.Close() }()
 	repl := &poolConn{Conn: b1, gate: g}
 	d.awaitSetup(repl, e2)
 	d.gotConn(repl)
@@ -758,7 +758,7 @@ func TestPoolGateEndAbandonsDials(t *testing.T) {
 	d.start()
 	d.start()
 	c1, c2 := net.Pipe()
-	defer c2.Close()
+	defer func() { _ = c2.Close() }()
 	pc := &poolConn{Conn: c1, gate: g}
 	d.awaitSetup(pc, 0)
 	d.end()
@@ -776,7 +776,7 @@ func TestPoolGateEndAbandonsDials(t *testing.T) {
 		t.Fatal("dial started after the call ended")
 	}
 	late1, late2 := net.Pipe()
-	defer late2.Close()
+	defer func() { _ = late2.Close() }()
 	late := &poolConn{Conn: late1, gate: g}
 	d.start()
 	d.awaitSetup(late, 0)
@@ -800,12 +800,12 @@ func TestPoolGateReuseAbandonsSpeculativeDials(t *testing.T) {
 	d.start()
 	d.start() // a second dial, past TCP, in its handshake
 	c1, c2 := net.Pipe()
-	defer c2.Close()
+	defer func() { _ = c2.Close() }()
 	pending := &poolConn{Conn: c1, gate: g}
 	d.awaitSetup(pending, 0)
 	r1, r2 := net.Pipe()
-	defer r1.Close()
-	defer r2.Close()
+	defer func() { _ = r1.Close() }()
+	defer func() { _ = r2.Close() }()
 	d.gotConn(&poolConn{Conn: r1, gate: g}) // reused another call's socket
 	if !canceled {
 		t.Fatal("running speculative dial not canceled")
@@ -839,8 +839,8 @@ func TestPoolGateRedialAfterReuseIsAllowed(t *testing.T) {
 	}
 	d.start()
 	r1, r2 := net.Pipe()
-	defer r1.Close()
-	defer r2.Close()
+	defer func() { _ = r1.Close() }()
+	defer func() { _ = r2.Close() }()
 	d.gotConn(&poolConn{Conn: r1, gate: g}) // reused a stale socket
 	d.getConn()                             // net/http retries the acquisition
 	id, _, ok := d.dialStarted(func() {})
@@ -851,7 +851,7 @@ func TestPoolGateRedialAfterReuseIsAllowed(t *testing.T) {
 	// The abandoned acquisition's dial completes late: it is dropped.
 	d.dialEnded(oldID)
 	c1, c2 := net.Pipe()
-	defer c2.Close()
+	defer func() { _ = c2.Close() }()
 	late := &poolConn{Conn: c1, gate: g}
 	d.awaitSetup(late, oldEpoch)
 	if !late.closed.Load() {
@@ -882,9 +882,9 @@ func TestPoolGateAwaitHandshakeRacesReuse(t *testing.T) {
 		if !released {
 			t.Fatal("dial finisher skipped when reuse raced publication")
 		}
-		c2.Close()
-		r1.Close()
-		r2.Close()
+		_ = c2.Close()
+		_ = r1.Close()
+		_ = r2.Close()
 	}
 }
 
@@ -899,14 +899,14 @@ func TestPoolGateHandoffClaimsAnotherCallsSetupSocket(t *testing.T) {
 			a, b := &callDials{}, &callDials{}
 			a.start()
 			c1, c2 := net.Pipe()
-			defer c2.Close()
+			defer func() { _ = c2.Close() }()
 			pc := &poolConn{Conn: c1, gate: g}
 			a.awaitSetup(pc, 0)
 			b.gotConn(pc) // B obtains A's dialed socket
 			if abandon == "reuse" {
 				r1, r2 := net.Pipe()
-				defer r1.Close()
-				defer r2.Close()
+				defer func() { _ = r1.Close() }()
+				defer func() { _ = r2.Close() }()
 				a.gotConn(&poolConn{Conn: r1, gate: g})
 			} else {
 				a.end()
@@ -935,7 +935,7 @@ func TestPoolGateHandoffDuringAbandonKeepsSocket(t *testing.T) {
 		a := &callDials{}
 		a.start()
 		c1, c2 := net.Pipe()
-		defer c2.Close()
+		defer func() { _ = c2.Close() }()
 		pc := &poolConn{Conn: c1, gate: g}
 		a.awaitSetup(pc, 0)
 		// B's GotConn decided ownership, but has not claimed from A's setup
@@ -973,7 +973,7 @@ func TestPoolGateHandoffDuringAbandonKeepsSocket(t *testing.T) {
 				t.Fatal("A's admission hold leaked")
 			}
 			_ = pc.Close()
-			c2.Close()
+			_ = c2.Close()
 		}
 	})
 }
