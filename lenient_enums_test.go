@@ -40,3 +40,15 @@ func TestEnumFromValueStillValidates(t *testing.T) {
 		t.Fatal("constructor must reject unknown values")
 	}
 }
+
+// JSON null must not silently become "" in a bare enum; nullable wrappers still accept it.
+func TestResponseEnumRejectsNull(t *testing.T) {
+	s := camundaapi.PROCESSINSTANCESTATEENUM_ACTIVE
+	if err := json.Unmarshal([]byte(`null`), &s); err == nil {
+		t.Fatalf("null must fail for a bare enum, got %q", s)
+	}
+	var n camundaapi.NullableProcessInstanceStateEnum
+	if err := json.Unmarshal([]byte(`null`), &n); err != nil || n.Get() != nil {
+		t.Fatalf("nullable null: %v", err)
+	}
+}

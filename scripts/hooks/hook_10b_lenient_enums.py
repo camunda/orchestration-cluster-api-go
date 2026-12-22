@@ -44,6 +44,11 @@ def relax(text: str, names: set[str]) -> str:
         return (
             f"{i}// Forward compatibility: keep values added by a newer server\n"
             f"{i}// instead of failing the whole response. Use IsValid() to detect them.\n"
+            f"{i}// JSON null is not a value of a bare enum: reject it (nullable fields\n"
+            f"{i}// decode through their Nullable wrapper / pointer and never reach here).\n"
+            f"{i}if string(src) == \"null\" {{\n"
+            f"{i}\treturn fmt.Errorf(\"%+v is not a valid {m.group(1)}\", value)\n"
+            f"{i}}}\n"
             f"{i}*v = enumTypeValue\n{i}return nil\n"
         )
 
