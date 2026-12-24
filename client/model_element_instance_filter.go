@@ -23,7 +23,7 @@ type ElementInstanceFilter struct {
 	ProcessDefinitionId *ProcessDefinitionId `json:"processDefinitionId,omitempty" validate:"regexp=^[\\\\p{L}_][\\\\p{L}\\\\p{N}_\\\\-\\\\.]*$"`
 	// State of element instance as defined set of values.
 	State *ElementInstanceStateFilterProperty `json:"state,omitempty"`
-	// Type of element as defined set of values.
+	// Type of element as defined set of values. `SEQUENCE_FLOW` is deprecated and is never returned, because sequence flows are not element instances. Use `GET /v2/process-instances/{processInstanceKey}/sequence-flows` to get sequence flows.
 	Type *string `json:"type,omitempty"`
 	// The element ID for this element instance.
 	ElementId *ElementIdFilterProperty `json:"elementId,omitempty"`

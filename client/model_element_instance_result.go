@@ -32,7 +32,7 @@ type ElementInstanceResult struct {
 	ElementId ElementId `json:"elementId"`
 	// The element name for this element instance.
 	ElementName string `json:"elementName"`
-	// Type of element as defined set of values.
+	// Type of element as defined set of values. `SEQUENCE_FLOW` is deprecated and is never returned, because sequence flows are not element instances. Use `GET /v2/process-instances/{processInstanceKey}/sequence-flows` to get sequence flows.
 	Type string `json:"type"`
 	// State of element instance as defined set of values.
 	State ElementInstanceStateEnum `json:"state"`
