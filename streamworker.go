@@ -36,6 +36,18 @@ func (o *oauthPerRPC) GetRequestMetadata(ctx context.Context, _ ...string) (map[
 
 func (o *oauthPerRPC) RequireTransportSecurity() bool { return o.secure }
 
+// staticBearerPerRPC attaches a static bearer token to each gRPC call.
+type staticBearerPerRPC struct {
+	token  string
+	secure bool
+}
+
+func (s *staticBearerPerRPC) GetRequestMetadata(context.Context, ...string) (map[string]string, error) {
+	return map[string]string{"authorization": "Bearer " + s.token}, nil
+}
+
+func (s *staticBearerPerRPC) RequireTransportSecurity() bool { return s.secure }
+
 // grpcConn dials the Zeebe gRPC gateway using the client's transport-security and
 // auth configuration. Transport security is enabled when mTLS material is
 // configured or the REST address is https; otherwise the connection is plaintext.
@@ -69,6 +81,9 @@ func (c *CamundaClient) grpcConn() (*grpc.ClientConn, error) {
 			UserAgent:    userAgent(c.cfg),
 		}, c.clock)
 		opts = append(opts, grpc.WithPerRPCCredentials(&oauthPerRPC{ts: ts, secure: secure}))
+	}
+	if c.cfg.AuthStrategy == AuthBearer {
+		opts = append(opts, grpc.WithPerRPCCredentials(&staticBearerPerRPC{token: c.cfg.BearerToken, secure: secure}))
 	}
 	return grpc.NewClient(c.cfg.GrpcAddress, opts...)
 }
