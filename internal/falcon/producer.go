@@ -7,6 +7,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
 )
 
 // createAckTimeout bounds the wait for a create CommandResult before giving up.
@@ -75,7 +77,8 @@ type Producer struct {
 }
 
 // StartProducer connects a producer over the failover directory endpoints (≥1).
-func StartProducer(endpoints []string, d *Dialer) (*Producer, error) {
+// link is the kernel's link machine, in its probing phase.
+func StartProducer(endpoints []string, d *Dialer, link contract.FalconLink) (*Producer, error) {
 	p := &Producer{
 		creditCh:  make(chan struct{}),
 		pending:   map[uint64]chan ackResult{},
@@ -86,11 +89,11 @@ func StartProducer(endpoints []string, d *Dialer) (*Producer, error) {
 		onConnect:    func(*conn) {}, // each Welcome re-grants a fresh credit window
 		onDisconnect: p.onDisconnect,
 	}
-	link, err := startLink(endpoints, d, hooks)
+	sl, err := startLink(endpoints, d, hooks, link)
 	if err != nil {
 		return nil, err
 	}
-	p.link = link
+	p.link = sl
 	return p, nil
 }
 
@@ -99,6 +102,15 @@ func (p *Producer) Close() {
 	if p.link != nil {
 		p.link.close()
 	}
+}
+
+// GaveUp reports whether the link ended for good, and its final link state: the
+// caller creates over REST until the kernel says to probe again.
+func (p *Producer) GaveUp() (contract.FalconLink, bool) {
+	if !p.link.isDown() {
+		return contract.FalconLink{}, false
+	}
+	return p.link.state, true
 }
 
 func (p *Producer) addCredits(n int64) {
@@ -110,7 +122,7 @@ func (p *Producer) addCredits(n int64) {
 	close(old)
 }
 
-func (p *Producer) onFrame(raw []byte) {
+func (p *Producer) onFrame(raw []byte) bool {
 	var f struct {
 		Type              string          `json:"type"`
 		Corr              uint64          `json:"corr"`
@@ -122,7 +134,7 @@ func (p *Producer) onFrame(raw []byte) {
 		Variables         map[string]any  `json:"variables"`
 	}
 	if json.Unmarshal(raw, &f) != nil {
-		return
+		return false
 	}
 	switch f.Type {
 	case "welcome":
@@ -153,7 +165,10 @@ func (p *Producer) onFrame(raw []byte) {
 		if ch != nil {
 			ch <- awaitResult{completed: f.ProcessCompleted, variables: f.Variables}
 		}
+	default:
+		return false
 	}
+	return true
 }
 
 // onDisconnect resets the credit window (the next Welcome re-grants one) and fails
@@ -192,12 +207,16 @@ func (p *Producer) acquireCredit(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-p.link.down:
+			// No Welcome will grant credits again.
+			return fmt.Errorf("%w: %w", ErrNotSent, errLinkClosed)
 		case <-ch:
 		}
 	}
 }
 
-// Create starts a process instance over the command stream.
+// Create starts a process instance over the command stream. An error wrapping
+// ErrNotSent means nothing was sent, so the create may go over REST instead.
 func (p *Producer) Create(ctx context.Context, args CreateArgs) (*CreateOutcome, error) {
 	if err := p.acquireCredit(ctx); err != nil {
 		return nil, err
@@ -244,7 +263,7 @@ func (p *Producer) Create(ctx context.Context, args CreateArgs) (*CreateOutcome,
 		// The frame never left the client, so return the credit we reserved for it
 		// rather than leaking it until the next Welcome replenishes the window.
 		p.addCredits(1)
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrNotSent, err)
 	}
 
 	ack, err := p.awaitAck(ctx, ackCh)
@@ -256,7 +275,9 @@ func (p *Producer) Create(ctx context.Context, args CreateArgs) (*CreateOutcome,
 		p.mu.Lock()
 		delete(p.awaitPend, corr)
 		p.mu.Unlock()
-		return nil, &RemoteError{Status: ack.status, Body: bodyString(ack.body)}
+		// A create answers to its caller, never to the HTTP gate.
+		route := contract.MapFrame(contract.FrameCreateResult, ack.status)
+		return nil, &RemoteError{Status: route.Status, Body: bodyString(ack.body)}
 	}
 
 	outcome := &CreateOutcome{Body: ack.body}

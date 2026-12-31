@@ -66,19 +66,22 @@ type CamundaClient struct {
 	activations *sync.Map
 
 	// FALCON (nanobpmn command-stream) state, lazily resolved and shared for the
-	// client's lifetime. falconMu guards a probe that caches a definitive result
-	// (nano detected, or confirmed stock) but retries after a transient failure;
-	// falconProdOnce builds the shared create producer on first stream create.
+	// client's lifetime. falconMu guards it. falconLink is the kernel's link
+	// machine for gateway discovery: up once a nano gateway is detected,
+	// rest-only for good against stock Camunda, and rest-only until the kernel
+	// probes again after a transient failure.
 	falconMu            sync.Mutex
-	falconResolved      bool
+	falconLink          contract.FalconLink
 	falconProbeDone     chan struct{} // non-nil while a probe is in flight; closed when it ends
 	falconProbeCanceled bool          // last probe failed because the prober's own ctx ended
-	falconLastProbe     time.Time
 	falconCapsV         *falcon.Caps
 	falconDialer        *falcon.Dialer
-	falconProdOnce      sync.Once
-	falconProd          *falcon.Producer
-	falconProdErr       error
+	// falconProd is the shared create producer, and falconProdLink its link
+	// machine while there is none. falconProdMu guards both.
+	falconProdMu      sync.Mutex
+	falconProd        *falcon.Producer
+	falconProdLink    contract.FalconLink
+	falconProdProbing bool // a re-probe is in flight; creates use REST meanwhile
 }
 
 // New resolves configuration from environment variables and options, then builds
@@ -150,7 +153,7 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 	// The limiter's wait is real time, like the pool's.
 	limiter := backpressure.NewInitiationLimiter(cfg.InitiationLimit.MaxInFlight, cfg.InitiationLimit.Block, cfg.InitiationLimit.MaxWait, LiveClock{})
 	// The client is built after the transport chain, which logs through it.
-	cc := &CamundaClient{logger: diag.New(logLevel(cfg.LogLevel), logOutput, clk), traceScope: retry.NewScope(), activations: new(sync.Map), auth: newAuthGate(clk)}
+	cc := &CamundaClient{logger: diag.New(logLevel(cfg.LogLevel), logOutput, clk), traceScope: retry.NewScope(), falconLink: contract.NewDefaultFalconLink(), falconProdLink: contract.NewDefaultFalconLink(), activations: new(sync.Map), auth: newAuthGate(clk)}
 	if cfg.HTTPClient == nil && cfg.Transport == nil {
 		// A custom HTTP client or transport bypasses SDK TLS setup for REST.
 		// The gRPC stream worker still dials with the SDK TLS material, so

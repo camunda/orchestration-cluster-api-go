@@ -836,13 +836,26 @@ Failures fall into two classes:
   sent (connect refused, DNS, TLS handshake). Always retried.
 - **unknown**: `502`, `504`, a read timeout, or a connection reset after the
   request was sent. The command may have been applied. Any other `5xx`
-  except `503` (e.g. `500`) also counts as unknown and is retried the same way,
-  over REST, the gRPC stream and FALCON alike.
+  except `503` (e.g. `500`) also counts as unknown and is treated the same way,
+  whatever the transport.
   A response whose body cannot be read (truncated or reset), whatever its
   status, is unknown too: the error is returned as a `*camunda.ResponseBodyError`
   (which also matches `*camunda.APIError` for its status) and is attributed to the
   command, never to the handler, so it neither fails the job nor uses up its
   retries.
+
+**A job delivered over FALCON** has a stricter rule: the command that settles it
+is retried only after a not-applied failure. An unknown outcome is final: the
+worker logs one warning, frees the slot and never resends the command, on any
+transport, leased or not. The command is sent once over the stream; if it was not
+sent, or was answered `429` or `503`, it goes to REST and is retried there.
+
+> **Behaviour change (11.0.0-alpha):** earlier versions resent a FALCON job's
+> `completeJob`, and a leased `failJob` / `throwError`, after an unknown outcome
+> (https://github.com/camunda/orchestration-cluster-api-go/issues/479).
+
+Every other job command, whether the REST or gRPC worker sends it or you do,
+follows this table:
 
 | Command | Lease token present | No lease token |
 | --- | --- | --- |
@@ -914,7 +927,7 @@ the case under at-least-once delivery.
 `WithJobCommandRetry(camunda.JobCommandRetryConfig{...})` (client),
 `CAMUNDA_JOB_COMMAND_RETRY_UNFENCED` / `CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS`
 (environment), and `WithWorkerJobCommandRetry` / `WithStreamJobCommandRetry` (per
-worker) set `UnfencedFailAndError`:
+worker) set `UnfencedFailAndError` (it does not lift the FALCON rule above):
 
 - `off` (default, `camunda.UnfencedRetryOff`): never retry them after an unknown
   outcome.

@@ -195,7 +195,8 @@ func waitStartup(ctx context.Context, clock Clock, d time.Duration) error {
 // When the gateway advertises the FALCON command stream (a nanobpmn gateway) and
 // FALCON is enabled, jobs are pushed over a WebSocket subscription instead of
 // REST long-polling. If the subscription cannot be established (e.g. a proxy
-// blocks WebSockets) the worker transparently falls back to REST polling.
+// blocks WebSockets), or is lost and cannot be restored, the worker transparently
+// falls back to REST polling, and tries the stream again from time to time.
 func (w *JobWorker) Run(ctx context.Context) error {
 	if w.jobCmdErr != nil {
 		return w.jobCmdErr
@@ -203,55 +204,158 @@ func (w *JobWorker) Run(ctx context.Context) error {
 	if err := waitStartup(ctx, w.client.clock, w.startupDelay); err != nil {
 		return err
 	}
-	if caps := w.client.falconCaps(ctx); caps != nil {
-		if err := w.runFalcon(ctx, caps); err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			w.client.logger.Warn("falcon subscribe failed; falling back to REST job polling",
-				"type", w.jobType, "error", err)
-		} else {
-			return ctx.Err()
-		}
-	}
-	if w.client.cfg.FalconEnabled() && ctx.Err() == nil {
+	r := &workerRun{w: w, link: contract.NewDefaultFalconLink(),
+		gate: newSlotGate(w.maxConcurrent, w.client.cfg.BackpressureProfile == ProfileLegacy),
+		poll: contract.NewPoll(pollIntervalMs(w.pollInterval),
+			int(activationRetryBase.Milliseconds()), int(activationRetryMax.Milliseconds()))}
+	caps := w.client.falconCaps(ctx)
+	if caps == nil && w.client.cfg.FalconEnabled() && ctx.Err() == nil {
 		w.client.logger.Info("falcon enabled but command stream not in use; worker using REST job polling",
 			"type", w.jobType)
 	}
-	return w.runRESTPoll(ctx)
+	for ctx.Err() == nil {
+		if caps == nil {
+			r.stepLink(w.client.falconRejection())
+		} else if err := r.runFalcon(ctx, caps); err != nil {
+			r.stepLink(contract.LinkProbeRejected)
+			w.client.logger.Warn("falcon subscribe failed; falling back to REST job polling",
+				"type", w.jobType, "error", err)
+		}
+		if ctx.Err() != nil {
+			break
+		}
+		// Returns when the kernel probes the stream again, or ctx ends.
+		r.runRESTPoll(ctx)
+		if ctx.Err() == nil {
+			caps = w.client.refreshFalconCaps(ctx)
+		}
+	}
+	r.gate.stop()
+	r.wg.Wait()
+	r.closeStream()
+	return ctx.Err()
 }
 
-// runFalcon subscribes to the command stream and dispatches pushed jobs. It
-// returns nil once ctx is canceled (graceful stop) or a non-nil error if the
-// initial subscribe fails, so Run can fall back to REST polling.
-func (w *JobWorker) runFalcon(ctx context.Context, caps *falcon.Caps) error {
+// workerRun is the state of one Run, shared by its transports: a worker that
+// changes transport keeps its slots, its running handlers and its poll backoff.
+type workerRun struct {
+	w    *JobWorker
+	gate *slotGate
+	wg   sync.WaitGroup
+	// poll is the kernel poll machine (contract.PollState): it decides every
+	// wait between activations. The worker only classifies the response.
+	poll contract.PollState
+	// link is the kernel's FALCON link machine: it decides when the worker
+	// uses the stream, when it gives it up, and when it probes it again.
+	link contract.FalconLink
+
+	// mu guards the current subscription. A slot freed while one is live is
+	// returned to it as a delivery credit, whichever transport activated the
+	// job; owed counts those freed while it is being established.
+	mu   sync.Mutex
+	sw   *falcon.StreamWorker
+	owed int64
+}
+
+func (r *workerRun) stepLink(ev contract.LinkEvent) contract.LinkOutput {
+	out, next := r.link.Step(ev, falcon.LinkNowMs(r.w.client.clock))
+	r.link = next
+	return out
+}
+
+// dispatch runs handle for a job whose slot is already reserved.
+func (r *workerRun) dispatch(untrack func(), handle func()) {
+	r.wg.Add(1)
+	go func() {
+		defer r.wg.Done()
+		defer r.release()
+		defer untrack()
+		handle()
+	}()
+}
+
+// release frees a slot, then returns the delivery credit it occupied.
+func (r *workerRun) release() {
+	r.mu.Lock()
+	r.gate.release()
+	sw := r.sw
+	if sw == nil {
+		r.owed++
+	}
+	r.mu.Unlock()
+	if sw != nil {
+		sw.Replenish(1)
+	}
+}
+
+func (r *workerRun) closeStream() {
+	r.mu.Lock()
+	sw := r.sw
+	r.sw = nil
+	r.mu.Unlock()
+	if sw != nil {
+		sw.Close()
+	}
+}
+
+// subscribe establishes the job subscription. Jobs still running from an earlier
+// transport keep their part of the credit window.
+func (r *workerRun) subscribe(caps *falcon.Caps) (*falcon.StreamWorker, error) {
+	w := r.w
+	r.mu.Lock()
+	held := r.gate.inFlight()
+	r.owed = 0
+	r.mu.Unlock()
 	sw, err := falcon.Subscribe(caps.Endpoints, w.client.falconDialer, falcon.SubscribeArgs{
 		JobType:        w.jobType,
 		JobCredits:     int64(w.maxConcurrent),
+		Held:           int64(held),
 		FetchVariables: w.fetchVariables,
 		TimeoutMs:      w.timeout.Milliseconds(),
 		Worker:         w.name,
 		TenantIDs:      w.tenantIDs,
+		Link:           r.link,
+		OnActivation: func(route contract.FrameRoute) {
+			w.client.bp.RouteOutcome(route.Class, route.Status)
+		},
 	})
+	if err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	r.sw = sw
+	owed := r.owed
+	r.mu.Unlock()
+	if owed > 0 {
+		sw.Replenish(owed)
+	}
+	return sw, nil
+}
+
+// runFalcon subscribes to the command stream and dispatches pushed jobs. It
+// returns nil once ctx is canceled or the kernel gave the link up (r.link then
+// says when to probe again), or a non-nil error if the initial subscribe fails.
+func (r *workerRun) runFalcon(ctx context.Context, caps *falcon.Caps) error {
+	w := r.w
+	sw, err := r.subscribe(caps)
 	if err != nil {
 		return err
 	}
-	defer sw.Close()
-
-	// slots bounds in-flight jobs plus unacknowledged job commands by
+	// The gate bounds in-flight jobs plus unacknowledged job commands by
 	// maxConcurrent: a slot (and the job's delivery credit) is returned only
 	// once the job's command is settled by its commandResult.
-	slots := make(chan struct{}, max(w.maxConcurrent, 1))
-	var wg sync.WaitGroup
 	for ctx.Err() == nil {
-		select {
-		case slots <- struct{}{}:
-		case <-ctx.Done():
-			continue
-		}
+		// Read before NextJob, so a job pushed just before the end is not missed.
+		link, gaveUp := sw.GaveUp()
 		raw, ok := sw.NextJob(ctx, 500*time.Millisecond)
 		if !ok {
-			<-slots
+			if gaveUp {
+				r.link = link
+				r.closeStream()
+				w.client.logger.Info("falcon link given up; worker using REST job polling",
+					"type", w.jobType, "failures", link.MaxFailures, "reprobeMs", link.ReprobeMs)
+				return nil
+			}
 			continue
 		}
 		var ajr camundaapi.ActivatedJobResult
@@ -260,23 +364,19 @@ func (w *JobWorker) runFalcon(ctx context.Context, caps *falcon.Caps) error {
 			// replenish the consumed credit, and skip rather than losing the slot
 			// silently. The raw payload is omitted as it may be large or sensitive.
 			w.client.logger.Warn("falcon: skipping undecodable job frame", "type", w.jobType, "error", err)
-			<-slots
 			sw.Replenish(1)
 			continue
 		}
 		job := newRESTJob(ajr, w.client.clock)
 		untrack := w.client.trackActivation(job)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			defer untrack()
-			w.handleFalcon(ctx, sw, job)
-			// Settled: free the slot, then return the job's delivery credit.
-			<-slots
-			sw.Replenish(1)
-		}()
+		for r.gate.acquire(1) == 0 {
+			if r.gate.wait(ctx) != nil {
+				untrack()
+				return nil
+			}
+		}
+		r.dispatch(untrack, func() { w.handleFalcon(ctx, sw, job) })
 	}
-	wg.Wait()
 	return nil
 }
 
@@ -287,130 +387,20 @@ const falconJobResultUnsupported = "Job results (user task corrections/denial, a
 
 // handleFalcon runs the handler and acknowledges the job over the command
 // stream. It returns once the acknowledgement is settled by its commandResult
-// (or its retries end); the caller then frees the slot and replenishes one
-// delivery credit. Job commands follow the same retry rule as the REST and
-// gRPC paths: a lost link or a missing ack is an unknown outcome, never success.
+// or its REST fallback ends; the caller then frees the slot and replenishes one
+// delivery credit. A lost link or a missing ack is an unknown outcome, never
+// success, and is not resent.
 //
 // The command stream's completeJob frame has no result field, so a completion
 // carrying a job result fails the job instead. Completing it without the result
 // would be wrong, not just lossy: it would approve a task the handler denied.
 func (w *JobWorker) handleFalcon(ctx context.Context, sw *falcon.StreamWorker, job *Job) {
 	vars, err := w.client.invokeHandler(ctx, w.handler, job, w.jobCmd)
-	if jce, ok := ownJobCommandErr(err, job); ok {
-		w.client.logOwnJobCommandErr(job, jce)
-		return
-	}
 	// As on REST: acknowledge even while the worker shuts down, bounded by its
 	// own timeout.
 	ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), commandAckTimeout)
 	defer cancel()
 	_ = w.client.falconAck(ackCtx, sw, job, vars, err, w.jobCmd)
-}
-
-// falconAck sends the job's terminal command over the command stream under the
-// job-command retry rule and returns its settled error (nil on success).
-func (c *CamundaClient) falconAck(ctx context.Context, sw *falcon.StreamWorker, job *Job, vars map[string]any,
-	handlerErr error, jc JobCommandRetryConfig) error {
-	run := func(command string, send func(context.Context) error) error {
-		// Split the ack deadline only when the loop may retry an unknown
-		// outcome; otherwise one attempt keeps the whole budget.
-		splits := job.leaseToken != "" || command == "completeJob" ||
-			(jc.UnfencedFailAndError == UnfencedRetryWithinLease && !job.deadline.IsZero())
-		return c.runJobCommandLoop(ctx, job, command, jc, c.falconAttemptBudget(send, splits), falconAttemptClass)
-	}
-	if handlerErr == nil && job.result != nil {
-		c.logger.Error("job result not sent: "+falconJobResultUnsupported, "job", job.Key())
-		return run("failJob", func(ctx context.Context) error {
-			return sw.Fail(ctx, job.Key(), max(job.Retries()-1, 0), falconJobResultUnsupported, falcon.FailOptions{})
-		})
-	}
-	if handlerErr != nil {
-		if bpmn := handlerBpmnError(handlerErr); bpmn != nil {
-			return run("throwError", func(ctx context.Context) error {
-				return sw.ThrowError(ctx, job.Key(), bpmn.Code, bpmn.Message, bpmn.Variables)
-			})
-		}
-		f := asJobFailure(handlerErr)
-		if len(f.Variables) > 0 {
-			// The FALCON FailJob frame has no variables field
-			// (https://github.com/nanobpm/nano-bpm/issues/2614), so fail the
-			// job over REST, which carries the whole failure, rather than send
-			// a partial command that drops the handler's variables.
-			// Use the REST job-command policy, as restAck does, so REST
-			// rejections are classified by the REST classifier rather than
-			// treated as unknown command-stream outcomes.
-			policy := c.jobCommandPolicy(job, jc)
-			err := c.restFailJob(retry.WithJobCommandPolicy(ctx, policy), job, handlerErr)
-			if err != nil {
-				c.logJobCommandFailure("failJob", job.Key(),
-					aggregateOutcome(classifyRESTJobCommandErr(err), policy.Result.Unknown), policy.Result.Attempts, err)
-			}
-			return err
-		}
-		return run("failJob", func(ctx context.Context) error {
-			return sw.Fail(ctx, job.Key(), f.failRetries(job), f.errorMessage(),
-				falcon.FailOptions{RetryBackOffMs: f.retryBackOffMillis()})
-		})
-	}
-	var businessID *string
-	if job.businessID != nil {
-		bid := string(*job.businessID)
-		businessID = &bid
-	}
-	return run("completeJob", func(ctx context.Context) error {
-		return sw.Complete(ctx, job.Key(), vars, businessID)
-	})
-}
-
-// falconAttemptClass classifies a failed command-stream job-command attempt
-// with the single job-command classifier, as the REST path does.
-// falconAttemptBudget splits the remaining ack deadline across the attempts
-// left, so a missing commandResult on one attempt cannot use up the whole
-// budget and leave nothing for the retry an unknown outcome calls for.
-//
-// The budget is I/O time measured against a real-time context deadline, so it
-// uses wall-clock time, never the injected engine clock.
-func (c *CamundaClient) falconAttemptBudget(send func(context.Context) error, split bool) func(context.Context) error {
-	maxAttempts := max(c.cmdRetry.MaxAttempts, 1)
-	sent := 0
-	return func(ctx context.Context) error {
-		left := max(maxAttempts-sent, 1)
-		sent++
-		dl, ok := ctx.Deadline()
-		if !split || !ok || left == 1 {
-			return send(ctx)
-		}
-		per := dl.Sub(LiveClock{}.Now()) / time.Duration(left)
-		if per <= 0 {
-			return send(ctx)
-		}
-		actx, cancel := context.WithTimeout(ctx, per)
-		defer cancel()
-		return send(actx)
-	}
-}
-
-func falconAttemptClass(err error) attemptClass {
-	var ce *falcon.CommandError
-	switch {
-	case errors.As(err, &ce):
-		ac := attemptClass{outcome: classifyRESTJobCommandStatus(ce.Status)}
-		// As on REST (contract.IsJobCommandOutcomeUnknown), every unknown 5xx
-		// (500, 501, 502, 504, 505…) follows the unknown-outcome retry rule.
-		switch retry.Classify(retry.Evidence{Status: ce.Status}) {
-		case retry.OutcomeNotApplied:
-			ac.notApplied = true
-		case retry.OutcomeRejected:
-			if ce.Status == http.StatusNotFound || ce.Status == http.StatusConflict {
-				ac.settledStatus = ce.Status
-			}
-		}
-		return ac
-	case errors.Is(err, falcon.ErrNotSent):
-		return attemptClass{outcome: jobCommandFailed, notApplied: true}
-	}
-	// Sent, but no commandResult: link lost, ack timeout or cancellation.
-	return attemptClass{outcome: jobCommandUnknown, canceled: errors.Is(err, context.Canceled)}
 }
 
 // slotGate is the worker's adapter around the contract kernel's slot machine
@@ -534,6 +524,13 @@ func (g *slotGate) release() {
 	}
 }
 
+// inFlight returns the number of reserved slots.
+func (g *slotGate) inFlight() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.slots.InFlight
+}
+
 // setEager switches wake-on-any-release on or off (see eager).
 func (g *slotGate) setEager(on bool) {
 	g.mu.Lock()
@@ -587,9 +584,8 @@ func dropExpired(jobs []queuedJob, now time.Time) []queuedJob {
 // interval paces empty successful polls only. Failed activations back off by
 // the kernel RetryDelay (activationRetryBase doubling to activationRetryMax),
 // floored at pollInterval.
-func (w *JobWorker) runRESTPoll(ctx context.Context) error {
-	gate := newSlotGate(w.maxConcurrent, w.client.cfg.BackpressureProfile == ProfileLegacy)
-	var wg sync.WaitGroup
+func (r *workerRun) runRESTPoll(ctx context.Context) {
+	w, gate := r.w, r.gate
 	// overflow holds jobs the broker returned beyond the requested batch. They
 	// are dispatched only once a slot is reserved for each, so every running
 	// handler stays accounted for, and no new activation happens meanwhile.
@@ -598,19 +594,14 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 	var overflow []queuedJob
 
 	dispatch := func(q queuedJob) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			defer gate.release()
-			defer q.untrack()
-			w.handle(ctx, q.job)
-		}()
+		r.dispatch(q.untrack, func() { w.handle(ctx, q.job) })
 	}
+	defer func() {
+		for _, q := range overflow {
+			q.untrack()
+		}
+	}()
 
-	// poll is the kernel poll machine (contract.PollState): it decides every
-	// wait between activations. The worker only classifies the response.
-	poll := contract.NewPoll(pollIntervalMs(w.pollInterval),
-		int(activationRetryBase.Milliseconds()), int(activationRetryMax.Milliseconds()))
 	for ctx.Err() == nil {
 		if len(overflow) > 0 {
 			overflow = dropExpired(overflow, w.client.clock.Now())
@@ -633,20 +624,20 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 			continue
 		}
 
+		if r.stepLink(contract.LinkTick).Action == contract.LinkActionDial {
+			return
+		}
+
 		free := gate.free()
 		if free <= 0 {
-			if err := gate.wait(ctx); err != nil {
-				break
-			}
+			r.waitForSlot(ctx)
 			continue
 		}
 
 		// activate.auth-backoff: while the client is rejected, only one
 		// probe per kernel window goes out across all its workers.
 		if allowed, wait, cleared := w.client.auth.probe(); !allowed {
-			if err := sleepAuth(ctx, w.client.clock, cleared, wait, 0); err != nil {
-				break
-			}
+			_ = sleepAuth(ctx, w.client.clock, cleared, wait, 0)
 			continue
 		}
 
@@ -657,24 +648,22 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 				break
 			}
 			class := classifyActivationError(err)
-			out, next := poll.Step(contract.PollActivateError, 0, class, 0)
-			poll = next
+			out, next := r.poll.Step(contract.PollActivateError, 0, class, 0)
+			r.poll = next
 			wait := pollWait(w.client.random, out)
 			var authWait time.Duration
 			var cleared <-chan struct{}
 			if class == contract.ErrAuth {
 				authWait, cleared = w.client.auth.rejected()
 			}
-			w.client.logger.Warn("activate jobs failed", "type", w.jobType, "error", err, "attempt", poll.Streak)
-			if err := sleepAuth(ctx, w.client.clock, cleared, authWait, wait); err != nil {
-				break
-			}
+			w.client.logger.Warn("activate jobs failed", "type", w.jobType, "error", err, "attempt", r.poll.Streak)
+			_ = sleepAuth(ctx, w.client.clock, cleared, authWait, wait)
 			continue
 		}
 		// activate.backoff-reset: any successful activation, with or
 		// without jobs, resets the streak.
-		out, next := poll.Step(contract.PollActivateOk, len(jobs), contract.ErrTransient, 0)
-		poll = next
+		out, next := r.poll.Step(contract.PollActivateOk, len(jobs), contract.ErrTransient, 0)
+		r.poll = next
 
 		// Register the whole batch before dispatching any of it.
 		batch := make([]queuedJob, len(jobs))
@@ -689,18 +678,27 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 		overflow = append(overflow, batch[taken:]...)
 
 		if !out.Ready {
-			if err := sleepCtx(ctx, w.client.clock, pollWait(w.client.random, out)); err != nil {
-				break
-			}
+			_ = sleepCtx(ctx, w.client.clock, pollWait(w.client.random, out))
 		}
 	}
+}
 
-	for _, q := range overflow {
-		q.untrack()
+// waitForSlot waits until the gate signals a free slot, ctx ends, or the
+// kernel's link machine is due to probe the stream again: busy handlers must not
+// hold that back.
+func (r *workerRun) waitForSlot(ctx context.Context) {
+	wctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if r.link.Supported && r.link.ReprobeMs > 0 {
+		clock := r.w.client.clock
+		left := max(r.link.ReprobeMs-(falcon.LinkNowMs(clock)-r.link.SinceMs), 1)
+		go func() {
+			if clock.Sleep(wctx, time.Duration(left)*time.Millisecond) == nil {
+				cancel()
+			}
+		}()
 	}
-	gate.stop()
-	wg.Wait()
-	return ctx.Err()
+	_ = r.gate.wait(wctx)
 }
 
 // toTenantIDs brands a slice of plain tenant-id strings as []camundaapi.TenantId for
@@ -893,31 +891,11 @@ func (w *JobWorker) handle(ctx context.Context, job *Job) {
 // handlerErr is the handler's own error. An error from the job command itself
 // (including its retries) is only logged: it never leads to failJob.
 func (c *CamundaClient) restAck(ctx context.Context, job *Job, vars map[string]any, handlerErr error, jc JobCommandRetryConfig) {
-	if jce, ok := ownJobCommandErr(handlerErr, job); ok {
-		c.logOwnJobCommandErr(job, jce)
-		return
-	}
 	var result *JobResult
 	if handlerErr == nil {
 		result, handlerErr = completionResult(job, vars)
 	}
-	policy := c.jobCommandPolicy(job, jc)
-	ctx = retry.WithJobCommandPolicy(ctx, policy)
-	var command string
-	var err error
-	if handlerErr != nil {
-		if bpmn := handlerBpmnError(handlerErr); bpmn != nil {
-			command, err = "throwError", c.restThrowError(ctx, job, bpmn)
-		} else {
-			command, err = "failJob", c.restFailJob(ctx, job, handlerErr)
-		}
-	} else {
-		command, err = "completeJob", c.restCompleteJob(ctx, job, vars, result)
-	}
-	if err != nil {
-		c.logJobCommandFailure(command, job.Key(),
-			aggregateOutcome(classifyRESTJobCommandErr(err), policy.Result.Unknown), policy.Result.Attempts, err)
-	}
+	_ = c.restSettle(ctx, job, c.decideHandler(job, handlerErr), vars, result, jc, nil)
 }
 
 // logOwnJobCommandErr logs a handler error that came from the handler's own

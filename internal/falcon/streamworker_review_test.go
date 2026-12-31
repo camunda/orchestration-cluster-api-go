@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
 )
 
 // A reconnect must subscribe with only the window not held by jobs pushed on
@@ -30,7 +32,7 @@ func TestSubscribeReconnectGrantsOnlyRemainingCredits(t *testing.T) {
 		}
 		<-ctx.Done()
 	})
-	w, err := Subscribe(eps, d, SubscribeArgs{JobType: "x", JobCredits: 5})
+	w, err := Subscribe(eps, d, SubscribeArgs{Link: contract.NewDefaultFalconLink(), JobType: "x", JobCredits: 5})
 	if err != nil {
 		t.Fatalf("Subscribe: %v", err)
 	}
@@ -85,7 +87,7 @@ func TestSendOnRejectsAlreadyCanceledContext(t *testing.T) {
 }
 
 func TestReplenishWithoutSubscribedSocketDefersToSnapshot(t *testing.T) {
-	w := &StreamWorker{jobType: "t"}
+	w := &StreamWorker{credits: 5, jobType: "t"}
 	w.outstanding.Store(2)
 	// Returned before the new socket subscribed: no jobCredits frame may go
 	// out (the subscribe snapshot will include it).

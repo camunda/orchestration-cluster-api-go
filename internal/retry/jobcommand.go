@@ -59,6 +59,15 @@ type JobCommandPolicy struct {
 	// deadline or supersession state. A command whose sending client cannot be
 	// determined does not inherit a scoped policy either.
 	Scope uint64
+	// UnknownIsFinal is set for the command that settles a job delivered over
+	// FALCON: an unknown outcome is never resent, on any transport. Every other
+	// command follows the job-command retry rule (contract.Step).
+	UnknownIsFinal bool
+	// FirstStatus, when non-zero, is the answer the command already got on
+	// another transport (a FALCON commandResult), with its body in FirstBody.
+	// It stands for the first attempt, so nothing is sent for that one.
+	FirstStatus int
+	FirstBody   string
 }
 
 // JobCommandResult records the attempts of one job command.
@@ -108,6 +117,36 @@ func (p JobCommandPolicy) appliesTo(req *http.Request, jobKey string) bool {
 		}
 	}
 	return true
+}
+
+// lease is the kernel's lease state of the job's activation after delay: lost
+// once a newer activation is known or, when bound is set, once the lease cutoff
+// (deadline - margin) has been reached.
+func (p JobCommandPolicy) lease(bound bool, delay time.Duration) contract.Lease {
+	l := contract.LeaseHeld
+	if p.superseded() {
+		return l.Expire()
+	}
+	if stopAt, ok := p.leaseDeadline(); bound && ok && !p.Now().Add(delay).Before(stopAt) {
+		return l.Expire()
+	}
+	return l
+}
+
+// MayRetry reports whether a command may be sent again after delay; unknown is
+// set once an attempt may have been applied. In within-lease mode every retry of
+// an unfenced failure/error is bounded by the lease cutoff: another worker may
+// hold the job after it. After an unknown outcome such a command is retried only
+// in that mode, and only while no newer activation is known.
+func (p JobCommandPolicy) MayRetry(command contract.Command, fenced, unknown bool, delay time.Duration) bool {
+	if fenced || command == contract.CommandComplete {
+		return true
+	}
+	stopAt, bound := p.leaseDeadline()
+	if unknown {
+		return bound && p.lease(true, delay).MaySettle()
+	}
+	return !bound || p.Now().Add(delay).Before(stopAt)
 }
 
 // superseded reports whether a newer activation of the job is known.
@@ -174,6 +213,17 @@ func settledResponse(req *http.Request) *http.Response {
 	}
 }
 
+// firstAnswer is the answer p.FirstStatus stands for, as a response to req.
+func firstAnswer(req *http.Request, p JobCommandPolicy) *http.Response {
+	closeRequestBody(req)
+	resp := settledResponse(req)
+	resp.StatusCode = p.FirstStatus
+	resp.Status = fmt.Sprintf("%d %s", p.FirstStatus, http.StatusText(p.FirstStatus))
+	resp.Body = io.NopCloser(strings.NewReader(p.FirstBody))
+	resp.ContentLength = int64(len(p.FirstBody))
+	return resp
+}
+
 // jobCommandRoundTrip applies the job-command retry rule.
 func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.Response, err error) {
 	ctx := req.Context()
@@ -219,7 +269,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		if retryUnknown {
 			return true
 		}
-		return withinLease && !policy.superseded() && policy.Now().Add(delay).Before(stopAt)
+		return withinLease && policy.lease(true, delay).MaySettle()
 	}
 
 	// pastCutoff reports whether an unfenced fail/error retry may no longer be
@@ -240,7 +290,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	}
 
 	if prior != nil && !fenced && req.Body != nil && req.Body != http.NoBody &&
-		(policy.superseded() || (leaseBound && !policy.Now().Before(stopAt))) {
+		!policy.lease(leaseBound, 0).MaySettle() {
 		// Every hop of an unfenced command re-checks the lease cutoff and the
 		// activation before it is sent: once a newer activation exists (or the
 		// lease cutoff has passed) the stale command could act on it, whatever
@@ -278,16 +328,23 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	case "error":
 		command = contract.CommandThrow
 	}
-	// step asks the kernel whether this attempt is retried. The adapter
+	// mayResend asks the kernel whether this attempt is retried. The adapter
 	// supplies what the kernel cannot see: whether the request was sent, an
 	// unknown outcome already recorded (result.Unknown, or a truncated body),
 	// and the lease clock as withinCutoff.
-	step := func(attempt, status int, sent, sawUnknown bool) contract.Decision {
+	// The settle machine then says whether the command may still go out.
+	settle := NewSettlement(policy.UnknownIsFinal)
+	mayResend := func(attempt, status int, sent, sawUnknown bool) bool {
 		in := t.stepInput(contract.Job, attempt, max, status, sent)
 		in.Command, in.Fenced = command, fenced
 		in.SawUnknown = sawUnknown || result.Unknown
 		in.WithinCutoff = canRetryUnknown(t.peekBackoff(attempt))
-		return contract.Step(in)
+		if sawUnknown {
+			settle.Observe(0, true)
+		} else {
+			settle.Observe(status, sent)
+		}
+		return settle.MayResend(contract.Step(in))
 	}
 
 	// Pool admission rule (checked once the blocking transport pool grants a
@@ -333,6 +390,9 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	roundTrip := func() (*http.Response, error) {
 		sends++
 		result.Attempts = sends
+		if policy.FirstStatus != 0 && sends == 1 {
+			return firstAnswer(req, policy), nil
+		}
 		if sendCtx == ctx {
 			return t.base().RoundTrip(req)
 		}
@@ -402,7 +462,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			if ctx.Err() != nil || errors.Is(err, context.Canceled) || IsTerminalError(err) {
 				return nil, err
 			}
-			if step(attempt, 0, outcome == OutcomeUnknown, false).Action != contract.ActionRetry {
+			if !mayResend(attempt, 0, outcome == OutcomeUnknown, false) {
 				return nil, err
 			}
 			continue
@@ -434,7 +494,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		if isTerminalGatewayTimeout(resp) {
 			return resp, nil
 		}
-		if step(attempt, resp.StatusCode, true, false).Action != contract.ActionRetry {
+		if !mayResend(attempt, resp.StatusCode, true, false) {
 			return resp, nil
 		}
 		// Buffer the body so the retained response is still readable if the
@@ -457,7 +517,7 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			// outcome may be retried.
 			result.Unknown = true
 			publishUnknown(resp, nil)
-			if step(attempt, resp.StatusCode, true, true).Action != contract.ActionRetry {
+			if !mayResend(attempt, resp.StatusCode, true, true) {
 				return resp, nil
 			}
 		}

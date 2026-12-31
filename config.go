@@ -168,7 +168,9 @@ type RetryConfig struct {
 
 // UnfencedRetryMode governs whether failJob and throwError commands sent
 // without a job lease token are retried after an unknown outcome (504, a
-// timeout, or a connection reset after the request was sent).
+// timeout, or a connection reset after the request was sent). It does
+// not apply to the command that settles a job delivered over FALCON: that one is
+// never resent after an unknown outcome.
 type UnfencedRetryMode string
 
 const (

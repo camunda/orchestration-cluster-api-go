@@ -774,10 +774,6 @@ func (w *StreamJobWorker) pollOnce(ctx context.Context, maxJobs int) ([]camundaa
 
 func (w *StreamJobWorker) handle(ctx context.Context, gw pb.GatewayClient, job *Job) {
 	vars, err := w.client.invokeHandler(ctx, w.handler, job, w.jobCmd)
-	if jce, ok := ownJobCommandErr(err, job); ok {
-		w.client.logOwnJobCommandErr(job, jce)
-		return
-	}
 
 	// Acknowledge even while shutting down so a completed handler's result is not
 	// dropped because Run's ctx was canceled. Bound the ack with its own timeout.
@@ -791,15 +787,14 @@ func (w *StreamJobWorker) handle(ctx context.Context, gw pb.GatewayClient, job *
 			result, err = grpcJobResult(r)
 		}
 	}
-	if err != nil {
-		if bpmn := handlerBpmnError(err); bpmn != nil {
-			w.throwError(ackCtx, gw, job, bpmn)
-		} else {
-			w.failJob(ackCtx, gw, job, err)
-		}
-		return
+	switch d := w.client.decideHandler(job, err); d.Command {
+	case contract.HandlerThrow:
+		w.throwError(ackCtx, gw, job, d.bpmn)
+	case contract.HandlerFail:
+		w.failJob(ackCtx, gw, job, d.failure)
+	case contract.HandlerComplete:
+		w.completeJob(ackCtx, gw, job, vars, result)
 	}
-	w.completeJob(ackCtx, gw, job, vars, result)
 }
 
 func (w *StreamJobWorker) completeJob(ctx context.Context, gw pb.GatewayClient, job *Job, vars map[string]any, result *pb.JobResult) {
