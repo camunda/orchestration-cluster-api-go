@@ -485,6 +485,14 @@ engine) and need an engine that supports them: rather than degrade to unfenced
 commands, a worker that asked for a lease and is handed a job without a token
 rejects the activation with `camunda.ErrLeaseNotHonored`.
 
+A worker activates jobs for the client's default tenant, or for the tenants of
+`camunda.WithWorkerTenantIDs` / `camunda.WithStreamTenantIDs`. To activate jobs
+for every tenant assigned to the authenticated principal instead, pass
+`camunda.WithWorkerTenantFilter(camunda.TENANTFILTERENUM_ASSIGNED)` to
+`NewJobWorker`, or `camunda.WithStreamTenantFilter` with the same value to
+`NewStreamJobWorker`. The FALCON command stream cannot carry this filter, so a
+`NewJobWorker` worker that sets it polls over REST.
+
 Each job stream is recycled proactively, matching the Camunda Java client.
 `camunda.WithStreamMaxLifetime` (default 8 h) closes a stream and opens a new one
 at once, so streams rebalance across gateways after a scale-out or restart.

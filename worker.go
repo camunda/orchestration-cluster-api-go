@@ -35,6 +35,7 @@ type JobWorker struct {
 	pollInterval   time.Duration
 	fetchVariables []string
 	tenantIDs      []string
+	tenantFilter   TenantFilterEnum
 	withLease      bool
 	// jobCommandRetry overrides the client's job-command retry configuration.
 	jobCommandRetry *JobCommandRetryConfig
@@ -43,9 +44,9 @@ type JobWorker struct {
 	jobCmd JobCommandRetryConfig
 	// startupDelay is drawn once, when the worker is built; see startupJitter.
 	startupDelay time.Duration
-	// jobCmdErr is set when the worker's job-command retry override is
-	// invalid; Run returns it before starting.
-	jobCmdErr error
+	// configErr is set when a worker option (the job-command retry override
+	// or the tenant filter) is invalid; Run returns it before starting.
+	configErr error
 }
 
 // WorkerOption customizes a JobWorker.
@@ -101,9 +102,24 @@ func WithFetchVariables(vars ...string) WorkerOption {
 }
 
 // WithWorkerTenantIDs restricts job activation to the given tenant ids,
-// overriding the client's default tenant. An empty list keeps the default.
+// overriding the client's default tenant. An empty list keeps the default. The
+// engine ignores the list under TENANTFILTERENUM_ASSIGNED (WithWorkerTenantFilter).
 func WithWorkerTenantIDs(ids ...string) WorkerOption {
 	return func(w *JobWorker) { w.tenantIDs = ids }
+}
+
+// WithWorkerTenantFilter sets how the engine selects the tenants to activate
+// jobs for:
+//   - TENANTFILTERENUM_PROVIDED (the default) uses the worker's tenant ids: those
+//     of WithWorkerTenantIDs, or the client's default tenant.
+//   - TENANTFILTERENUM_ASSIGNED uses every tenant assigned to the authenticated
+//     principal. The client's default tenant is then not sent.
+//
+// The FALCON command stream cannot carry the filter, so a worker using
+// TENANTFILTERENUM_ASSIGNED always polls over REST. An empty filter keeps the
+// default; any other value makes Run return an ErrConfig error.
+func WithWorkerTenantFilter(filter TenantFilterEnum) WorkerOption {
+	return func(w *JobWorker) { w.tenantFilter = filter }
 }
 
 // WithJobLease activates jobs with a lease. Each job then carries a lease token,
@@ -145,7 +161,6 @@ func (c *CamundaClient) NewJobWorker(jobType string, handler JobHandler, opts ..
 		timeout:        time.Duration(wd.TimeoutMs) * time.Millisecond,
 		requestTimeout: time.Duration(wd.RequestTimeoutMs) * time.Millisecond,
 		pollInterval:   contractDefaultMs("worker.pollIntervalMs"),
-		tenantIDs:      defaultTenantIDs(c.cfg.DefaultTenantID),
 	}
 	if w.maxConcurrent <= 0 {
 		w.maxConcurrent = 1
@@ -154,14 +169,12 @@ func (c *CamundaClient) NewJobWorker(jobType string, handler JobHandler, opts ..
 		o(w)
 	}
 	c.registerWorkerCapacity(w.maxConcurrent)
-	if len(w.tenantIDs) == 0 {
-		// An empty tenant option must not erase the default-tenant rule.
-		w.tenantIDs = defaultTenantIDs(c.cfg.DefaultTenantID)
-	}
+	var tenantErr error
+	w.tenantIDs, w.tenantFilter, tenantErr = c.resolveWorkerTenants(w.tenantIDs, w.tenantFilter)
 	// Resolve once, into a value the worker owns: later client or option
 	// changes cannot reach this worker, and its acks read no shared state.
 	w.jobCmd = c.resolveJobCommandRetry(w.jobCommandRetry)
-	w.jobCmdErr = validateJobCommandRetry(w.jobCmd)
+	w.configErr = errors.Join(validateJobCommandRetry(w.jobCmd), tenantErr)
 	w.startupDelay = startupJitter(c.random, wd.StartupJitterMaxSeconds)
 	return w
 }
@@ -196,13 +209,15 @@ func waitStartup(ctx context.Context, clock Clock, d time.Duration) error {
 // FALCON is enabled, jobs are pushed over a WebSocket subscription instead of
 // REST long-polling. If the subscription cannot be established (e.g. a proxy
 // blocks WebSockets), or is lost and cannot be restored, the worker transparently
-// falls back to REST polling, and tries the stream again from time to time.
+// falls back to REST polling, and tries the stream again from time to time. A
+// worker whose tenant filter is TENANTFILTERENUM_ASSIGNED never uses the stream,
+// which cannot carry the filter.
 //
 // If the client's Clock fails while ctx is live, the worker cannot pace its polls:
 // it stops activating jobs, waits for in-flight handlers and returns that error.
 func (w *JobWorker) Run(ctx context.Context) error {
-	if w.jobCmdErr != nil {
-		return w.jobCmdErr
+	if w.configErr != nil {
+		return w.configErr
 	}
 	if err := waitStartup(ctx, w.client.clock, w.startupDelay); err != nil {
 		return err
@@ -211,14 +226,24 @@ func (w *JobWorker) Run(ctx context.Context) error {
 		gate: newSlotGate(w.maxConcurrent, w.client.cfg.BackpressureProfile == ProfileLegacy),
 		poll: contract.NewPoll(pollIntervalMs(w.pollInterval),
 			int(activationRetryBase.Milliseconds()), int(activationRetryMax.Milliseconds()))}
-	caps := w.client.falconCaps(ctx)
+	// The subscribe frame has no tenant filter: subscribing would silently
+	// activate for the wrong tenants, so such a worker stays on REST.
+	restOnly := w.tenantFilter == TENANTFILTERENUM_ASSIGNED
+	var caps *falcon.Caps
+	if !restOnly {
+		caps = w.client.falconCaps(ctx)
+	}
 	if caps == nil && w.client.cfg.FalconEnabled() && ctx.Err() == nil {
 		w.client.logger.Info("falcon enabled but command stream not in use; worker using REST job polling",
 			"type", w.jobType)
 	}
 	var clockErr error
 	for ctx.Err() == nil {
-		if caps == nil {
+		if restOnly {
+			// Unsupported is never probed again, so runRESTPoll only returns
+			// when ctx ends or the clock fails.
+			r.stepLink(contract.LinkProbeUnsupported)
+		} else if caps == nil {
 			r.stepLink(w.client.falconRejection())
 		} else if err := r.runFalcon(ctx, caps); err != nil {
 			r.stepLink(contract.LinkProbeRejected)
@@ -234,7 +259,7 @@ func (w *JobWorker) Run(ctx context.Context) error {
 			w.client.logger.Error("worker stopping: its clock failed", "type", w.jobType, "error", clockErr)
 			break
 		}
-		if ctx.Err() == nil {
+		if ctx.Err() == nil && !restOnly {
 			caps = w.client.refreshFalconCaps(ctx)
 		}
 	}
@@ -777,6 +802,7 @@ func (w *JobWorker) activate(ctx context.Context, maxJobs int) ([]camundaapi.Act
 	if len(w.tenantIDs) > 0 {
 		req.SetTenantIds(toTenantIDs(w.tenantIDs))
 	}
+	req.SetTenantFilter(w.tenantFilter)
 	if w.withLease {
 		req.SetWithLease(true)
 	}
@@ -2168,17 +2194,6 @@ func (c *CamundaClient) restThrowError(ctx context.Context, job *Job, bpmn *Bpmn
 		}
 	}
 	return err
-}
-
-// defaultTenantIDs returns the single-element tenant slice a job worker
-// activates for: the configured default tenant id, or DefaultTenantIdentifier
-// when none is configured — matching the Camunda Java client, whose
-// defaultJobWorkerTenantIds defaults to ["<default>"].
-func defaultTenantIDs(id string) []string {
-	if id == "" {
-		return []string{DefaultTenantIdentifier}
-	}
-	return []string{id}
 }
 
 // pollIntervalMs converts a poll interval to kernel milliseconds. A

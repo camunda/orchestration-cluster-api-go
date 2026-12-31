@@ -974,7 +974,7 @@ func TestWorkerJobCommandRetryOverrideValidated(t *testing.T) {
 		t.Fatalf("stream worker: err = %v, want ErrConfig", err)
 	}
 	ok := JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryWithinLease}
-	if w := c.NewJobWorker("t", nil, WithWorkerJobCommandRetry(ok)); w.jobCmdErr != nil {
-		t.Fatalf("valid override rejected: %v", w.jobCmdErr)
+	if w := c.NewJobWorker("t", nil, WithWorkerJobCommandRetry(ok)); w.configErr != nil {
+		t.Fatalf("valid override rejected: %v", w.configErr)
 	}
 }
