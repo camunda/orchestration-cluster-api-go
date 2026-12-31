@@ -164,3 +164,25 @@ func (c *settableClock) set(t time.Time) {
 	defer c.mu.Unlock()
 	c.t = t
 }
+
+func TestTransportStaticBearer(t *testing.T) {
+	var got string
+	tr := &Transport{Strategy: Bearer, BearerToken: "tok", Base: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		got = r.Header.Get("Authorization")
+		return &http.Response{StatusCode: 200, Body: http.NoBody, Request: r}, nil
+	})}
+	req, _ := http.NewRequest(http.MethodGet, "http://example.invalid/", nil)
+	if _, err := tr.RoundTrip(req); err != nil {
+		t.Fatal(err)
+	}
+	if got != "Bearer tok" {
+		t.Errorf("Authorization = %q", got)
+	}
+	if req.Header.Get("Authorization") != "" {
+		t.Error("caller request mutated")
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

@@ -63,6 +63,8 @@ const (
 	None Strategy = iota
 	Basic
 	OAuth
+	// Bearer sends a static bearer token (Transport.BearerToken).
+	Bearer
 )
 
 // OAuthConfig holds the OAuth 2.0 client-credentials parameters.
@@ -362,6 +364,8 @@ type Transport struct {
 	// BasicUsername/BasicPassword are used when Strategy == Basic.
 	BasicUsername string
 	BasicPassword string
+	// BearerToken is the static token used when Strategy == Bearer.
+	BearerToken string
 	// TokenSource supplies bearer tokens when Strategy == OAuth.
 	TokenSource *TokenSource
 }
@@ -376,9 +380,17 @@ func (t *Transport) base() http.RoundTripper {
 // RoundTrip implements http.RoundTripper. It never mutates the caller's request.
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	r := req.Clone(req.Context())
+	if !SameOriginAsInitial(req) {
+		// A redirect to another origin: never attach credentials, matching
+		// net/http's own Authorization stripping on cross-host redirects.
+		r.Header.Del("Authorization")
+		return t.base().RoundTrip(r)
+	}
 	switch t.Strategy {
 	case Basic:
 		r.SetBasicAuth(t.BasicUsername, t.BasicPassword)
+	case Bearer:
+		r.Header.Set("Authorization", "Bearer "+t.BearerToken)
 	case OAuth:
 		if t.TokenSource == nil {
 			return nil, preSend(fmt.Errorf("oauth strategy selected but no token source configured"))
@@ -394,6 +406,32 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		// no-op
 	}
 	return t.base().RoundTrip(r)
+}
+
+// SameOriginAsInitial reports whether req targets the same scheme and host as
+// the first request of its redirect chain. http.Client sets req.Response on
+// every redirected request, so a request without one is the initial request.
+// Incomplete redirect ancestry (a Response without its Request) fails closed.
+// Transports that inject credentials must skip injection when this is false,
+// or a redirect to an unrelated host would receive the token.
+func SameOriginAsInitial(req *http.Request) bool {
+	if req.Response == nil {
+		return true // initial request of the chain
+	}
+	// Walk to the initial request. Fail closed if the ancestry is incomplete
+	// (a custom RoundTripper may omit Response.Request): without the origin we
+	// cannot prove the redirect target is the same origin.
+	first := req
+	for first.Response != nil {
+		if first.Response.Request == nil {
+			return false
+		}
+		first = first.Response.Request
+	}
+	if first.URL == nil || req.URL == nil {
+		return false
+	}
+	return strings.EqualFold(first.URL.Scheme, req.URL.Scheme) && strings.EqualFold(first.URL.Host, req.URL.Host)
 }
 
 // decodeError describes a token-response decoding failure without the
@@ -426,3 +464,11 @@ func (e *tokenAcquisitionError) Unwrap() error { return e.err }
 func (e *tokenAcquisitionError) PreSend() bool { return true }
 
 func preSend(err error) error { return &tokenAcquisitionError{err: err} }
+
+// CloseIdleConnections forwards to the base transport so
+// http.Client.CloseIdleConnections reaches the wrapped pool.
+func (t *Transport) CloseIdleConnections() {
+	if c, ok := t.base().(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
+}
