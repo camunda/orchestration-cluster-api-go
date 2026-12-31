@@ -96,12 +96,21 @@ func (d *Dialer) clock() Clock {
 	return d.Clock
 }
 
-// linkEpoch keeps the kernel's millisecond readings small enough for an int on
-// every platform.
+// linkEpoch is the origin of the kernel's millisecond readings. It does not
+// bound them: LinkNowMs wraps each reading into the kernel's range.
 var linkEpoch = realClock{}.Now()
 
-// LinkNowMs is c's reading as the link machine (contract.FalconLink) takes it.
-func LinkNowMs(c Clock) int { return int(c.Now().Sub(linkEpoch) / time.Millisecond) }
+// LinkNowMs is c's reading as the link machine (contract.FalconLink) takes it:
+// milliseconds wrapped into 0..contract.GateMsLast, which fits an int on every
+// platform. A clock before linkEpoch wraps into the same range.
+func LinkNowMs(c Clock) int {
+	const period = int64(contract.GateMsLast) + 1
+	ms := c.Now().Sub(linkEpoch).Milliseconds() % period
+	if ms < 0 {
+		ms += period
+	}
+	return int(ms)
+}
 
 // baseFrame carries the fields the supervisor inspects on every frame before
 // handing the raw bytes to a hook. Frame-type-specific fields are decoded by the

@@ -724,7 +724,11 @@ func (r *workerRun) waitForSlot(ctx context.Context) error {
 	failed := make(chan error, 1)
 	if r.link.Supported && r.link.ReprobeMs > 0 {
 		clock := r.w.client.clock
-		left := max(r.link.ReprobeMs-(falcon.LinkNowMs(clock)-r.link.SinceMs), 1)
+		elapsed := falcon.LinkNowMs(clock) - r.link.SinceMs
+		if elapsed < 0 {
+			elapsed += contract.GateMsLast + 1 // the reading wrapped
+		}
+		left := max(r.link.ReprobeMs-elapsed, 1)
 		go func() {
 			err := clock.Sleep(wctx, time.Duration(left)*time.Millisecond)
 			if err = liveClockErr(wctx, err); err != nil {

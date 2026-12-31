@@ -59,7 +59,8 @@ func (t *Transport) initiationRoundTrip(req *http.Request, max int) (*http.Respo
 		req = req.WithContext(ctx)
 	}
 	// A redirect that turned the POST into a GET (301/302/303) reads: its
-	// 429/503 rejects the read, not the initiation, so it may be retried.
+	// 429/503 rejects the read, not the initiation, so it may be retried. The
+	// read is also idempotent, so a 502, 504 or transport error may be too.
 	post := req.Method == http.MethodPost
 	retryBackpressure := !post || t.retryInitiationBackpressure(req)
 
@@ -90,6 +91,7 @@ func (t *Transport) initiationRoundTrip(req *http.Request, max int) (*http.Respo
 			Attempt: in.Attempt, Status: status, RequestSent: sent,
 			MaxAttempts: in.MaxAttempts, BaseDelay: in.BaseDelay, MaxDelay: in.MaxDelay,
 			SawUnknown:          UnknownOutcomeRecorded(ctx),
+			Idempotent:          !post,
 			RetryUnknownOutcome: t.retryUnknown(req),
 			RetryBackpressure:   retryBackpressure,
 		})
