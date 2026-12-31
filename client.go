@@ -659,11 +659,11 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 // lostInitiation reports whether err, a transport error with no response, left
 // the outcome of an initiating call unknown: the call was handed to the HTTP
 // client, and nothing proves that it was not sent. Cancellation by the caller
-// is reported as is, as on the SDK's own transport. The evidence is read from
-// the error's request rather than from a transport marker, because http.Client
-// drops the transport's error when its own Timeout expires.
+// is reported as is, as on the SDK's own transport. The evidence is also read
+// from the error's request, not only from a transport marker, because
+// http.Client drops the transport's error when its own Timeout expires.
 func lostInitiation(err error) bool {
-	if retry.IsPreSendError(err) || errors.Is(err, context.Canceled) {
+	if retry.IsNotSentError(err) || errors.Is(err, context.Canceled) {
 		return false
 	}
 	var sent interface{ SDKRequest() (method, url string) }

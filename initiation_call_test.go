@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -72,6 +73,61 @@ func TestInitiatingCallLostResponseIsUnknownOnEveryClient(t *testing.T) {
 			cancel()
 			if err == nil || errors.Is(err, ErrOutcomeUnknown) != tc.unknown {
 				t.Errorf("%s, %s: err = %v, want outcome unknown = %v", name, tc.name, err, tc.unknown)
+			}
+		}
+	}
+}
+
+// lingeringTransport returns each failed round trip 20 ms late, so http.Client
+// always sees its own Timeout as expired and replaces the transport's error.
+type lingeringTransport struct{ http.RoundTripper }
+
+func (l lingeringTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := l.RoundTripper.RoundTrip(req)
+	if err != nil {
+		time.Sleep(20 * time.Millisecond)
+	}
+	return resp, err
+}
+
+// http.Client drops the transport's error when its Timeout expires. A call that
+// timed out while dialing was still not sent, but a redirect hop that did so
+// does not erase that the earlier hop was sent.
+func TestInitiatingCallSuppliedClientTimeoutWhileDialing(t *testing.T) {
+	const deadHost = "dead.example.com"
+	redirect := func(status int) string {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.Header().Set("Location", "http://"+deadHost+r.URL.Path)
+			w.WriteHeader(status)
+		}))
+		t.Cleanup(srv.Close)
+		return srv.URL
+	}
+	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if strings.HasPrefix(addr, deadHost) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}
+	slow, _, _ := heldServer(t, 200)
+	for name, call := range initiatingCalls {
+		for _, tc := range []struct {
+			name, url string
+			unknown   bool
+		}{
+			{"dial", "http://" + deadHost, false},
+			{"sent", slow.URL, true},
+			{"307 then dial", redirect(http.StatusTemporaryRedirect), true},
+			{"303 then dial", redirect(http.StatusSeeOther), true},
+		} {
+			hc := &http.Client{Timeout: 200 * time.Millisecond, Transport: lingeringTransport{&http.Transport{DialContext: dial}}}
+			err := call(context.Background(), newCreateClient(t, tc.url, WithHTTPClient(hc)))
+			hc.CloseIdleConnections()
+			var timeout net.Error
+			if !errors.As(err, &timeout) || !timeout.Timeout() || errors.Is(err, ErrOutcomeUnknown) != tc.unknown {
+				t.Errorf("%s, %s: err = %v, want a timeout with outcome unknown = %v", name, tc.name, err, tc.unknown)
 			}
 		}
 	}

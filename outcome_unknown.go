@@ -92,7 +92,7 @@ func outcomeUnknownError(ctx context.Context, resp *http.Response, err, mapped e
 		// Rejected locally before anything was sent.
 		return mapped
 	}
-	if retry.IsPreSendError(err) || errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
+	if retry.IsNotSentError(err) || errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
 		return mapped
 	}
 	return &OutcomeUnknownError{Err: mapped}

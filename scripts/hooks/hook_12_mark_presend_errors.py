@@ -22,6 +22,11 @@ request never reached ``HTTPClient.Do``.
   the worker recognises a handler's own job command by attribution, not by
   matching the URL of any transport error the handler returns.
 
+* The transport chain also records on the probe whether the last attempt was
+  provably not sent (``SDKSetNotSent``, called by ``internal/retry.PreSendTracer``).
+  ``http.Client`` drops the transport's error, and its pre-send mark, when its own
+  ``Timeout`` expires; ``SDKRequestNotSent`` on the error keeps that evidence.
+
 ``preSendError`` has a ``PreSend() bool`` method, the interface
 ``internal/retry.IsPreSendError`` recognises; the client does not import
 ``internal/retry``. The wrapper unwraps, so ``errors.Is`` / ``errors.As`` on the
@@ -81,7 +86,10 @@ func markPreSend(err error) error {
 	return &preSendError{err: err}
 }
 
-type sendProbeKey struct{}
+// sendProbeKey is the context key of the send probe. It is an alias of an
+// unnamed type, so internal/retry can look the probe up without an import
+// (see setNotSent there).
+type sendProbeKey = struct{ SDKSendProbe struct{} }
 
 // sendProbe records whether callAPI handed the request to HTTPClient.Do, the
 // method and URL of the request it sent, and the HTTP status it got back (0
@@ -100,7 +108,14 @@ type sendProbe struct {
 	// ctx is the context of the request sent: it tells the SDK which job
 	// command trace (if any) recorded the request.
 	ctx context.Context
+	// notSent is set when the transport proved that the request was not sent.
+	// Unlike the transport's error, it survives http.Client.Timeout.
+	notSent atomic.Bool
 }
+
+// SDKSetNotSent records whether the transport proved that the request was
+// not sent.
+func (p *sendProbe) SDKSetNotSent(notSent bool) { p.notSent.Store(notSent) }
 
 // requestLeaseToken returns the jobLeaseToken in req's body, and whether the
 // body could be read at all. A request without a body, or a readable body
@@ -147,6 +162,7 @@ type sdkRequestError struct {
 	url    string
 	status int
 	ctx    context.Context
+	notSent bool
 }
 
 func (e *sdkRequestError) Error() string { return e.err.Error() }
@@ -166,6 +182,10 @@ func (e *sdkRequestError) SDKRequestLeaseToken() (string, bool) { return e.lease
 // SDKRequestContext returns the context the request was sent with, so the SDK
 // can tell which job command trace (if any) recorded it.
 func (e *sdkRequestError) SDKRequestContext() context.Context { return e.ctx }
+
+// SDKRequestNotSent reports whether the transport proved that the request was
+// not sent, also when http.Client replaced the transport's error.
+func (e *sdkRequestError) SDKRequestNotSent() bool { return e.notSent }
 
 // SDKRequestSentWith reports whether ctx is (or derives from) the context of
 // the request that produced the error. The HTTP client may wrap the request's
@@ -206,7 +226,7 @@ func markUnsent(p *sendProbe, err error) error {
 	if errors.As(err, &a) {
 		return err
 	}
-	return &sdkRequestError{err: err, method: p.method, url: p.url, status: p.status,
+	return &sdkRequestError{err: err, method: p.method, url: p.url, status: p.status, notSent: p.notSent.Load(),
 		leaseToken: p.leaseToken, tokenKnown: p.tokenKnown, ctx: p.ctx}
 }
 
@@ -263,6 +283,7 @@ def run(ctx) -> None:
         print("    pre-send errors already marked")
         return
     text = _replace_once(text, _DO, _DO_PROBED, path)
+    text = _replace_once(text, '\t"strings"\n', '\t"strings"\n\t"sync/atomic"\n', path)
     text = _replace_once(text, _CALL_API, _HELPERS + _CALL_API, path)
     path.write_text(text, encoding="utf-8")
 
