@@ -165,10 +165,17 @@ func TestInitiationBackpressureEnvAndOverride(t *testing.T) {
 	}
 }
 
-func TestInitiationBackpressureEnvInvalid(t *testing.T) {
-	t.Setenv("CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE", "maybe")
-	if _, err := New(WithRestAddress("http://127.0.0.1:1"), WithBearerToken(testBearerToken)); !errors.Is(err, ErrConfig) {
-		t.Errorf("err = %v, want ErrConfig", err)
+// Env_Toggle: a value the contract does not list as on leaves the retry off.
+func TestInitiationBackpressureEnvToggle(t *testing.T) {
+	for v, want := range map[string]bool{"on": true, "YES": true, "1": true, "maybe": false, "off": false} {
+		t.Setenv("CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE", v)
+		cfg, err := LoadConfig()
+		if err != nil {
+			t.Fatalf("%q: %v", v, err)
+		}
+		if cfg.RetryInitiationBackpressure != want {
+			t.Errorf("%q: RetryInitiationBackpressure = %v, want %v", v, cfg.RetryInitiationBackpressure, want)
+		}
 	}
 }
 

@@ -645,7 +645,7 @@ func (w *StreamJobWorker) runSidecarPoll(ctx context.Context, sem chan struct{},
 				defer func() { <-sem }()
 				defer untrack()
 				vars, herr := w.client.invokeHandler(ctx, w.handler, job, w.jobCmd)
-				ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+				ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), commandAckTimeout)
 				defer cancel()
 				w.client.restAck(ackCtx, job, vars, herr, w.jobCmd)
 			}()
@@ -777,7 +777,7 @@ func (w *StreamJobWorker) handle(ctx context.Context, gw pb.GatewayClient, job *
 
 	// Acknowledge even while shutting down so a completed handler's result is not
 	// dropped because Run's ctx was canceled. Bound the ack with its own timeout.
-	ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), commandAckTimeout)
 	defer cancel()
 
 	var result *pb.JobResult

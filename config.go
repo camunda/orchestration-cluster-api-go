@@ -13,17 +13,15 @@ import (
 	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
 )
 
-// Default configuration values.
+// Default configuration values the contract does not define. The contract's own
+// defaults (retry budget, worker capacity, lease margin, …) are resolved by
+// contract.ResolveDefault; see defaults.go.
 const (
 	defaultRestAddress         = "http://localhost:8080"
 	defaultGrpcAddress         = "localhost:26500"
 	defaultEventualPollDefault = 5 * time.Second
-	defaultRetryMaxAttempts    = 4
-	defaultRetryBaseDelay      = 100 * time.Millisecond
-	defaultRetryMaxDelay       = 5 * time.Second
 	defaultWorkerTimeoutMs     = 60_000
 	defaultWorkerRequestMs     = 10_000
-	defaultWorkerMaxConcurrent = 10
 	defaultWorkerName          = "go-sdk-worker"
 
 	// defaultMaxIdleConns and defaultMaxIdleConnsPerHost size the SDK's own HTTP
@@ -194,9 +192,6 @@ func ParseUnfencedRetryMode(s string) (UnfencedRetryMode, error) {
 	return UnfencedRetryOff, configErrorf("unknown CAMUNDA_JOB_COMMAND_RETRY_UNFENCED %q (expected off/within-lease)", s)
 }
 
-// defaultJobCommandLeaseMargin is the default JobCommandRetryConfig.LeaseMargin.
-const defaultJobCommandLeaseMargin = 2 * time.Second
-
 // JobCommandRetryConfig configures the job-command retry rule (see the README,
 // "Job commands"). It sets the client default; a job worker can override it with
 // WithWorkerJobCommandRetry / WithStreamJobCommandRetry.
@@ -207,6 +202,20 @@ type JobCommandRetryConfig struct {
 	// LeaseMargin is how long before the job deadline UnfencedRetryWithinLease
 	// stops retrying (CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS). Default 2s.
 	LeaseMargin time.Duration
+}
+
+// InitiationLimit is the opt-in client-side limiter for initiating calls
+// (CreateProcessInstance, CreateDeployment, PublishMessage, BroadcastSignal).
+type InitiationLimit struct {
+	// MaxInFlight is the most initiating calls in flight at once; 0 turns the
+	// limiter off (CAMUNDA_SDK_INITIATION_MAX_IN_FLIGHT).
+	MaxInFlight int
+	// Block makes a call over the cap wait for a slot, up to MaxWait, instead
+	// of failing at once with a *BackpressureError
+	// (CAMUNDA_SDK_INITIATION_OVERFLOW=BLOCK).
+	Block bool
+	// MaxWait bounds the wait with Block (CAMUNDA_SDK_INITIATION_MAX_WAIT_MS).
+	MaxWait time.Duration
 }
 
 // TLSConfig holds TLS / mutual-TLS material. Inline PEM values take precedence
@@ -298,6 +307,9 @@ type Config struct {
 	// (CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE). A per-call override
 	// (ContextWithRetryInitiationBackpressure) wins.
 	RetryInitiationBackpressure bool
+	// InitiationLimit caps the initiating calls in flight per client. Off by
+	// default (CAMUNDA_SDK_INITIATION_MAX_IN_FLIGHT unset or 0).
+	InitiationLimit InitiationLimit
 	// JobCommandRetry configures retries of complete/fail/throw-error.
 	JobCommandRetry JobCommandRetryConfig
 	TLS             TLSConfig
@@ -460,11 +472,15 @@ func resolveFromEnv(getenv func(string) string, overrides map[string]string) (*C
 	if err != nil {
 		return nil, err
 	}
-	cfg.RetryUnknownOutcome, err = parseStrictBool(get("CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME"), "CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME")
+	cfg.RetryUnknownOutcome, err = resolveKernelDefault[bool]("call.retryUnknownOutcome", get)
 	if err != nil {
 		return nil, err
 	}
-	cfg.RetryInitiationBackpressure, err = parseStrictBool(get("CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE"), "CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE")
+	cfg.RetryInitiationBackpressure, err = resolveKernelDefault[bool]("initiation.retryBackpressure", get)
+	if err != nil {
+		return nil, err
+	}
+	cfg.InitiationLimit, err = resolveInitiation(get)
 	if err != nil {
 		return nil, err
 	}
@@ -538,7 +554,11 @@ func resolveHTTPPool(get func(...string) string) (maxIdle, maxIdlePerHost int, e
 }
 
 func resolveRetry(get func(...string) string) (RetryConfig, error) {
-	rc := RetryConfig{MaxAttempts: defaultRetryMaxAttempts, BaseDelay: defaultRetryBaseDelay, MaxDelay: defaultRetryMaxDelay}
+	rc := RetryConfig{
+		MaxAttempts: contractDefault("call.maxAttempts"),
+		BaseDelay:   contractDefaultMs("call.retryBaseMs"),
+		MaxDelay:    contractDefaultMs("call.retryMaxMs"),
+	}
 	if v, err := parseInt(get("CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS"), "CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS"); err != nil {
 		return rc, err
 	} else if v > 0 {
@@ -558,26 +578,23 @@ func resolveRetry(get func(...string) string) (RetryConfig, error) {
 }
 
 func resolveJobCommandRetry(get func(...string) string) (JobCommandRetryConfig, error) {
-	jc := JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryOff, LeaseMargin: defaultJobCommandLeaseMargin}
-	mode, err := ParseUnfencedRetryMode(get("CAMUNDA_JOB_COMMAND_RETRY_UNFENCED"))
+	jc := JobCommandRetryConfig{UnfencedFailAndError: UnfencedRetryOff}
+	mode, err := resolveKernelDefault[string]("jobCommandRetry.unfencedFailAndError", get)
 	if err != nil {
 		return jc, err
 	}
-	jc.UnfencedFailAndError = mode
-	if raw := get("CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS"); strings.TrimSpace(raw) != "" {
-		ms, err := parseMillis(raw, "CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS")
-		if err != nil {
-			return jc, err
-		}
-		jc.LeaseMargin = time.Duration(ms) * time.Millisecond
+	if mode == "Within_Lease" {
+		jc.UnfencedFailAndError = UnfencedRetryWithinLease
 	}
-	return jc, nil
+	marginMs, err := resolveKernelDefault[int]("jobCommandRetry.leaseMarginMs", get)
+	jc.LeaseMargin = time.Duration(marginMs) * time.Millisecond
+	return jc, err
 }
 
 func resolveWorkerDefaults(get func(...string) string) (WorkerDefaults, error) {
 	wd := WorkerDefaults{
 		TimeoutMs:         defaultWorkerTimeoutMs,
-		MaxConcurrentJobs: defaultWorkerMaxConcurrent,
+		MaxConcurrentJobs: contractDefault("worker.maxJobsActive"),
 		RequestTimeoutMs:  defaultWorkerRequestMs,
 		Name:              defaultWorkerName,
 	}
@@ -679,6 +696,9 @@ func (c *Config) Validate() error {
 	if c.JobCommandRetry.LeaseMargin < 0 {
 		return configErrorf("job command lease margin must be >= 0, got %s", c.JobCommandRetry.LeaseMargin)
 	}
+	if c.InitiationLimit.MaxInFlight < 0 || c.InitiationLimit.MaxWait < 0 {
+		return configErrorf("initiation limit must be >= 0, got max in flight %d, max wait %s", c.InitiationLimit.MaxInFlight, c.InitiationLimit.MaxWait)
+	}
 	if c.Transport != nil && isNilUnderlyingValue(c.Transport) {
 		return configErrorf("HTTP transport must not be a typed-nil value")
 	}
@@ -774,18 +794,4 @@ func parseMillis(v, key string) (int64, error) {
 		return 0, configErrorf("%s must be an integer number of milliseconds, got %q", key, v)
 	}
 	return n, nil
-}
-
-// parseStrictBool parses a true/false setting; empty means false. Any other
-// value is a configuration error, never silently false.
-func parseStrictBool(raw, name string) (bool, error) {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "":
-		return false, nil
-	case "true":
-		return true, nil
-	case "false":
-		return false, nil
-	}
-	return false, configErrorf("%s must be true or false, got %q", name, raw)
 }

@@ -233,15 +233,20 @@ precedence over both.
 | Variable | Default | Description |
 | --- | --- | --- |
 | `CAMUNDA_SDK_BACKPRESSURE_PROFILE` | `BALANCED` | `BALANCED` (gates) or `LEGACY` (observe-only). |
-| `CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS` | — | Max transient-error retry attempts. |
-| `CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS` | — | Base backoff delay for retries, in milliseconds. |
-| `CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS` | — | Max backoff delay for retries, in milliseconds. |
+| `CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS` | `3` | Max transient-error retry attempts. |
+| `CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS` | `100` | Base backoff delay for retries, in milliseconds. |
+| `CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS` | `2000` | Max backoff delay for retries, in milliseconds. |
 | `CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE` | `false` | Retry initiating calls (`CreateProcessInstance`, `CreateDeployment`, `PublishMessage`, `BroadcastSignal`) answered 429 or 503, with the `CAMUNDA_SDK_HTTP_RETRY_*` backoff and budget (`CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS`, `CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS`, `CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS`). Off: the call is sent once and fails with `*camunda.BackpressureError` (`errors.Is(err, camunda.ErrBackpressure)`). Override per client with `camunda.WithRetryInitiationBackpressure`, per call with `camunda.ContextWithRetryInitiationBackpressure`. |
+| `CAMUNDA_SDK_INITIATION_MAX_IN_FLIGHT` | `0` | Most initiating calls in flight at once per client; `0` turns the limiter off. A call over the cap fails with `*camunda.BackpressureError` and is never sent. |
+| `CAMUNDA_SDK_INITIATION_OVERFLOW` | `FAIL_FAST` | A call over the initiation cap fails at once (`FAIL_FAST`) or waits for a slot (`BLOCK`). |
+| `CAMUNDA_SDK_INITIATION_MAX_WAIT_MS` | `0` | With `BLOCK`, the longest wait for a slot, in milliseconds. |
 | `CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME` | `false` | Resend `CreateProcessInstance` after an unknown outcome (500/502/504, or a timeout or reset after send). Off: the call fails with `*camunda.OutcomeUnknownError` after one attempt. Override per call with `camunda.ContextWithRetryUnknownOutcome`. |
 | `CAMUNDA_JOB_COMMAND_RETRY_UNFENCED` | `off` | Retry of `failJob`/`throwError` sent without a job lease token after an unknown outcome: `off` or `within-lease`. See [Job commands](#job-commands-complete-fail-throw-error). |
 | `CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS` | `2000` | With `within-lease`, stop retrying this many milliseconds before the job deadline. |
 | `CAMUNDA_SDK_EVENTUAL_POLL_DEFAULT_MS` | — | Default eventual-consistency poll timeout, in milliseconds. |
 | `CAMUNDA_SDK_LOG_LEVEL` | `info` | `off`, `error`, `warn`, `info`, `debug`, or `trace`. |
+
+The two `true`/`false` switches above accept `on`, `true`, `yes` or `1` (any case) as on; any other value is off.
 
 A set, non-empty `CAMUNDA_SDK_*` or `CAMUNDA_JOB_COMMAND_*` variable whose name contains `RETRY` but is not listed above (for example CAMUNDA_SDK_RETRY_MAX_ATTEMPTS, a typo of the HTTP setting) makes `camunda.New` / `camunda.LoadConfig` fail with `camunda.ErrConfig`, so a misspelt retry setting cannot silently leave the defaults in place. Other `CAMUNDA_*` variables (for example the Java client's `CAMUNDA_CLIENT_*`) are ignored.
 
@@ -251,7 +256,7 @@ A set, non-empty `CAMUNDA_SDK_*` or `CAMUNDA_JOB_COMMAND_*` variable whose name 
 | --- | --- | --- |
 | `CAMUNDA_WORKER_NAME` | hostname-derived | Default worker name. |
 | `CAMUNDA_WORKER_TIMEOUT` | — | Default job activation timeout, in milliseconds. |
-| `CAMUNDA_WORKER_MAX_CONCURRENT_JOBS` / `CAMUNDA_WORKER_MAX_JOBS_ACTIVE` | — | Default max concurrently-activated jobs per worker. |
+| `CAMUNDA_WORKER_MAX_CONCURRENT_JOBS` / `CAMUNDA_WORKER_MAX_JOBS_ACTIVE` | `32` | Default max concurrently-activated jobs per worker. |
 | `CAMUNDA_WORKER_REQUEST_TIMEOUT` | — | Default activate-jobs request timeout, in milliseconds. |
 | `CAMUNDA_WORKER_STARTUP_JITTER_MAX_SECONDS` | — | Max random startup delay for workers, in seconds. |
 

@@ -144,7 +144,7 @@ func (c *CamundaClient) NewJobWorker(jobType string, handler JobHandler, opts ..
 		maxConcurrent:  wd.MaxConcurrentJobs,
 		timeout:        time.Duration(wd.TimeoutMs) * time.Millisecond,
 		requestTimeout: time.Duration(wd.RequestTimeoutMs) * time.Millisecond,
-		pollInterval:   time.Second,
+		pollInterval:   contractDefaultMs("worker.pollIntervalMs"),
 		tenantIDs:      defaultTenantIDs(c.cfg.DefaultTenantID),
 	}
 	if w.maxConcurrent <= 0 {
@@ -302,7 +302,7 @@ func (w *JobWorker) handleFalcon(ctx context.Context, sw *falcon.StreamWorker, j
 	}
 	// As on REST: acknowledge even while the worker shuts down, bounded by its
 	// own timeout.
-	ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), commandAckTimeout)
 	defer cancel()
 	_ = w.client.falconAck(ackCtx, sw, job, vars, err, w.jobCmd)
 }
@@ -836,7 +836,7 @@ func (w *JobWorker) handle(ctx context.Context, job *Job) {
 	// Acknowledge the job even while the worker is shutting down: a handler that
 	// already did its work must not have its result dropped because Run's ctx was
 	// canceled. Bound the ack with its own timeout.
-	ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), commandAckTimeout)
 	defer cancel()
 
 	w.client.restAck(ackCtx, job, vars, err, w.jobCmd)
@@ -2162,11 +2162,14 @@ func (c *CamundaClient) warnUnloggedUnknown(trace *retry.CommandTrace, job *Job)
 	}
 }
 
+// commandAckTimeout bounds the worker's acknowledgement of one job.
+var commandAckTimeout = contractDefaultMs("worker.commandAckTimeoutMs")
+
 // Activation-error backoff bounds (poll contract activate.error-backoff):
 // base 2s, cap 60s, equal jitter.
-const (
-	activationRetryBase = 2 * time.Second
-	activationRetryMax  = 60 * time.Second
+var (
+	activationRetryBase = contractDefaultMs("worker.pollErrorBaseMs")
+	activationRetryMax  = contractDefaultMs("worker.pollErrorCapMs")
 )
 
 // transientActivationError reports whether a failed activation is transient
