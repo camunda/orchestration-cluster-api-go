@@ -197,6 +197,9 @@ func waitStartup(ctx context.Context, clock Clock, d time.Duration) error {
 // REST long-polling. If the subscription cannot be established (e.g. a proxy
 // blocks WebSockets), or is lost and cannot be restored, the worker transparently
 // falls back to REST polling, and tries the stream again from time to time.
+//
+// If the client's Clock fails while ctx is live, the worker cannot pace its polls:
+// it stops activating jobs, waits for in-flight handlers and returns that error.
 func (w *JobWorker) Run(ctx context.Context) error {
 	if w.jobCmdErr != nil {
 		return w.jobCmdErr
@@ -213,6 +216,7 @@ func (w *JobWorker) Run(ctx context.Context) error {
 		w.client.logger.Info("falcon enabled but command stream not in use; worker using REST job polling",
 			"type", w.jobType)
 	}
+	var clockErr error
 	for ctx.Err() == nil {
 		if caps == nil {
 			r.stepLink(w.client.falconRejection())
@@ -224,8 +228,12 @@ func (w *JobWorker) Run(ctx context.Context) error {
 		if ctx.Err() != nil {
 			break
 		}
-		// Returns when the kernel probes the stream again, or ctx ends.
-		r.runRESTPoll(ctx)
+		// Returns when the kernel probes the stream again, ctx ends, or the
+		// clock fails.
+		if clockErr = r.runRESTPoll(ctx); clockErr != nil {
+			w.client.logger.Error("worker stopping: its clock failed", "type", w.jobType, "error", clockErr)
+			break
+		}
 		if ctx.Err() == nil {
 			caps = w.client.refreshFalconCaps(ctx)
 		}
@@ -233,6 +241,9 @@ func (w *JobWorker) Run(ctx context.Context) error {
 	r.gate.stop()
 	r.wg.Wait()
 	r.closeStream()
+	if clockErr != nil {
+		return clockErr
+	}
 	return ctx.Err()
 }
 
@@ -584,7 +595,10 @@ func dropExpired(jobs []queuedJob, now time.Time) []queuedJob {
 // interval paces empty successful polls only. Failed activations back off by
 // the kernel RetryDelay (activationRetryBase doubling to activationRetryMax),
 // floored at pollInterval.
-func (r *workerRun) runRESTPoll(ctx context.Context) {
+//
+// It returns nil when ctx ends or the stream is due a probe, and the clock's error
+// when a wait fails while ctx is live: polling on would skip the required delay.
+func (r *workerRun) runRESTPoll(ctx context.Context) error {
 	w, gate := r.w, r.gate
 	// overflow holds jobs the broker returned beyond the requested batch. They
 	// are dispatched only once a slot is reserved for each, so every running
@@ -625,19 +639,23 @@ func (r *workerRun) runRESTPoll(ctx context.Context) {
 		}
 
 		if r.stepLink(contract.LinkTick).Action == contract.LinkActionDial {
-			return
+			return nil
 		}
 
 		free := gate.free()
 		if free <= 0 {
-			r.waitForSlot(ctx)
+			if err := r.waitForSlot(ctx); err != nil {
+				return err
+			}
 			continue
 		}
 
 		// activate.auth-backoff: while the client is rejected, only one
 		// probe per kernel window goes out across all its workers.
 		if allowed, wait, cleared := w.client.auth.probe(); !allowed {
-			_ = sleepAuth(ctx, w.client.clock, cleared, wait, 0)
+			if err := sleepAuth(ctx, w.client.clock, cleared, wait, 0); err != nil {
+				return liveClockErr(ctx, err)
+			}
 			continue
 		}
 
@@ -657,7 +675,9 @@ func (r *workerRun) runRESTPoll(ctx context.Context) {
 				authWait, cleared = w.client.auth.rejected()
 			}
 			w.client.logger.Warn("activate jobs failed", "type", w.jobType, "error", err, "attempt", r.poll.Streak)
-			_ = sleepAuth(ctx, w.client.clock, cleared, authWait, wait)
+			if err := sleepAuth(ctx, w.client.clock, cleared, authWait, wait); err != nil {
+				return liveClockErr(ctx, err)
+			}
 			continue
 		}
 		// activate.backoff-reset: any successful activation, with or
@@ -678,27 +698,48 @@ func (r *workerRun) runRESTPoll(ctx context.Context) {
 		overflow = append(overflow, batch[taken:]...)
 
 		if !out.Ready {
-			_ = sleepCtx(ctx, w.client.clock, pollWait(w.client.random, out))
+			if err := sleepCtx(ctx, w.client.clock, pollWait(w.client.random, out)); err != nil {
+				return liveClockErr(ctx, err)
+			}
 		}
 	}
+	return nil
+}
+
+// liveClockErr is the error of a failed wait, or nil when the wait only ended
+// because ctx did.
+func liveClockErr(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return nil
+	}
+	return err
 }
 
 // waitForSlot waits until the gate signals a free slot, ctx ends, or the
 // kernel's link machine is due to probe the stream again: busy handlers must not
-// hold that back.
-func (r *workerRun) waitForSlot(ctx context.Context) {
+// hold that back. It returns the clock's error when that wait fails.
+func (r *workerRun) waitForSlot(ctx context.Context) error {
 	wctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	failed := make(chan error, 1)
 	if r.link.Supported && r.link.ReprobeMs > 0 {
 		clock := r.w.client.clock
 		left := max(r.link.ReprobeMs-(falcon.LinkNowMs(clock)-r.link.SinceMs), 1)
 		go func() {
-			if clock.Sleep(wctx, time.Duration(left)*time.Millisecond) == nil {
-				cancel()
+			err := clock.Sleep(wctx, time.Duration(left)*time.Millisecond)
+			if err = liveClockErr(wctx, err); err != nil {
+				failed <- err
 			}
+			cancel()
 		}()
 	}
 	_ = r.gate.wait(wctx)
+	select {
+	case err := <-failed:
+		return liveClockErr(ctx, err)
+	default:
+		return nil
+	}
 }
 
 // toTenantIDs brands a slice of plain tenant-id strings as []camundaapi.TenantId for

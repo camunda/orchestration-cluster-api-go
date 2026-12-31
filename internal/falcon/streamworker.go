@@ -176,7 +176,10 @@ func Subscribe(endpoints []string, d *Dialer, args SubscribeArgs) (*StreamWorker
 }
 
 // unheld is the part of the credit window no job occupies.
-func (w *StreamWorker) unheld() int64 { return max(w.credits-w.outstanding.Load(), 0) }
+func (w *StreamWorker) unheld() int64 { return w.unheldBy(w.outstanding.Load()) }
+
+// unheldBy is the part of the credit window left when held jobs occupy it.
+func (w *StreamWorker) unheldBy(held int64) int64 { return max(w.credits-held, 0) }
 
 // GaveUp reports whether the link ended for good, and its final link state: the
 // caller works over REST until the kernel says to probe again.
@@ -216,9 +219,10 @@ func (w *StreamWorker) Replenish(n int64) {
 	w.creditMu.Lock()
 	defer w.creditMu.Unlock()
 	// Grant only what the window gained: jobs held beyond it free no credit.
-	before := w.unheld()
-	w.outstanding.Add(-n)
-	n = w.unheld() - before
+	// Both counts come from the one subtraction: a job arriving meanwhile adds
+	// to outstanding without creditMu, and must not hide the credit returned.
+	held := w.outstanding.Add(-n)
+	n = w.unheldBy(held) - w.unheldBy(held+n)
 	if w.subConn == nil || n <= 0 {
 		return
 	}

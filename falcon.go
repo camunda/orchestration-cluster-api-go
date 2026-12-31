@@ -159,7 +159,9 @@ func (c *CamundaClient) falconRejection() contract.LinkEvent {
 func (c *CamundaClient) refreshFalconCaps(ctx context.Context) *falcon.Caps {
 	c.falconMu.Lock()
 	if c.falconProbeDone == nil && !c.falconStockLocked() {
-		c.falconLink = contract.NewDefaultFalconLink()
+		// Drop the old answer too: if this probe fails, callers waiting on it
+		// must use REST rather than the endpoints it was meant to replace.
+		c.falconLink, c.falconCapsV = contract.NewDefaultFalconLink(), nil
 	}
 	c.falconMu.Unlock()
 	return c.falconCaps(ctx)

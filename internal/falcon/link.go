@@ -397,6 +397,13 @@ func (l *SupervisedLink) supervise(supCtx context.Context, d *Dialer, hooks link
 			lo := time.Duration(l.state.WaitMinMs) * time.Millisecond
 			hi := time.Duration(l.state.WaitMaxMs) * time.Millisecond
 			if clock.Sleep(supCtx, lo+time.Duration(float64(hi-lo)*d.Random.Float64())) != nil {
+				if supCtx.Err() == nil {
+					// The clock failed, so no redial can be paced. End rest-only,
+					// as a rejected probe does: a link left between redials could
+					// not start the owner's next one.
+					l.state.Phase = contract.LinkProbing
+					step(contract.LinkProbeRejected)
+				}
 				return
 			}
 			step(contract.LinkTick)

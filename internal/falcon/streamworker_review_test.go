@@ -104,3 +104,56 @@ func TestReplenishWithoutSubscribedSocketDefersToSnapshot(t *testing.T) {
 		t.Fatalf("subscribed socket got %d credit frames, want 1", len(c.send))
 	}
 }
+
+// Jobs arrive without creditMu, so an arrival can overlap a replenishment: every
+// returned credit must still be granted.
+func TestReplenishGrantsEveryCreditDespiteArrivals(t *testing.T) {
+	const n = 20_000
+	cctx, ccancel := context.WithCancel(context.Background())
+	defer ccancel()
+	c := &conn{send: make(chan []byte, n), ctx: cctx, cancel: ccancel}
+	w := &StreamWorker{credits: 1 << 40, jobType: "t", subConn: c}
+	w.outstanding.Store(n)
+	var stop atomic.Bool
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for !stop.Load() {
+			w.outstanding.Add(1) // as onFrame does
+		}
+	}()
+	for range n {
+		w.Replenish(1)
+	}
+	stop.Store(true)
+	<-done
+	if got := len(c.send); got != n {
+		t.Fatalf("granted %d of %d returned credits", got, n)
+	}
+}
+
+// brokenClock cannot pace a redial.
+type brokenClock struct{ nudgeClock }
+
+func (*brokenClock) Sleep(context.Context, time.Duration) error { return errors.New("clock broken") }
+
+// A link whose clock fails ends rest-only, a phase the owner can probe again from.
+func TestClockFailureEndsLinkRestOnly(t *testing.T) {
+	eps, d := startFalconServer(t, func(ctx context.Context, c *websocket.Conn) {
+		_, _ = readJSON(ctx, c) // subscribe, then drop the socket
+	})
+	d.Clock = &brokenClock{}
+	w, err := Subscribe(eps, d, SubscribeArgs{Link: contract.NewDefaultFalconLink(), JobType: "x", JobCredits: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	select {
+	case <-w.link.down:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the link did not end")
+	}
+	if link, gaveUp := w.GaveUp(); !gaveUp || link.Phase != contract.LinkRestOnly || !link.Supported {
+		t.Fatalf("GaveUp = %+v, %v, want a supported rest-only link", link, gaveUp)
+	}
+}
