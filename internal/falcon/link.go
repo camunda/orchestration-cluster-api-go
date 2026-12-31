@@ -111,10 +111,23 @@ type baseFrame struct {
 	HeartbeatMs int64  `json:"heartbeatMs"`
 }
 
+// isAdvisoryFrame reports whether a server frame is part of the protocol but
+// asks nothing of this client. The gateway sends these to every connection:
+// "pressure" is the fleet's create-admission level and "workerAdvice" a
+// suggested worker count. Neither settles a command nor grants a credit, so
+// they are ignored on every link rather than taken for a protocol error.
+func isAdvisoryFrame(frameType string) bool {
+	switch frameType {
+	case "heartbeat", "pressure", "workerAdvice":
+		return true
+	}
+	return false
+}
+
 // linkHooks are invoked by the supervisor across the connection lifecycle.
 type linkHooks struct {
-	// onFrame receives every non-heartbeat server frame as raw JSON. It
-	// returns false for a frame that is not part of the protocol.
+	// onFrame receives every server frame that isAdvisoryFrame does not name,
+	// as raw JSON. It returns false for a frame that is not part of the protocol.
 	onFrame func(raw []byte) bool
 	// onConnect is called right after each (re)connection with the fresh
 	// socket — used to (re)send a worker subscription on failover.
@@ -447,7 +460,7 @@ func (l *SupervisedLink) pump(supCtx context.Context, c *conn, hooks linkHooks, 
 			}
 			timer.Reset(idle)
 
-			if bf.Type == "heartbeat" {
+			if isAdvisoryFrame(bf.Type) {
 				// Liveness only: the reset above already refreshed the idle timer.
 				continue
 			}
