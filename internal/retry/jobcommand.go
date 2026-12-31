@@ -397,7 +397,9 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	roundTrip := func() (*http.Response, error) {
 		sends++
 		result.Attempts = sends
-		if policy.FirstStatus != 0 && sends == 1 {
+		// Only the original request got that answer: a redirect hop inherits
+		// the policy, but nothing has answered it yet.
+		if prior == nil && policy.FirstStatus != 0 && sends == 1 {
 			return firstAnswer(req, policy), nil
 		}
 		if sendCtx == ctx {
