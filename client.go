@@ -634,16 +634,26 @@ func initiationError(resp *http.Response, status int, mapped error) error {
 // proxy base path containing "/jobs/" (e.g. /jobs/proxy/user-tasks/1/completion)
 // is not mistaken for a job command.
 func isJobCommandPath(p string) bool {
+	_, ok := jobCommandRPC(p)
+	return ok
+}
+
+// jobCommandRPC returns the kernel's RPC kind of a job-command path.
+func jobCommandRPC(p string) (contract.RPC, bool) {
 	segs := strings.Split(strings.TrimSuffix(p, "/"), "/")
 	n := len(segs)
 	if n < 3 || segs[n-3] != "jobs" || segs[n-2] == "" {
-		return false
+		return 0, false
 	}
 	switch segs[n-1] {
-	case "completion", "failure", "error":
-		return true
+	case "completion":
+		return contract.RPCComplete, true
+	case "failure":
+		return contract.RPCFail, true
+	case "error":
+		return contract.RPCThrow, true
 	}
-	return false
+	return 0, false
 }
 
 // isUserTaskCompletionPath matches the final path segments
@@ -659,7 +669,10 @@ func isUserTaskCompletionPath(p string) bool {
 // that should bypass the backpressure gate.
 func exemptDrainOps(req *http.Request) bool {
 	p := req.URL.Path
-	if isJobCommandPath(p) || isUserTaskCompletionPath(p) {
+	if rpc, ok := jobCommandRPC(p); ok {
+		return !contract.UsesBackpressureGate(rpc)
+	}
+	if isUserTaskCompletionPath(p) {
 		return true
 	}
 	// Probe activation and answers. createProbe holds its permit until a worker

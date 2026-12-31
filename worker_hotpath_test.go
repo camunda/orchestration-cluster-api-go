@@ -16,14 +16,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/diag"
 )
 
 // --- slotGate: event-driven wake-up -------------------------------------------
 
 func TestSlotGateThreshold(t *testing.T) {
-	g := newSlotGate(8) // threshold 2
+	g := newSlotGate(8, false) // threshold 2
 	if got := g.free(); got != 8 {
 		t.Fatalf("idle free = %d, want 8", got)
 	}
@@ -55,7 +54,7 @@ func TestSlotGateThreshold(t *testing.T) {
 // slot must wake the poller, even below the batch threshold (concurrency 8,
 // threshold 2). New activation polls still honour the threshold.
 func TestSlotGateEagerWakesOnAnyReleaseForOverflow(t *testing.T) {
-	g := newSlotGate(8)
+	g := newSlotGate(8, false)
 	g.acquire(8)
 	// The broker returned more jobs than fit: acquire itself must turn eager
 	// on, atomically, so no release in between can miss the overflow.
@@ -83,33 +82,68 @@ func TestSlotGateEagerWakesOnAnyReleaseForOverflow(t *testing.T) {
 	}
 }
 
-func TestSlotGateTailWakesWhenIdle(t *testing.T) {
-	// A threshold equal to max isolates the idle rule: a tail of in-flight jobs
-	// never frees threshold slots, so only reaching zero may wake the poller.
-	g := &slotGate{slots: contract.NewSlotState(8), threshold: 8, wake: make(chan struct{}, 1)}
-	g.acquire(2)
+// A lowered activation limit stops new polls until the jobs in flight drop
+// below it; the worker then polls for the free part of that limit only.
+func TestSlotGateLoweredLimitBlocksUntilBelowIt(t *testing.T) {
+	g := newSlotGate(8, false)
+	for range 20 {
+		g.observe(&APIError{Status: http.StatusServiceUnavailable})
+	}
+	if g.bp.CurrentLimit != 2 {
+		t.Fatalf("limit after sustained backpressure = %d, want the floor 2", g.bp.CurrentLimit)
+	}
+	g.acquire(3)
+	g.release()
 	if got := g.free(); got != 0 {
-		t.Fatalf("free with tail below threshold = %d, want 0", got)
+		t.Fatalf("free at the limit = %d, want 0", got)
 	}
-	g.release()
 	select {
 	case <-g.wake:
-		t.Fatal("woke with a job still in flight and capacity below threshold")
+		t.Fatal("woke with the lowered limit in use")
 	default:
 	}
 	g.release()
 	select {
 	case <-g.wake:
 	default:
-		t.Fatal("idle worker was not woken: a tail job would stall")
+		t.Fatal("not woken below the lowered limit")
+	}
+	if got := g.free(); got != 1 {
+		t.Fatalf("free below the limit = %d, want 1", got)
+	}
+	g.release()
+	if got := g.free(); got != 2 {
+		t.Fatalf("idle free = %d, want the lowered limit 2", got)
+	}
+	for range 200 {
+		g.observe(nil)
 	}
 	if got := g.free(); got != 8 {
-		t.Fatalf("idle free = %d, want 8", got)
+		t.Fatalf("free after recovery = %d, want 8", got)
+	}
+}
+
+// Only backpressure lowers the limit, and the legacy profile never does.
+func TestSlotGateLimitIgnoresOtherErrorsAndLegacy(t *testing.T) {
+	g := newSlotGate(8, false)
+	for range 20 {
+		g.observe(&APIError{Status: http.StatusInternalServerError})
+		g.observe(errors.New("connection reset"))
+	}
+	if got := g.free(); got != 8 {
+		t.Fatalf("free after non-backpressure errors = %d, want 8", got)
+	}
+	g = newSlotGate(8, true)
+	for range 20 {
+		g.observe(&APIError{Status: http.StatusServiceUnavailable})
+	}
+	if got := g.free(); got != 8 {
+		t.Fatalf("legacy free = %d, want 8", got)
 	}
 }
 
 func TestSlotGateReleaseNeverBlocks(t *testing.T) {
-	g := newSlotGate(1)
+	g := newSlotGate(1, false)
 	g.acquire(1)
 	g.release()
 	g.acquire(1)
@@ -123,7 +157,7 @@ func TestSlotGateReleaseNeverBlocks(t *testing.T) {
 }
 
 func TestSlotGateWaitHonorsCancel(t *testing.T) {
-	g := newSlotGate(1)
+	g := newSlotGate(1, false)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := g.wait(ctx); !errors.Is(err, context.Canceled) {
@@ -442,15 +476,15 @@ func TestRESTAckLightPathLogsDrainError(t *testing.T) {
 // TestSlotGateClampsHugeMax pins that an out-of-range concurrency does not
 // overflow the int32 gate into a negative capacity.
 func TestSlotGateClampsHugeMax(t *testing.T) {
-	g := newSlotGate(int(^uint(0) >> 1))
-	if g.slots.Capacity <= 0 || g.threshold <= 0 {
-		t.Fatalf("capacity=%d threshold=%d, want positive", g.slots.Capacity, g.threshold)
+	g := newSlotGate(int(^uint(0)>>1), false)
+	if g.slots.Capacity <= 0 || g.bp.CurrentLimit <= 0 || g.bp.MinLimit <= 0 {
+		t.Fatalf("capacity=%d limits=%+v, want positive", g.slots.Capacity, g.bp)
 	}
 }
 
 // TestSlotGateClampsToInt32 pins that capacity fits the int32 activation field.
 func TestSlotGateClampsToInt32(t *testing.T) {
-	g := newSlotGate(int(^uint(0) >> 1)) // >= 1<<31 on 64-bit, compiles on 32-bit
+	g := newSlotGate(int(^uint(0)>>1), false) // >= 1<<31 on 64-bit, compiles on 32-bit
 	if g.slots.Capacity > math.MaxInt32 {
 		t.Fatalf("capacity=%d exceeds int32", g.slots.Capacity)
 	}

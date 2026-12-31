@@ -595,6 +595,9 @@ func (w *StreamJobWorker) watchStream(ctx context.Context, cancel context.Cancel
 func (w *StreamJobWorker) runSidecarPoll(ctx context.Context, sem chan struct{}, wg *sync.WaitGroup) {
 	idle := w.pollInterval // empty-poll cadence, independent of error backoff
 	failures := 0          // consecutive failed polls; drives the error backoff
+	// The kernel's activation limiter sizes the batch; a poll never overlaps
+	// the dispatch of the one before.
+	limit := newActivationLimiter(w.pollMaxJobs, w.client.cfg.BackpressureProfile == ProfileLegacy)
 	for ctx.Err() == nil {
 		// activate.auth-backoff: the sidecar shares the client's auth window.
 		if allowed, wait, cleared := w.client.auth.probe(); !allowed {
@@ -603,7 +606,8 @@ func (w *StreamJobWorker) runSidecarPoll(ctx context.Context, sem chan struct{},
 			}
 			continue
 		}
-		jobs, err := w.pollOnce(ctx)
+		jobs, err := w.pollOnce(ctx, limit.CurrentLimit)
+		limit = activationOutcome(limit, err)
 		var authWait time.Duration
 		var authCleared <-chan struct{}
 		if err != nil && ctx.Err() == nil && classifyActivationError(err) == contract.ErrAuth {
@@ -740,9 +744,9 @@ func (w *StreamJobWorker) sidecarSleep(ctx context.Context, d time.Duration) (wo
 	return false, serr
 }
 
-// pollOnce activates up to pollMaxJobs jobs over REST.
-func (w *StreamJobWorker) pollOnce(ctx context.Context) ([]camundaapi.ActivatedJobResult, error) {
-	req := camundaapi.NewJobActivationRequest(w.jobType, w.timeout.Milliseconds(), int32(w.pollMaxJobs))
+// pollOnce activates up to maxJobs jobs over REST.
+func (w *StreamJobWorker) pollOnce(ctx context.Context, maxJobs int) ([]camundaapi.ActivatedJobResult, error) {
+	req := camundaapi.NewJobActivationRequest(w.jobType, w.timeout.Milliseconds(), int32(maxJobs))
 	if w.name != "" {
 		req.SetWorker(w.name)
 	}

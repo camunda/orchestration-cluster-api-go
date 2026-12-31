@@ -417,27 +417,53 @@ func falconAttemptClass(err error) attemptClass {
 // (contract.SlotState): it owns the lock and the wake channel, and changes the
 // in-flight count only through the kernel.
 //
+// It also holds the kernel's activation limiter (contract.Backpressure): a
+// 429/503 answer to an activation lowers the number of jobs the worker keeps
+// activated, a streak of healthy ones raises it back to maxConcurrent.
+//
 // The poll loop never sleeps a fixed interval while at capacity: it blocks on
 // wake, so the kernel's wakePoller (full -> not full: do not wait out
-// pollInterval) always holds. Release signals wake once free capacity reaches
-// threshold or the worker becomes idle. The threshold (the kernel's ActivationFloor: a quarter of
-// maxConcurrent, at least one) stops a large worker from micro-polling one job
-// at a time; the idle rule ensures a tail of fewer than threshold jobs never
-// stalls the worker.
+// pollInterval) always holds. Release signals wake once the free part of the
+// current limit reaches the kernel's ActivationFloor (a quarter of the limit, at
+// least one) or the worker becomes idle. The floor stops a large worker from
+// micro-polling one job at a time; the idle rule ensures a tail of fewer jobs
+// never stalls the worker.
 type slotGate struct {
-	mu        sync.Mutex
-	slots     contract.SlotState
-	threshold int
+	mu    sync.Mutex
+	slots contract.SlotState
+	bp    contract.Backpressure
 	// wake has capacity one, so a release while the poller is not waiting is
 	// remembered instead of lost, and releases never block.
 	wake chan struct{}
-	// eager makes every release wake the poller, regardless of threshold. It
+	// eager makes every release wake the poller, whatever the floor. It
 	// is set while activated overflow jobs wait for a slot: their leases are
 	// already running, so any freed slot must be used at once.
 	eager bool
 }
 
-func newSlotGate(maxConcurrent int) *slotGate {
+// activationRecoveryWindow is how many healthy activations in a row raise a
+// lowered activation limit by one step.
+const activationRecoveryWindow = 16
+
+// newActivationLimiter builds the kernel's activation limiter for up to maxJobs
+// jobs, never lowered below the kernel's ActivationFloor.
+func newActivationLimiter(maxJobs int, observeOnly bool) contract.Backpressure {
+	return contract.NewBackpressure(contract.ActivationFloor(maxJobs), maxJobs, activationRecoveryWindow, observeOnly)
+}
+
+// activationOutcome feeds the outcome of an activation to the limiter. An error
+// that is not backpressure says nothing about load.
+func activationOutcome(bp contract.Backpressure, err error) contract.Backpressure {
+	if err == nil {
+		return bp.OnHealthy()
+	}
+	if status, ok := StatusCode(err); ok && contract.IsBackpressureStatus(status) {
+		return bp.OnBackpressure()
+	}
+	return bp
+}
+
+func newSlotGate(maxConcurrent int, observeOnly bool) *slotGate {
 	if maxConcurrent < 1 {
 		maxConcurrent = 1
 	}
@@ -446,19 +472,35 @@ func newSlotGate(maxConcurrent int) *slotGate {
 		maxConcurrent = math.MaxInt32
 	}
 	return &slotGate{
-		slots:     contract.NewSlotState(maxConcurrent),
-		threshold: contract.ActivationFloor(maxConcurrent),
-		wake:      make(chan struct{}, 1),
+		slots: contract.NewSlotState(maxConcurrent),
+		bp:    newActivationLimiter(maxConcurrent, observeOnly),
+		wake:  make(chan struct{}, 1),
 	}
 }
 
+// observe feeds the outcome of an activation to the limiter.
+func (g *slotGate) observe(err error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.bp = activationOutcome(g.bp, err)
+}
+
+// room returns how many jobs the kernel lets the worker activate now, 0 when it
+// does not admit the activation. The caller holds mu.
+func (g *slotGate) room() int {
+	if !g.bp.AdmitsRPC(contract.RPCActivate, g.slots.InFlight) {
+		return 0
+	}
+	return g.slots.RequestedBatchSize(g.bp.CurrentLimit - g.slots.InFlight)
+}
+
 // free returns the batch size the kernel allows the worker to request now, or 0
-// when it should wait: below threshold while jobs are still in flight.
+// when it should wait: below the floor while jobs are still in flight.
 func (g *slotGate) free() int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	n := g.slots.RequestedBatchSize(g.slots.Capacity)
-	if n <= 0 || (n < g.threshold && g.slots.InFlight > 0) {
+	n := g.room()
+	if n < contract.ActivationFloor(g.bp.CurrentLimit) && g.slots.InFlight > 0 {
 		return 0
 	}
 	return n
@@ -477,11 +519,12 @@ func (g *slotGate) acquire(n int) int {
 	return taken
 }
 
-// release frees one slot and wakes the poller if capacity crossed the threshold.
+// release frees one slot and wakes the poller if the free part of
+// the limit reached the floor.
 func (g *slotGate) release() {
 	g.mu.Lock()
 	_, g.slots = g.slots.Release(1)
-	wake := g.eager || g.slots.InFlight == 0 || g.slots.FreeSlots() >= g.threshold
+	wake := g.eager || g.slots.InFlight == 0 || g.room() >= contract.ActivationFloor(g.bp.CurrentLimit)
 	g.mu.Unlock()
 	if wake {
 		select {
@@ -545,7 +588,7 @@ func dropExpired(jobs []queuedJob, now time.Time) []queuedJob {
 // the kernel RetryDelay (activationRetryBase doubling to activationRetryMax),
 // floored at pollInterval.
 func (w *JobWorker) runRESTPoll(ctx context.Context) error {
-	gate := newSlotGate(w.maxConcurrent)
+	gate := newSlotGate(w.maxConcurrent, w.client.cfg.BackpressureProfile == ProfileLegacy)
 	var wg sync.WaitGroup
 	// overflow holds jobs the broker returned beyond the requested batch. They
 	// are dispatched only once a slot is reserved for each, so every running
@@ -608,6 +651,7 @@ func (w *JobWorker) runRESTPoll(ctx context.Context) error {
 		}
 
 		jobs, err := w.activate(ctx, free)
+		gate.observe(err)
 		if err != nil {
 			if ctx.Err() != nil {
 				break
