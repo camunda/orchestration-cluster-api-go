@@ -169,6 +169,28 @@ func TestInitiatingCallSuppliedClientRedirectToDeadHostIsUnknown(t *testing.T) {
 	}
 }
 
+// A redirect answer whose body is cut short leaves its hop's outcome unknown,
+// and a next hop that is refused before it is sent does not erase that.
+func TestInitiatingCallCutRedirectToDeadHostIsUnknown(t *testing.T) {
+	down := httptest.NewServer(http.NotFoundHandler())
+	down.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Location", down.URL+r.URL.Path)
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(http.StatusTemporaryRedirect)
+		_, _ = io.WriteString(w, "cut")
+	}))
+	defer srv.Close()
+	for name, call := range initiatingCalls {
+		for client, opts := range map[string][]Option{"sdk": nil, "supplied": {WithHTTPClient(&http.Client{})}} {
+			if err := call(context.Background(), newCreateClient(t, srv.URL, opts...)); !errors.Is(err, ErrOutcomeUnknown) {
+				t.Errorf("%s (%s client): err = %v, want ErrOutcomeUnknown", name, client, err)
+			}
+		}
+	}
+}
+
 // beforeHop runs f before each redirect hop enters the SDK's transport chain.
 type beforeHop struct {
 	http.RoundTripper

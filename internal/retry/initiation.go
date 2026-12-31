@@ -45,7 +45,17 @@ func (t *Transport) retryInitiationBackpressure(req *http.Request) bool {
 func (t *Transport) initiationRoundTrip(req *http.Request, max int) (*http.Response, error) {
 	ctx := req.Context()
 	if _, ok := ctx.Value(unknownRecorderKey{}).(*atomic.Bool); !ok {
-		ctx, _ = WithUnknownOutcomeRecorder(ctx)
+		// net/http builds a redirect hop from the original request's context,
+		// so an earlier hop's recorder is only on that hop's own request.
+		var prev *atomic.Bool
+		if req.Response != nil && req.Response.Request != nil {
+			prev, _ = req.Response.Request.Context().Value(unknownRecorderKey{}).(*atomic.Bool)
+		}
+		if prev != nil {
+			ctx = context.WithValue(ctx, unknownRecorderKey{}, prev)
+		} else {
+			ctx, _ = WithUnknownOutcomeRecorder(ctx)
+		}
 		req = req.WithContext(ctx)
 	}
 	// A redirect that turned the POST into a GET (301/302/303) reads: its
