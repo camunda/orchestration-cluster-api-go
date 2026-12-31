@@ -76,7 +76,7 @@ generated code stays pure and regenerable.
 - **Authentication** — OAuth 2.0 client-credentials (with in-memory + on-disk
   token cache), HTTP Basic, or None.
 - **Adaptive backpressure** — an AIMD concurrency limiter that reacts to broker
-  backpressure (HTTP 429 / 503 / `RESOURCE_EXHAUSTED`). `BALANCED` (default) gates;
+  backpressure (HTTP 429 / 503). `BALANCED` (default) gates;
   `LEGACY` observes only.
 - **Transient retry** — exponential backoff with full jitter on 429/502/503/504
   and network errors.
@@ -240,7 +240,7 @@ precedence over both.
 | `CAMUNDA_SDK_INITIATION_MAX_IN_FLIGHT` | `0` | Most initiating calls in flight at once per client; `0` turns the limiter off. A call over the cap fails with `*camunda.BackpressureError` and is never sent. |
 | `CAMUNDA_SDK_INITIATION_OVERFLOW` | `FAIL_FAST` | A call over the initiation cap fails at once (`FAIL_FAST`) or waits for a slot (`BLOCK`). |
 | `CAMUNDA_SDK_INITIATION_MAX_WAIT_MS` | `0` | With `BLOCK`, the longest wait for a slot, in milliseconds. |
-| `CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME` | `false` | Resend `CreateProcessInstance` after an unknown outcome (500/502/504, or a timeout or reset after send). Off: the call fails with `*camunda.OutcomeUnknownError` after one attempt. Override per call with `camunda.ContextWithRetryUnknownOutcome`. |
+| `CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME` | `false` | Resend an initiating call (`CreateProcessInstance`, `CreateDeployment`, `PublishMessage`, `BroadcastSignal`) after a 502 or 504, or a timeout or reset after send. Off: the call fails with `*camunda.OutcomeUnknownError` after one attempt. Any other unknown outcome (e.g. a 500) is never resent. Override per call with `camunda.ContextWithRetryUnknownOutcome`. |
 | `CAMUNDA_JOB_COMMAND_RETRY_UNFENCED` | `off` | Retry of `failJob`/`throwError` sent without a job lease token after an unknown outcome: `off` or `within-lease`. See [Job commands](#job-commands-complete-fail-throw-error). |
 | `CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS` | `2000` | With `within-lease`, stop retrying this many milliseconds before the job deadline. |
 | `CAMUNDA_SDK_EVENTUAL_POLL_DEFAULT_MS` | — | Default eventual-consistency poll timeout, in milliseconds. |
@@ -749,7 +749,8 @@ fmt.Printf("started process instance %v\n", instance.GetProcessInstanceKey())
 
 A Camunda broker sheds load by rejecting commands (HTTP 429 / 503,
 `RESOURCE_EXHAUSTED`). Rather than surfacing those to your code as a wall of
-errors, the SDK gates outbound requests through an AIMD concurrency limiter —
+errors, the SDK gates outbound requests (except initiating calls and job
+commands, which bypass the gate) through an AIMD concurrency limiter —
 the same additive-increase/multiplicative-decrease shape TCP uses. Throughput
 rises while the cluster is healthy and backs off the moment it pushes back, so a
 burst queues client-side instead of being shed:
@@ -810,7 +811,7 @@ To have the SDK retry them with the normal retry backoff and budget, opt in with
 per client, or `camunda.ContextWithRetryInitiationBackpressure(ctx, true)` per call
 (the per-call override wins). When the budget is spent the call still returns a
 `*camunda.BackpressureError`. Other calls, job commands and the unknown-outcome
-rule for creates are unchanged.
+rule for initiating calls are unchanged.
 
 ### Job commands (complete, fail, throw error)
 

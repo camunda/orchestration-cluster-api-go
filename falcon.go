@@ -13,6 +13,7 @@ import (
 
 	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/auth"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/backpressure"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/falcon"
 )
 
@@ -316,6 +317,15 @@ func (c *CamundaClient) falconProducer(caps *falcon.Caps) (*falcon.Producer, err
 //		camunda.NewProcessInstanceCreationInstructionById("order-process"))
 //	result, err := client.CreateProcessInstance(ctx, instruction)
 func (c *CamundaClient) CreateProcessInstance(ctx context.Context, body ProcessInstanceCreationInstruction, opts ...func(ApiCreateProcessInstanceRequest) ApiCreateProcessInstanceRequest) (*CreateProcessInstanceResult, error) {
+	if c.cfg.HTTPClient == nil {
+		// One slot covers the whole create, over the stream or REST.
+		release, err := c.limiter.Acquire(ctx)
+		if err != nil {
+			return nil, c.wrapError(nil, err)
+		}
+		defer release()
+		ctx = backpressure.WithInitiationAdmitted(ctx)
+	}
 	if c.falconCaps(ctx) != nil {
 		result, ok, err := c.createProcessInstanceFalcon(ctx, body)
 		if err != nil {

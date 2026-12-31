@@ -12,13 +12,13 @@ import (
 // ErrOutcomeUnknown matches (errors.Is) every *OutcomeUnknownError.
 var ErrOutcomeUnknown = errors.New("camunda: outcome unknown")
 
-// OutcomeUnknownError is returned by a non-idempotent call (CreateProcessInstance)
-// whose outcome is unknown: the server answered 500, 502, 504 (the gateway's
-// DEADLINE_EXCEEDED) or another 5xx except 503, or the request timed out or
-// the connection was reset after it was sent. The operation may have been
-// applied (the process instance may exist), so the SDK does not resend it
-// unless retryUnknownOutcome is on. Reconcile, e.g. by searching for the
-// instance, before trying again.
+// OutcomeUnknownError is returned by an initiating call (CreateProcessInstance,
+// CreateDeployment, PublishMessage, BroadcastSignal) whose outcome is unknown:
+// the server answered a 5xx other than 503, or the request timed out or the
+// connection was reset after it was sent. The operation may have been applied
+// (the process instance may exist), so the SDK does not resend it unless
+// retryUnknownOutcome is on, and then only after a 502, a 504 or a lost
+// response. Reconcile, e.g. by searching for the instance, before trying again.
 //
 // It is distinct from *APIError, but still unwraps to the *APIError for Status
 // (when a response arrived) and to the transport error, so errors.As and
@@ -64,6 +64,9 @@ func ContextWithRetryUnknownOutcome(ctx context.Context, on bool) context.Contex
 func outcomeUnknownError(ctx context.Context, resp *http.Response, err, mapped error, anyUnknown bool) error {
 	if mapped == nil {
 		return nil
+	}
+	if ou := (*OutcomeUnknownError)(nil); errors.As(mapped, &ou) {
+		return mapped
 	}
 	if be, ok := mapped.(*BackpressureError); ok && anyUnknown {
 		// An earlier attempt may have been applied: the outcome is unknown,

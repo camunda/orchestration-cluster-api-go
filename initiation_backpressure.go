@@ -13,7 +13,8 @@ var ErrBackpressure = errors.New("camunda: backpressure")
 
 // BackpressureError is returned by an initiating call (CreateProcessInstance,
 // CreateDeployment, PublishMessage, BroadcastSignal) that the server answered
-// 429 (too many requests) or 503 (unavailable). The server did not apply it.
+// 429 (too many requests) or 503 (unavailable), or that Config.InitiationLimit
+// rejected before it was sent. The server did not apply it.
 //
 // By default the SDK sends an initiating call once and does not retry it on
 // backpressure, so no hidden queue builds up on the producer path: slow down
@@ -27,7 +28,8 @@ var ErrBackpressure = errors.New("camunda: backpressure")
 // unwraps to the *APIError, so errors.As and StatusCode keep working. Its
 // Kind is "backpressure".
 type BackpressureError struct {
-	// Status is the HTTP status received (429 or 503).
+	// Status is the HTTP status received (429 or 503), 0 when the initiation
+	// limiter rejected the call and nothing was sent.
 	Status int
 	// Err is the underlying *APIError, or a *ResponseBodyError when the
 	// response body could not be read.
@@ -38,6 +40,9 @@ type BackpressureError struct {
 func (e *BackpressureError) Kind() string { return "backpressure" }
 
 func (e *BackpressureError) Error() string {
+	if e.Status == 0 {
+		return fmt.Sprintf("camunda: backpressure; the request was not sent: %v", e.Err)
+	}
 	return fmt.Sprintf("camunda: backpressure (HTTP %d); the request was not applied: %v", e.Status, e.Err)
 }
 

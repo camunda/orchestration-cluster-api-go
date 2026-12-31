@@ -11,6 +11,7 @@ import (
 
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/auth"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/backpressure"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
 )
 
@@ -104,9 +105,9 @@ func TestExemptBypassesGate(t *testing.T) {
 		mgr.RecordBackpressure()
 	}
 	rt := &BackpressureTransport{
-		Base:   base,
-		Mgr:    mgr,
-		Exempt: func(r *http.Request) bool { return true },
+		Base:     base,
+		Mgr:      mgr,
+		Classify: func(*http.Request) contract.SignalClass { return contract.SignalExempt },
 	}
 	done := make(chan error, 1)
 	go func() { _, err := rt.RoundTrip(newReq(t)); done <- err }()
@@ -130,43 +131,6 @@ func (testClock) Sleep(ctx context.Context, d time.Duration) error { return ctx.
 type fixedRandom float64
 
 func (f fixedRandom) Float64() float64 { return float64(f) }
-
-type failingBody struct{ done bool }
-
-func (b *failingBody) Read(p []byte) (int, error) {
-	if !b.done {
-		b.done = true
-		return copy(p, "par"), nil
-	}
-	return 0, io.ErrUnexpectedEOF
-}
-func (b *failingBody) Close() error { return nil }
-
-// A body the backpressure observer buffers must keep its read error, so a
-// truncated 500/503 is still recognised as truncated downstream.
-func TestDrainAndRestorePreservesReadError(t *testing.T) {
-	resp := &http.Response{Body: &failingBody{}}
-	if got := drainAndRestore(resp); got != "par" {
-		t.Fatalf("drained %q", got)
-	}
-	data, err := io.ReadAll(resp.Body)
-	if string(data) != "par" || err != io.ErrUnexpectedEOF {
-		t.Fatalf("replayed %q, %v; want the bytes then the read error", data, err)
-	}
-}
-
-// An oversized 500/503 body is not truncated by the backpressure observer:
-// the bytes past the inspected prefix stay readable, so an incomplete body is
-// never mistaken for a complete one downstream.
-func TestDrainAndRestoreKeepsOversizedBody(t *testing.T) {
-	big := strings.Repeat("x", (1<<20)+4096)
-	resp := &http.Response{Body: io.NopCloser(strings.NewReader(big))}
-	_ = drainAndRestore(resp)
-	data, err := io.ReadAll(resp.Body)
-	if err != nil || len(data) != len(big) {
-		t.Fatalf("read %d bytes, %v; want %d", len(data), err, len(big))
-	}
-}
 
 // blockClock's Sleep waits for ctx, so a backpressure backoff outlasts the
 // caller's deadline.

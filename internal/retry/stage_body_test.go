@@ -45,22 +45,19 @@ func TestOptedInIdempotentBodyLossRetried(t *testing.T) {
 	}
 }
 
-func TestOptedInGuardedBodyLossIsUnknown(t *testing.T) {
+// A lost 2xx body is not resent; the error mapping reports the unknown outcome.
+func TestOptedInInitiatingBodyLossNotResent(t *testing.T) {
 	rt := &truncRT{fail: 1}
 	tr := newTransport(rt)
 	tr.RetryUnknownOutcome = true
-	tr.UnknownOutcomeGuarded = func(*http.Request) bool { return true }
-	ctx, rec := WithUnknownOutcomeRecorder(context.Background())
-	r, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://example/v2/process-instances", nil)
+	tr.Initiating = func(*http.Request) bool { return true }
+	r, _ := http.NewRequest(http.MethodPost, "http://example/v2/process-instances", nil)
 	resp, err := tr.RoundTrip(r)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := io.ReadAll(resp.Body); !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Errorf("body err = %v, want the read error kept", err)
-	}
-	if !rec.Load() {
-		t.Error("unknown outcome not recorded")
 	}
 	if rt.calls.Load() != 1 {
 		t.Errorf("%d calls, want 1 (non-idempotent is not resent)", rt.calls.Load())
@@ -122,7 +119,7 @@ func TestGuardedPreSendTimeoutRetried(t *testing.T) {
 		return (&net.Dialer{}).DialContext(ctx, n, a)
 	}}
 	tr := newTransport(&PreSendTracer{Base: base})
-	tr.UnknownOutcomeGuarded = func(*http.Request) bool { return true }
+	tr.Initiating = func(*http.Request) bool { return true }
 	r, _ := http.NewRequest(http.MethodPost, srv.URL+"/v2/process-instances", nil)
 	resp, err := tr.RoundTrip(r)
 	if err != nil {

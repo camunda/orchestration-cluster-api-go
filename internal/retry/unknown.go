@@ -2,8 +2,11 @@ package retry
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sync/atomic"
+
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
 )
 
 // unknownOutcomeKey carries the per-call retryUnknownOutcome override.
@@ -25,10 +28,10 @@ func RetryUnknownOutcomeOverride(ctx context.Context) (on, ok bool) {
 // of a non-idempotent request unknown: any 5xx except 503 (which reports the
 // request was not applied). 500, 502 and 504 are the common cases.
 func IsUnknownOutcomeStatus(status int) bool {
-	return status >= 500 && status != http.StatusServiceUnavailable
+	return contract.IsOutcomeUnknownStatus(status)
 }
 
-// retryUnknown reports whether a guarded request may be resent after an
+// retryUnknown reports whether a request may be resent after an
 // unknown outcome: the per-call override, else the client setting.
 func (t *Transport) retryUnknown(req *http.Request) bool {
 	if on, ok := RetryUnknownOutcomeOverride(req.Context()); ok {
@@ -40,7 +43,7 @@ func (t *Transport) retryUnknown(req *http.Request) bool {
 type unknownRecorderKey struct{}
 
 // WithUnknownOutcomeRecorder returns a context whose calls record whether any
-// attempt of a guarded request had an unknown outcome, and the flag.
+// attempt of an initiating call had an unknown outcome, and the flag.
 func WithUnknownOutcomeRecorder(ctx context.Context) (context.Context, *atomic.Bool) {
 	var b atomic.Bool
 	return context.WithValue(ctx, unknownRecorderKey{}, &b), &b
@@ -70,4 +73,27 @@ func markUnknownOutcome(ctx context.Context) {
 func UnknownOutcomeRecorded(ctx context.Context) bool {
 	b, ok := ctx.Value(unknownRecorderKey{}).(*atomic.Bool)
 	return ok && b.Load()
+}
+
+// unknownOutcomeError marks the transport error of an initiating call that may
+// have been applied (this attempt was sent, or an earlier one's outcome is
+// unknown).
+type unknownOutcomeError struct{ preSendError }
+
+func (e *unknownOutcomeError) PreSend() bool { return false }
+
+// unknownOutcomeErr marks err when ctx recorded an unknown outcome. A nil err
+// stays nil.
+func unknownOutcomeErr(ctx context.Context, err error) error {
+	if err == nil || !UnknownOutcomeRecorded(ctx) {
+		return err
+	}
+	return &unknownOutcomeError{preSendError{err: err}}
+}
+
+// IsUnknownOutcomeError reports whether err is the transport error of an
+// initiating call that may have been applied.
+func IsUnknownOutcomeError(err error) bool {
+	var u *unknownOutcomeError
+	return errors.As(err, &u)
 }

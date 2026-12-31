@@ -215,9 +215,21 @@ func TestCreateTimeoutAfterSendIsUnknown(t *testing.T) {
 	})
 }
 
-func TestCreateOptInRetriesEveryUnknownOutcome(t *testing.T) {
+// The opt-in resends only the unknown outcomes the kernel classes as retryable:
+// a 500 or 501 stays an unknown outcome after one attempt.
+func TestCreateOptInResendsRetryableUnknownOutcomes(t *testing.T) {
 	t.Setenv("CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME", "")
-	for _, st := range []int{500, 501, 502, 504} {
+	for _, st := range []int{500, 501} {
+		srv, n := createServer(t, st, 200)
+		c := newCreateClient(t, srv.URL, WithRetryUnknownOutcome(true))
+		if err := create(context.Background(), c); !errors.Is(err, ErrOutcomeUnknown) {
+			t.Errorf("status %d: err = %v, want ErrOutcomeUnknown", st, err)
+		}
+		if got := n.Load(); got != 1 {
+			t.Errorf("status %d: %d attempts, want 1", st, got)
+		}
+	}
+	for _, st := range []int{502, 504} {
 		srv, n := createServer(t, st, 200)
 		c := newCreateClient(t, srv.URL, WithRetryUnknownOutcome(true))
 		if err := create(context.Background(), c); err != nil {

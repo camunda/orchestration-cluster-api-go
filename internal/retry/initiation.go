@@ -2,7 +2,13 @@ package retry
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net/http"
+	"sync/atomic"
+	"time"
+
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
 )
 
 // initiationBackpressureKey carries the per-call retryInitiationBackpressure override.
@@ -23,7 +29,7 @@ func RetryInitiationBackpressureOverride(ctx context.Context) (on, ok bool) {
 // IsBackpressureStatus reports whether status is a backpressure answer
 // (429 or 503): the server did not apply the request.
 func IsBackpressureStatus(status int) bool {
-	return status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable
+	return contract.IsBackpressureStatus(status)
 }
 
 func (t *Transport) retryInitiationBackpressure(req *http.Request) bool {
@@ -31,6 +37,89 @@ func (t *Transport) retryInitiationBackpressure(req *http.Request) bool {
 		return on
 	}
 	return t.RetryInitiationBackpressure
+}
+
+// initiationRoundTrip sends an initiating call. contract.InitiationStep decides
+// after every attempt; this adapter classifies the evidence, waits, rewinds the
+// body and records an unknown outcome for the error mapping.
+func (t *Transport) initiationRoundTrip(req *http.Request, max int) (*http.Response, error) {
+	ctx := req.Context()
+	if _, ok := ctx.Value(unknownRecorderKey{}).(*atomic.Bool); !ok {
+		ctx, _ = WithUnknownOutcomeRecorder(ctx)
+		req = req.WithContext(ctx)
+	}
+	// A redirect that turned the POST into a GET (301/302/303) reads: its
+	// 429/503 rejects the read, not the initiation, so it may be retried.
+	post := req.Method == http.MethodPost
+	retryBackpressure := !post || t.retryInitiationBackpressure(req)
+
+	for attempt := 0; ; attempt++ {
+		resp, err := t.base().RoundTrip(req)
+		status, sent := 0, true
+		if err != nil {
+			sent = !IsPreSendError(err)
+			if errors.Is(err, context.Canceled) || IsTerminalError(err) {
+				return nil, unknownOutcomeErr(ctx, err)
+			}
+		} else {
+			status = resp.StatusCode
+			// A supplied RoundTripper may omit Response.Request. Restore it so
+			// net/http's redirect follower carries this request's context (and
+			// with it the unknown-outcome ancestry) to the next hop.
+			if resp.Request == nil {
+				resp.Request = req
+			}
+			if post {
+				// net/http.Client drains a redirect answer before it follows:
+				// a body cut short leaves this hop's outcome unknown.
+				watchInitiatingRedirectBody(ctx, resp)
+			}
+		}
+		in := t.stepInput(contract.Ordinary, attempt, max, status, sent)
+		d := contract.InitiationStep(contract.InitiationStepInput{
+			Attempt: in.Attempt, Status: status, RequestSent: sent,
+			MaxAttempts: in.MaxAttempts, BaseDelay: in.BaseDelay, MaxDelay: in.MaxDelay,
+			SawUnknown:          UnknownOutcomeRecorded(ctx),
+			RetryUnknownOutcome: t.retryUnknown(req),
+			RetryBackpressure:   retryBackpressure,
+		})
+		if contract.IsJobCommandOutcomeUnknown(status, sent) {
+			markUnknownOutcome(ctx)
+		}
+		next, ok := rewound(req)
+		if d.Action != contract.ActionRetry || !ok || ctx.Err() != nil {
+			return resp, unknownOutcomeErr(ctx, err)
+		}
+		if resp != nil {
+			// Drain and close so the connection can be reused.
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+		}
+		if serr := t.doSleep(ctx, t.jitter(time.Duration(d.Delay))); serr != nil {
+			// The context ended between attempts: this attempt was never sent,
+			// but an earlier one may have been.
+			return nil, unknownOutcomeErr(ctx, MarkPreSend(serr))
+		}
+		req = next
+	}
+}
+
+// rewound returns req with a fresh body for a resend, or false when the body
+// cannot be replayed.
+func rewound(req *http.Request) (*http.Request, bool) {
+	if req.Body == nil || req.Body == http.NoBody {
+		return req, true
+	}
+	if req.GetBody == nil {
+		return nil, false
+	}
+	body, err := req.GetBody()
+	if err != nil {
+		return nil, false
+	}
+	r := *req
+	r.Body = body
+	return &r, true
 }
 
 // singleAttemptKey marks a request whose caller owns retries.

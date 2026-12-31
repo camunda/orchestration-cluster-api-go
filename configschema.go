@@ -72,7 +72,7 @@ var ConfigSchema = []ConfigField{
 	{Keys: []string{"CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS"}, Default: "100", Description: "Base backoff delay for retries, in milliseconds."},
 	{Keys: []string{"CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS"}, Default: "2000", Description: "Max backoff delay for retries, in milliseconds."},
 	{Keys: []string{"CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE"}, Default: "false", Description: "Retry initiating calls (createProcessInstance, deployResource, publishMessage, broadcastSignal) answered 429/503 with the retry backoff and budget: on/true/yes/1 enable it. Off: sent once, fails with a typed backpressure error."},
-	{Keys: []string{"CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME"}, Default: "false", Description: "Resend createProcessInstance after an unknown outcome (500/502/504, or timeout/reset after send): on/true/yes/1 enable it."},
+	{Keys: []string{"CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME"}, Default: "false", Description: "Resend an initiating call after a 502 or 504, or a timeout/reset after send: on/true/yes/1 enable it."},
 
 	{Keys: []string{"CAMUNDA_SDK_INITIATION_MAX_IN_FLIGHT"}, Default: "0", Description: "Max initiating calls (createProcessInstance, deployResource, publishMessage, broadcastSignal) in flight per client; 0 turns the limiter off."},
 	{Keys: []string{"CAMUNDA_SDK_INITIATION_OVERFLOW"}, Default: "FAIL_FAST", Description: "Initiating call over CAMUNDA_SDK_INITIATION_MAX_IN_FLIGHT: FAIL_FAST (fail at once with a typed backpressure error) or BLOCK (wait up to CAMUNDA_SDK_INITIATION_MAX_WAIT_MS)."},

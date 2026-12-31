@@ -15,6 +15,7 @@ import (
 	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/auth"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/backpressure"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/diag"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/falcon"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
@@ -39,6 +40,7 @@ type CamundaClient struct {
 	// reservations are per cluster, job key and lease token.
 	traceScope uint64
 	bp         *backpressure.Manager
+	limiter    *backpressure.InitiationLimiter
 	clock      Clock
 	random     Random
 	// auth is the client-scoped kernel auth backoff shared by all workers.
@@ -145,6 +147,8 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		base = gate
 	}
 	bp := backpressure.New(backpressureProfile(cfg.BackpressureProfile), clk)
+	// The limiter's wait is real time, like the pool's.
+	limiter := backpressure.NewInitiationLimiter(cfg.InitiationLimit.MaxInFlight, cfg.InitiationLimit.Block, cfg.InitiationLimit.MaxWait, LiveClock{})
 	// The client is built after the transport chain, which logs through it.
 	cc := &CamundaClient{logger: diag.New(logLevel(cfg.LogLevel), logOutput, clk), traceScope: retry.NewScope(), activations: new(sync.Map), auth: newAuthGate(clk)}
 	if cfg.HTTPClient == nil && cfg.Transport == nil {
@@ -159,9 +163,9 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		Auth:                        authT,
 		Retry:                       retry.Config{MaxAttempts: cfg.Retry.MaxAttempts, BaseDelay: cfg.Retry.BaseDelay, MaxDelay: cfg.Retry.MaxDelay},
 		Backpressure:                bp,
-		Exempt:                      exemptDrainOps,
+		Classify:                    signalClass,
+		Limiter:                     limiter,
 		NonIdempotent:               isJobCommand,
-		UnknownOutcomeGuarded:       isProcessInstanceCreation,
 		RetryUnknownOutcome:         cfg.RetryUnknownOutcome,
 		Initiating:                  isInitiatingCall,
 		RetryInitiationBackpressure: cfg.RetryInitiationBackpressure,
@@ -207,6 +211,7 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 	cc.snapshotJobCommandConfig()
 	cc.raw = camundaapi.NewAPIClient(oc)
 	cc.bp = bp
+	cc.limiter = limiter
 	cc.clock = clk
 	cc.random = rnd
 	cc.pool = pool
@@ -272,10 +277,7 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 			// cannot tell what the server answered.
 			rbe := &ResponseBodyError{Status: status, Err: err}
 			retry.AttachResponseReadError(resp, rbe)
-			if backpressureRejection(resp, status) {
-				return &BackpressureError{Status: status, Err: rbe}
-			}
-			return rbe
+			return initiationError(resp, status, rbe)
 		}
 		mapped := &APIError{Status: status, Body: body}
 		// After a redirect resp.Request is the last hop (another URL, maybe
@@ -289,15 +291,18 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 			mapped.requestTrace, mapped.requestTraceKnown = retry.FromContext(orig.Context()), true
 		}
 		retry.AttachResponseError(resp, mapped)
-		if backpressureRejection(resp, status) {
-			return &BackpressureError{Status: status, Err: mapped}
-		}
-		return mapped
+		return initiationError(resp, status, mapped)
 	}
 	// A 2xx/3xx with an error (e.g. a truncated body): the command may have
 	// been applied, so record the error and mark the traced command failed.
 	// A body-read failure is wrapped in *ResponseBodyError, as for 4xx/5xx.
 	if resp == nil {
+		switch {
+		case retry.IsUnknownOutcomeError(err):
+			return &OutcomeUnknownError{Err: err}
+		case errors.Is(err, backpressure.ErrInitiationLimit):
+			return &BackpressureError{Err: err}
+		}
 		return err
 	}
 	var apiErr *camundaapi.GenericOpenAPIError
@@ -307,7 +312,7 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 	}
 	rbe := &ResponseBodyError{Status: status, Err: err}
 	retry.AttachResponseReadError(resp, rbe)
-	return rbe
+	return initiationError(resp, status, rbe)
 }
 
 func buildAuthTransport(cfg *Config, clk auth.Clock) (*auth.Transport, error) {
@@ -520,16 +525,6 @@ func isJobCommand(req *http.Request) bool {
 	return isJobCommandPath(req.URL.Path)
 }
 
-// isProcessInstanceCreation matches POST /process-instances, the
-// non-idempotent create that is not resent after an unknown outcome unless
-// retryUnknownOutcome allows it.
-func isProcessInstanceCreation(req *http.Request) bool {
-	if req.Method != http.MethodPost {
-		return false
-	}
-	return isTopLevelResource(req.URL.Path, "process-instances")
-}
-
 // isTopLevelResource reports whether path ends in the top-level collection
 // name, and not in a same-named sub-resource such as
 // /process-definitions/statistics/process-instances (a read-only query).
@@ -601,38 +596,38 @@ func (r requestRestorer) CloseIdleConnections() {
 	}
 }
 
-// backpressureRejection reports whether a 429/503 answer to an initiating call
-// is a definitive "not applied" rejection: no earlier attempt of the call left
-// its outcome unknown (a sent transport error or a 500/502/504 that was
-// retried). Otherwise the call may have been applied and the plain error is
-// returned.
-func backpressureRejection(resp *http.Response, status int) bool {
-	if !retry.IsBackpressureStatus(status) || !initiatingResponse(resp) {
-		return false
+// initiationError types mapped, the error for resp, when resp answers an
+// initiating call: an *OutcomeUnknownError when this or an earlier attempt may
+// have been applied, a *BackpressureError for a definitive 429/503 rejection.
+// Every other error is returned as is.
+func initiationError(resp *http.Response, status int, mapped error) error {
+	req := resp.Request
+	if req == nil {
+		return mapped
 	}
-	for r := resp.Request; r != nil; {
-		if retry.UnknownOutcomeRecorded(r.Context()) {
-			return false
-		}
+	orig := retry.OriginalRequest(req)
+	if orig.URL == nil || !isInitiatingCall(orig) {
+		return mapped
+	}
+	// A 2xx error is a lost result: the call was applied, but the caller cannot
+	// tell what it created.
+	unknown := retry.IsUnknownOutcomeStatus(status) || status >= 200 && status <= 299
+	for r := req; r != nil && !unknown; {
+		unknown = retry.UnknownOutcomeRecorded(r.Context())
 		if r.Response == nil {
 			break
 		}
 		r = r.Response.Request
 	}
-	return true
-}
-
-// initiatingResponse reports whether resp answers an initiating call (the
-// original request of a redirect chain).
-func initiatingResponse(resp *http.Response) bool {
-	req := retry.OriginalRequest(resp.Request)
-	if req == nil {
-		req = resp.Request
+	switch {
+	case unknown:
+		return &OutcomeUnknownError{Status: status, Err: mapped}
+	case retry.IsBackpressureStatus(status) && req.Method == http.MethodPost:
+		// A 303 (or 301/302) turns the POST into a GET; a 429/503 from that
+		// GET says nothing about whether the POST was applied.
+		return &BackpressureError{Status: status, Err: mapped}
 	}
-	// A 303 (or 301/302) turns the POST into a GET; a 429/503 from that GET
-	// says nothing about whether the POST was applied.
-	return req != nil && req.URL != nil && isInitiatingCall(req) &&
-		resp.Request != nil && resp.Request.Method == http.MethodPost
+	return mapped
 }
 
 // isJobCommandPath matches the final path segments /jobs/{key}/{command}, so a
@@ -679,6 +674,23 @@ func exemptDrainOps(req *http.Request) bool {
 		return true
 	}
 	return false
+}
+
+// signalClass is the contract's class of a request, which decides its route
+// (contract.RouteOf): initiating calls answer to the caller, drains to nobody,
+// and every other call uses the HTTP gate. A redirect hop keeps the class of
+// the call it continues.
+func signalClass(req *http.Request) contract.SignalClass {
+	if orig := retry.OriginalRequest(req); orig != nil && orig.URL != nil {
+		req = orig
+	}
+	switch {
+	case isInitiatingCall(req):
+		return contract.SignalInitiation
+	case exemptDrainOps(req):
+		return contract.SignalExempt
+	}
+	return contract.SignalActivation
 }
 
 // v2BaseURL ensures the REST base address targets the /v2 API root. When exact

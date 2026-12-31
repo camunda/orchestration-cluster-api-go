@@ -294,9 +294,9 @@ type Config struct {
 	EventualPollDefault time.Duration
 
 	Retry RetryConfig
-	// RetryUnknownOutcome resends a non-idempotent create (process instance)
-	// after an unknown outcome (500, 502, 504, or a timeout or reset after
-	// send), within Retry.MaxAttempts. Off by default
+	// RetryUnknownOutcome resends an initiating call (CreateProcessInstance,
+	// CreateDeployment, PublishMessage, BroadcastSignal) after a 502 or 504, or
+	// a timeout or reset after send, within Retry.MaxAttempts. Off by default
 	// (CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME). A per-call override
 	// (ContextWithRetryUnknownOutcome) wins.
 	RetryUnknownOutcome bool

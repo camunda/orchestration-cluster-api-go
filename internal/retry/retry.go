@@ -14,7 +14,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"sync/atomic"
 	"time"
 
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
@@ -59,27 +58,20 @@ type Transport struct {
 	// policy.
 	NonIdempotent func(*http.Request) bool
 
-	// UnknownOutcomeGuarded marks non-idempotent requests (process-instance
-	// creation) that are not resent after an unknown outcome (500, 502, 504 or
-	// another 5xx except 503, or a transport error after the request was sent),
-	// unless RetryUnknownOutcome (or the per-call override on the request
-	// context, see WithRetryUnknownOutcome) allows it. Not-applied failures
-	// (429, 503, a failure before send) are retried as usual.
-	UnknownOutcomeGuarded func(*http.Request) bool
-	// RetryUnknownOutcome is the client-wide opt-in to resend guarded requests
-	// after an unknown outcome, within the normal attempt budget.
-	RetryUnknownOutcome bool
-
 	// Initiating marks initiating calls (createProcessInstance, deployResource,
-	// publishMessage, broadcastSignal). On 429 / 503 they fail fast: they are
-	// sent once and the backpressure answer is returned (decision
-	// initiate.fail-fast), unless RetryInitiationBackpressure (or the per-call
-	// override, see WithRetryInitiationBackpressure) opts in to retrying them
-	// with the normal backoff and budget (initiate.retry-backpressure).
+	// publishMessage, broadcastSignal). They are not idempotent and follow
+	// contract.InitiationStep: 429 / 503 fail fast unless
+	// RetryInitiationBackpressure (or the per-call override, see
+	// WithRetryInitiationBackpressure) opts in, and an unknown outcome is not
+	// resent unless RetryUnknownOutcome (or WithRetryUnknownOutcome) opts in.
 	Initiating func(*http.Request) bool
 	// RetryInitiationBackpressure is the client-wide opt-in to retry initiating
 	// calls on 429 / 503.
 	RetryInitiationBackpressure bool
+	// RetryUnknownOutcome is the client-wide opt-in to resend initiating calls
+	// after an unknown outcome the kernel classes as retryable (502, 504 or a
+	// transport error after send), within the normal attempt budget.
+	RetryUnknownOutcome bool
 
 	// OnSettled, if set, is called when a job-command retry got status (404, or
 	// 409 on a fenced command) and was treated as done after attempts requests.
@@ -252,25 +244,10 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return t.jobCommandRoundTrip(req, max)
 	}
 
-	// A redirect hop of a guarded create keeps the guard: net/http resends
+	// A redirect hop of an initiating call is the same call: net/http resends
 	// the POST and body to the new location, whatever its path.
-	unknownEligible := t.UnknownOutcomeGuarded != nil && (t.UnknownOutcomeGuarded(req) || redirectOfJobCommand(req, t.UnknownOutcomeGuarded))
-	optedIn := unknownEligible && t.retryUnknown(req)
-	guarded := unknownEligible && !optedIn
-	// Only a POST hop is the initiating call: a redirect that turned it into a
-	// GET (301/302/303) may follow an applied POST.
-	failFastBackpressure := req.Method == http.MethodPost && t.Initiating != nil && (t.Initiating(req) || redirectOfJobCommand(req, t.Initiating)) &&
-		!t.retryInitiationBackpressure(req)
-	// An initiating call that is not a guarded create may be retried after an
-	// attempt whose outcome is unknown (a sent transport error, a 500/502/504).
-	// Record that on the request context so a later 429/503 is not reported
-	// as a definitive "not applied" backpressure rejection.
-	initiating := req.Method == http.MethodPost && t.Initiating != nil && (t.Initiating(req) || redirectOfJobCommand(req, t.Initiating))
-	if initiating && !unknownEligible {
-		if _, ok := ctx.Value(unknownRecorderKey{}).(*atomic.Bool); !ok {
-			ctx, _ = WithUnknownOutcomeRecorder(ctx)
-			req = req.WithContext(ctx)
-		}
+	if t.Initiating != nil && (t.Initiating(req) || redirectOfJobCommand(req, t.Initiating)) {
+		return t.initiationRoundTrip(req, max)
 	}
 
 	var lastResp *http.Response
@@ -307,36 +284,17 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if resp != nil && resp.Request == nil {
 			resp.Request = req
 		}
-		// A redirect answer to an initiating POST is drained by
-		// net/http.Client before it follows: a body cut short leaves this
-		// hop's outcome unknown, so a later 429/503 is not "not applied".
-		if err == nil && initiating {
-			watchInitiatingRedirectBody(ctx, resp)
-		}
 		if err != nil {
 			lastErr, lastResp = err, nil
-			sent := !IsPreSendError(err) && !errors.Is(err, context.Canceled)
-			unknown := unknownEligible && sent
-			if unknown || (initiating && sent) {
-				markUnknownOutcome(ctx)
-			}
-			if guarded && unknown {
-				return nil, err
-			}
 			if IsTerminalError(err) {
 				return nil, err
 			}
-			// An opted-in create also retries a transport-local timeout
-			// (one that is not the caller's context expiring).
 			// A failure proven to be before send (including a dial, TLS or
-			// pool-wait timeout) is not-applied and retryable unless the
-			// caller's context itself is done.
+			// pool-wait timeout) is retryable unless the caller's context
+			// itself is done. Cancellation ends the call; any other transport
+			// error is the kernel's status 0.
 			preSendRetry := IsPreSendError(err) && ctx.Err() == nil && !errors.Is(err, context.Canceled)
-			if (optedIn && unknown && ctx.Err() == nil) || preSendRetry {
-				// fall through to the kernel's status-0 decision
-			} else if !isRetryableErr(err) {
-				// Cancellation ends the call; any other transport error is
-				// the kernel's status 0.
+			if !preSendRetry && !isRetryableErr(err) {
 				return nil, err
 			}
 			d := contract.Step(t.stepInput(contract.Ordinary, attempt, max, 0, true))
@@ -353,37 +311,15 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 			return resp, nil
 		}
 		status := resp.StatusCode
-		if failFastBackpressure && IsBackpressureStatus(status) {
-			return resp, nil
-		}
-		if initiating && !unknownEligible && IsUnknownOutcomeStatus(status) {
-			markUnknownOutcome(ctx)
-		}
-		if unknownEligible && IsUnknownOutcomeStatus(status) {
-			markUnknownOutcome(ctx)
-			if guarded {
-				return resp, nil
-			}
-			// Opted in: retry every unknown outcome (incl. 500/501) with
-			// the normal budget and backoff, as for a retryable 5xx.
-			status = http.StatusServiceUnavailable
-		}
 		d := contract.Step(t.stepInput(contract.Ordinary, attempt, max, status, true))
 		if d.Action != contract.ActionRetry {
-			// With unknown-outcome retries opted in, a 2xx whose body fails
-			// to read is never a silent success or a raw error: an
-			// idempotent request is retried, a guarded create reports an
-			// unknown outcome (the replayed body keeps the read error).
-			if status >= 200 && status < 300 && resp.Body != nil && (optedIn || (!unknownEligible && isIdempotent(req) && t.retryUnknown(req))) {
+			// With unknown-outcome retries opted in, an idempotent request
+			// whose 2xx body fails to read is retried.
+			if status >= 200 && status < 300 && resp.Body != nil && isIdempotent(req) && t.retryUnknown(req) {
 				data, rerr := io.ReadAll(resp.Body)
 				_ = resp.Body.Close()
 				if rerr == nil {
 					resp.Body = io.NopCloser(bytes.NewReader(data))
-					return resp, nil
-				}
-				if unknownEligible {
-					markUnknownOutcome(ctx)
-					resp.Body = io.NopCloser(io.MultiReader(bytes.NewReader(data), errReader{rerr}))
 					return resp, nil
 				}
 				if rd := contract.Step(t.stepInput(contract.Ordinary, attempt, max, http.StatusServiceUnavailable, true)); rd.Action == contract.ActionRetry && ctx.Err() == nil {
