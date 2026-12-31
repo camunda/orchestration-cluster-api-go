@@ -114,6 +114,7 @@ type StreamJobWorker struct {
 	pollMaxJobs      int
 	pollBackoff      StreamPollBackoff
 	tenantIDs        []string
+	tenantFilter     TenantFilterEnum
 	withLease        bool
 	jobCommandRetry  *JobCommandRetryConfig
 	jobCmd           JobCommandRetryConfig // resolved once in NewStreamJobWorker
@@ -131,9 +132,9 @@ type StreamJobWorker struct {
 	inactivityTimeout time.Duration
 	// startupDelay is drawn once, when the worker is built; see startupJitter.
 	startupDelay time.Duration
-	// jobCmdErr is set when the worker's job-command retry override is
-	// invalid; Run returns it before starting.
-	jobCmdErr error
+	// configErr is set when a worker option (the job-command retry override
+	// or the tenant filter) is invalid; Run returns it before starting.
+	configErr error
 
 	// dial is an injectable seam for tests; nil means use client.grpcConn.
 	dial func(ctx context.Context) (*grpc.ClientConn, error)
@@ -252,9 +253,23 @@ func WithStreamPollMaxJobs(n int) StreamWorkerOption {
 }
 
 // WithStreamTenantIDs restricts job activation to the given tenant ids,
-// overriding the client's default tenant. An empty list keeps the default.
+// overriding the client's default tenant. An empty list keeps the default. The
+// engine ignores the list under TENANTFILTERENUM_ASSIGNED (WithStreamTenantFilter).
 func WithStreamTenantIDs(ids ...string) StreamWorkerOption {
 	return func(w *StreamJobWorker) { w.tenantIDs = ids }
+}
+
+// WithStreamTenantFilter sets how the engine selects the tenants to activate
+// jobs for, on both the gRPC stream and the REST sidecar poll:
+//   - TENANTFILTERENUM_PROVIDED (the default) uses the worker's tenant ids: those
+//     of WithStreamTenantIDs, or the client's default tenant.
+//   - TENANTFILTERENUM_ASSIGNED uses every tenant assigned to the authenticated
+//     principal. The client's default tenant is then not sent.
+//
+// An empty filter keeps the default; any other value makes Run return an
+// ErrConfig error.
+func WithStreamTenantFilter(filter TenantFilterEnum) StreamWorkerOption {
+	return func(w *StreamJobWorker) { w.tenantFilter = filter }
 }
 
 // WithStreamJobCommandRetry sets this worker's job-command retry configuration,
@@ -350,7 +365,6 @@ func (c *CamundaClient) NewStreamJobWorker(jobType string, handler JobHandler, o
 		pollInterval:     30 * time.Second,
 		pollMaxJobs:      32,
 		pollBackoff:      DefaultStreamPollBackoff,
-		tenantIDs:        defaultTenantIDs(c.cfg.DefaultTenantID),
 
 		maxLifetime:       DefaultStreamMaxLifetime,
 		inactivityTimeout: DefaultStreamInactivityTimeout,
@@ -362,14 +376,12 @@ func (c *CamundaClient) NewStreamJobWorker(jobType string, handler JobHandler, o
 		o(w)
 	}
 	c.registerWorkerCapacity(w.maxConcurrent)
-	if len(w.tenantIDs) == 0 {
-		// An empty tenant option must not erase the default-tenant rule.
-		w.tenantIDs = defaultTenantIDs(c.cfg.DefaultTenantID)
-	}
+	var tenantErr error
+	w.tenantIDs, w.tenantFilter, tenantErr = c.resolveWorkerTenants(w.tenantIDs, w.tenantFilter)
 	// Resolve once, into a value the worker owns: later client or option
 	// changes cannot reach this worker, and its acks read no shared state.
 	w.jobCmd = c.resolveJobCommandRetry(w.jobCommandRetry)
-	w.jobCmdErr = validateJobCommandRetry(w.jobCmd)
+	w.configErr = errors.Join(validateJobCommandRetry(w.jobCmd), tenantErr)
 	w.startupDelay = startupJitter(c.random, wd.StartupJitterMaxSeconds)
 	return w
 }
@@ -386,8 +398,8 @@ func (c *CamundaClient) NewStreamJobWorker(jobType string, handler JobHandler, o
 // If the client's Clock fails while ctx is live, the worker cannot pace its
 // reconnects: it stops, waits for in-flight handlers and returns that error.
 func (w *StreamJobWorker) Run(ctx context.Context) error {
-	if w.jobCmdErr != nil {
-		return w.jobCmdErr
+	if w.configErr != nil {
+		return w.configErr
 	}
 	if w.maxLifetime > 0 && w.inactivityTimeout > 0 && w.inactivityTimeout >= w.maxLifetime {
 		return configErrorf("stream inactivity timeout (%s) must be less than the max stream lifetime (%s)",
@@ -471,6 +483,9 @@ func (w *StreamJobWorker) streamOnce(ctx context.Context, gw pb.GatewayClient, s
 	}
 	if len(w.tenantIDs) > 0 {
 		req.TenantIds = w.tenantIDs
+	}
+	if w.tenantFilter == TENANTFILTERENUM_ASSIGNED {
+		req.TenantFilter = pb.TenantFilter_ASSIGNED
 	}
 
 	// The RPC outlives this call unless its context is canceled: returning while the
@@ -774,6 +789,7 @@ func (w *StreamJobWorker) pollOnce(ctx context.Context, maxJobs int) ([]camundaa
 	if len(w.tenantIDs) > 0 {
 		req.SetTenantIds(toTenantIDs(w.tenantIDs))
 	}
+	req.SetTenantFilter(w.tenantFilter)
 	if w.withLease {
 		req.SetWithLease(true)
 	}

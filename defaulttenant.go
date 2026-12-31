@@ -90,6 +90,25 @@ func (c *CamundaClient) defaultTenantIDs(ids []camundaapi.TenantId, filter *camu
 	return []camundaapi.TenantId{camundaapi.MustTenantId(c.effectiveDefaultTenant())}, true
 }
 
+// resolveWorkerTenants applies the defaults to a job worker's tenant options once
+// all of them are known, so their order does not matter: an unset filter is
+// PROVIDED, and the tenant ids follow the defaultTenantIDs rule. It returns an
+// ErrConfig error for a filter the API does not define.
+func (c *CamundaClient) resolveWorkerTenants(ids []string, filter TenantFilterEnum) ([]string, TenantFilterEnum, error) {
+	switch filter {
+	case "":
+		filter = TENANTFILTERENUM_PROVIDED
+	case TENANTFILTERENUM_PROVIDED, TENANTFILTERENUM_ASSIGNED:
+	default:
+		return ids, filter, configErrorf("invalid worker tenant filter %q: valid values are %v",
+			string(filter), AllowedTenantFilterEnumEnumValues)
+	}
+	if len(ids) == 0 && filter != TENANTFILTERENUM_ASSIGNED {
+		ids = []string{c.effectiveDefaultTenant()}
+	}
+	return ids, filter, nil
+}
+
 // withDefaultTenantJobActivation injects the effective default tenant into a
 // job-activation request (see defaultTenantIDs for the rule).
 func (c *CamundaClient) withDefaultTenantJobActivation(body JobActivationRequest) JobActivationRequest {
