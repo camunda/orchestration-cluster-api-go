@@ -8,6 +8,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
 )
 
 // maxJobCredits caps the delivery-credit window (and therefore the job buffer)
@@ -27,6 +29,14 @@ type SubscribeArgs struct {
 	// TenantIDs scopes the subscription to these tenants (the worker's
 	// effective tenant filter). Empty omits the field.
 	TenantIDs []string
+	// Held is how many jobs from another transport already occupy the
+	// JobCredits window. The caller returns each through Replenish.
+	Held int64
+	// Link is the kernel's link machine, in its probing phase.
+	Link contract.FalconLink
+	// OnActivation receives the kernel's route for each pushed job, so a push
+	// feeds the same backpressure gate as a REST activation. Optional.
+	OnActivation func(contract.FrameRoute)
 }
 
 // StreamWorker is a push-based job worker over a single (failover-capable)
@@ -38,6 +48,7 @@ type StreamWorker struct {
 	link    *SupervisedLink
 	jobs    chan json.RawMessage
 	jobType string
+	credits int64
 
 	nextCorr   atomic.Uint64
 	ackTimeout time.Duration
@@ -77,11 +88,14 @@ func Subscribe(endpoints []string, d *Dialer, args SubscribeArgs) (*StreamWorker
 	w := &StreamWorker{
 		jobs:       make(chan json.RawMessage, int(credits)),
 		jobType:    args.JobType,
+		credits:    credits,
 		ackTimeout: ackTimeout,
 		pending:    map[uint64]chan jobAck{},
 	}
 
-	onFrame := func(raw []byte) {
+	w.outstanding.Store(max(args.Held, 0))
+
+	onFrame := func(raw []byte) bool {
 		var f struct {
 			Type   string          `json:"type"`
 			Job    json.RawMessage `json:"job"`
@@ -90,22 +104,30 @@ func Subscribe(endpoints []string, d *Dialer, args SubscribeArgs) (*StreamWorker
 			Body   json.RawMessage `json:"body"`
 		}
 		if json.Unmarshal(raw, &f) != nil {
-			return
+			return false
 		}
-		if f.Type == "commandResult" {
+		switch f.Type {
+		case "commandResult":
 			w.onCommandResult(f.Corr, f.Status, f.Body)
-			return
-		}
-		if f.Type != "job" || len(f.Job) == 0 {
-			return
-		}
-		w.outstanding.Add(1)
-		select {
-		case w.jobs <- f.Job:
+		case "welcome", "submissionCredits":
+		case "job":
+			if len(f.Job) == 0 {
+				return true
+			}
+			if args.OnActivation != nil {
+				args.OnActivation(contract.MapFrame(contract.FrameActivationResponse, 0))
+			}
+			w.outstanding.Add(1)
+			select {
+			case w.jobs <- f.Job:
+			default:
+				// Unreachable in practice: the buffer is sized to the credit window, so
+				// the gateway cannot have more jobs outstanding than the buffer holds.
+			}
 		default:
-			// Unreachable in practice: the buffer is sized to the credit window, so
-			// the gateway cannot have more jobs outstanding than the buffer holds.
+			return false
 		}
+		return true
 	}
 
 	sub := map[string]any{
@@ -133,7 +155,7 @@ func Subscribe(endpoints []string, d *Dialer, args SubscribeArgs) (*StreamWorker
 			// returned through Replenish as they settle.
 			w.creditMu.Lock()
 			defer w.creditMu.Unlock()
-			sub["jobCredits"] = max(credits-w.outstanding.Load(), 0)
+			sub["jobCredits"] = w.unheld()
 			subFrame, _ := json.Marshal(sub)
 			c.trySend(subFrame)
 			w.subConn = c
@@ -145,12 +167,27 @@ func Subscribe(endpoints []string, d *Dialer, args SubscribeArgs) (*StreamWorker
 			w.onDisconnect()
 		},
 	}
-	link, err := startLink(endpoints, d, hooks)
+	link, err := startLink(endpoints, d, hooks, args.Link)
 	if err != nil {
 		return nil, err
 	}
 	w.link = link
 	return w, nil
+}
+
+// unheld is the part of the credit window no job occupies.
+func (w *StreamWorker) unheld() int64 { return w.unheldBy(w.outstanding.Load()) }
+
+// unheldBy is the part of the credit window left when held jobs occupy it.
+func (w *StreamWorker) unheldBy(held int64) int64 { return max(w.credits-held, 0) }
+
+// GaveUp reports whether the link ended for good, and its final link state: the
+// caller works over REST until the kernel says to probe again.
+func (w *StreamWorker) GaveUp() (contract.FalconLink, bool) {
+	if !w.link.isDown() {
+		return contract.FalconLink{}, false
+	}
+	return w.link.state, true
 }
 
 // NextJob waits up to wait for the next pushed job, returning (job, false) if none
@@ -161,6 +198,13 @@ func (w *StreamWorker) NextJob(ctx context.Context, wait time.Duration) (json.Ra
 	select {
 	case job := <-w.jobs:
 		return job, true
+	case <-w.link.down:
+		select {
+		case job := <-w.jobs:
+			return job, true
+		default:
+			return nil, false
+		}
 	case <-ctx.Done():
 		return nil, false
 	case <-timer.C:
@@ -174,8 +218,12 @@ func (w *StreamWorker) NextJob(ctx context.Context, wait time.Duration) (json.Ra
 func (w *StreamWorker) Replenish(n int64) {
 	w.creditMu.Lock()
 	defer w.creditMu.Unlock()
-	w.outstanding.Add(-n)
-	if w.subConn == nil {
+	// Grant only what the window gained: jobs held beyond it free no credit.
+	// Both counts come from the one subtraction: a job arriving meanwhile adds
+	// to outstanding without creditMu, and must not hide the credit returned.
+	held := w.outstanding.Add(-n)
+	n = w.unheldBy(held) - w.unheldBy(held+n)
+	if w.subConn == nil || n <= 0 {
 		return
 	}
 	frame, _ := json.Marshal(map[string]any{"type": "jobCredits", "jobType": w.jobType, "n": n})
@@ -200,9 +248,9 @@ func (e *CommandError) Error() string {
 // SDKResponseStatus reports the status the gateway answered with.
 func (e *CommandError) SDKResponseStatus() int { return e.Status }
 
-// ErrNotSent marks a job command that never left the client (the link had no
+// ErrNotSent marks a command that never left the client (the link had no
 // live socket), so it was certainly not applied.
-var ErrNotSent = errors.New("camunda: falcon job command not sent")
+var ErrNotSent = errors.New("camunda: falcon command not sent")
 
 // ErrOutcomeUnknown marks a job command that was sent but whose commandResult
 // never arrived (the link dropped, or the ack timed out): it may have been
@@ -217,7 +265,7 @@ type jobAck struct {
 // Complete completes a job and waits for the gateway's commandResult. An empty
 // businessID is omitted; a present one (even empty) is sent, so the gateway
 // can reject an invalid id rather than complete without it.
-func (w *StreamWorker) Complete(ctx context.Context, jobKey string, variables map[string]any, businessID *string) error {
+func (w *StreamWorker) Complete(ctx context.Context, jobKey string, variables map[string]any, businessID *string) (contract.CommandSettle, error) {
 	frame := map[string]any{"type": "completeJob", "jobKey": jobKey}
 	if len(variables) > 0 {
 		frame["variables"] = variables
@@ -237,7 +285,7 @@ type FailOptions struct {
 }
 
 // Fail fails a job and waits for the gateway's commandResult.
-func (w *StreamWorker) Fail(ctx context.Context, jobKey string, retries int32, errorMessage string, opts FailOptions) error {
+func (w *StreamWorker) Fail(ctx context.Context, jobKey string, retries int32, errorMessage string, opts FailOptions) (contract.CommandSettle, error) {
 	frame := map[string]any{"type": "failJob", "jobKey": jobKey, "retries": retries}
 	if errorMessage != "" {
 		frame["errorMessage"] = errorMessage
@@ -250,7 +298,7 @@ func (w *StreamWorker) Fail(ctx context.Context, jobKey string, retries int32, e
 
 // ThrowError throws a BPMN error from a job and waits for the gateway's
 // commandResult.
-func (w *StreamWorker) ThrowError(ctx context.Context, jobKey, errorCode, errorMessage string, variables map[string]any) error {
+func (w *StreamWorker) ThrowError(ctx context.Context, jobKey, errorCode, errorMessage string, variables map[string]any) (contract.CommandSettle, error) {
 	frame := map[string]any{"type": "throwError", "jobKey": jobKey, "errorCode": errorCode}
 	if errorMessage != "" {
 		frame["errorMessage"] = errorMessage
@@ -262,23 +310,34 @@ func (w *StreamWorker) ThrowError(ctx context.Context, jobKey, errorCode, errorM
 }
 
 // command sends one job command with a fresh non-zero corr and settles only on
-// its matching commandResult. It returns nil on 2xx, a *CommandError on any
-// other status, an ErrNotSent-wrapped error when nothing was sent, and an
+// its matching commandResult. The returned settle state is the kernel's
+// (contract.CommandSettle): Confirmed on a 2xx, Rejected on a definite 4xx,
+// Pending when the command may go again over REST (it was never sent, or the
+// gateway answered 429/503), and Unknown otherwise.
+//
+// The error is nil on 2xx, a *CommandError on any other status, an
+// ErrNotSent-wrapped error when nothing was sent, and an
 // ErrOutcomeUnknown-wrapped error on link loss, timeout or cancellation after
 // send. It never replenishes a delivery credit: the caller does, once settled.
-func (w *StreamWorker) command(ctx context.Context, name string, frame map[string]any) error {
+func (w *StreamWorker) command(ctx context.Context, name string, frame map[string]any) (contract.CommandSettle, error) {
+	cs := contract.NewCommandSettle(contract.Falcon, int(w.ackTimeout/time.Millisecond))
+	notSent := func(err error) (contract.CommandSettle, error) {
+		_, cs = cs.Step(contract.EvErrorBeforeSend, 0)
+		_, cs = cs.Step(contract.EvFallbackToRest, 0)
+		return cs, fmt.Errorf("%w: %w", ErrNotSent, err)
+	}
 	corr := w.nextCorr.Add(1)
 	frame["corr"] = corr
 	payload, err := json.Marshal(frame)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrNotSent, err)
+		return notSent(err)
 	}
 	// Bind the command to one socket: register, then enqueue on that socket
 	// only. If it drops in between, onDisconnect has closed ch and the frame
 	// is never moved to a successor socket whose commandResult we would ignore.
 	c := w.link.writerConn()
 	if c == nil {
-		return fmt.Errorf("%w: %w", ErrNotSent, errLinkReconnecting)
+		return notSent(errLinkReconnecting)
 	}
 	ch := make(chan jobAck, 1)
 	w.mu.Lock()
@@ -286,32 +345,41 @@ func (w *StreamWorker) command(ctx context.Context, name string, frame map[strin
 	w.mu.Unlock()
 	if w.link.writerConn() != c {
 		w.discard(corr)
-		return fmt.Errorf("%w: %w", ErrNotSent, errLinkReconnecting)
+		return notSent(errLinkReconnecting)
 	}
 	// The enqueue is bounded by the caller's context: a backpressured writer
 	// cannot hold the command past its deadline, and a cancel before enqueue
 	// sends nothing.
 	if err := sendOn(ctx, c, payload); err != nil {
 		w.discard(corr)
-		return fmt.Errorf("%w: %w", ErrNotSent, err)
+		return notSent(err)
 	}
+	_, cs = cs.Step(contract.EvSend, 0)
 	timer := time.NewTimer(w.ackTimeout) //nolint:forbidigo // an I/O bound, not cadence: engine time would misfire it
 	defer timer.Stop()
 	select {
 	case ack, ok := <-ch:
 		if !ok {
-			return fmt.Errorf("%w: %s: link lost before commandResult: %w", ErrOutcomeUnknown, name, errLinkClosed)
+			_, cs = cs.SettleOnLinkLoss()
+			return cs, fmt.Errorf("%w: %s: link lost before commandResult: %w", ErrOutcomeUnknown, name, errLinkClosed)
 		}
-		if ack.status >= 200 && ack.status < 300 {
-			return nil
+		route := contract.MapFrame(contract.FrameCommandResult, ack.status)
+		_, cs = cs.Step(route.Settle, 0)
+		if cs.CountsAsCompleted() {
+			return cs, nil
 		}
-		return &CommandError{Command: name, Status: ack.status, Body: bodyString(ack.body)}
+		if route.Fallback {
+			_, cs = cs.Step(contract.EvFallbackToRest, 0)
+		}
+		return cs, &CommandError{Command: name, Status: ack.status, Body: bodyString(ack.body)}
 	case <-ctx.Done():
 		w.discard(corr)
-		return fmt.Errorf("%w: %s: %w", ErrOutcomeUnknown, name, ctx.Err())
+		_, cs = cs.Step(contract.EvErrorAfterSend, 0)
+		return cs, fmt.Errorf("%w: %s: %w", ErrOutcomeUnknown, name, ctx.Err())
 	case <-timer.C:
 		w.discard(corr)
-		return fmt.Errorf("%w: %s: no commandResult within %s", ErrOutcomeUnknown, name, w.ackTimeout)
+		_, cs = cs.Step(contract.EvTick, cs.AckTimeoutMs)
+		return cs, fmt.Errorf("%w: %s: no commandResult within %s", ErrOutcomeUnknown, name, w.ackTimeout)
 	}
 }
 

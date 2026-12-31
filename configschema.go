@@ -68,11 +68,15 @@ var ConfigSchema = []ConfigField{
 	{Keys: []string{"CAMUNDA_SDK_LOG_LEVEL"}, Default: "info", Description: "SDK log level: off/error/warn/info/debug/trace."},
 	{Keys: []string{"CAMUNDA_SDK_EVENTUAL_POLL_DEFAULT_MS"}, Description: "Default eventual-consistency poll timeout, in milliseconds."},
 
-	{Keys: []string{"CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS"}, Description: "Max transient-error retry attempts."},
-	{Keys: []string{"CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS"}, Description: "Base backoff delay for retries, in milliseconds."},
-	{Keys: []string{"CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS"}, Description: "Max backoff delay for retries, in milliseconds."},
-	{Keys: []string{"CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE"}, Default: "false", Description: "Retry initiating calls (createProcessInstance, deployResource, publishMessage, broadcastSignal) answered 429/503 with the retry backoff and budget: true or false. Off: sent once, fails with a typed backpressure error."},
-	{Keys: []string{"CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME"}, Default: "false", Description: "Resend createProcessInstance after an unknown outcome (500/502/504, or timeout/reset after send): true or false."},
+	{Keys: []string{"CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS"}, Default: "3", Description: "Max transient-error retry attempts."},
+	{Keys: []string{"CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS"}, Default: "100", Description: "Base backoff delay for retries, in milliseconds."},
+	{Keys: []string{"CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS"}, Default: "2000", Description: "Max backoff delay for retries, in milliseconds."},
+	{Keys: []string{"CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE"}, Default: "false", Description: "Retry initiating calls (createProcessInstance, deployResource, publishMessage, broadcastSignal) answered 429/503 with the retry backoff and budget: on/true/yes/1 enable it. Off: sent once, fails with a typed backpressure error."},
+	{Keys: []string{"CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME"}, Default: "false", Description: "Resend an initiating call after a 502 or 504, or a timeout/reset after send: on/true/yes/1 enable it."},
+
+	{Keys: []string{"CAMUNDA_SDK_INITIATION_MAX_IN_FLIGHT"}, Default: "0", Description: "Max initiating calls (createProcessInstance, deployResource, publishMessage, broadcastSignal) in flight per client; 0 turns the limiter off."},
+	{Keys: []string{"CAMUNDA_SDK_INITIATION_OVERFLOW"}, Default: "FAIL_FAST", Description: "Initiating call over CAMUNDA_SDK_INITIATION_MAX_IN_FLIGHT: FAIL_FAST (fail at once with a typed backpressure error) or BLOCK (wait up to CAMUNDA_SDK_INITIATION_MAX_WAIT_MS)."},
+	{Keys: []string{"CAMUNDA_SDK_INITIATION_MAX_WAIT_MS"}, Default: "0", Description: "With BLOCK, how long an initiating call waits for a slot, in milliseconds."},
 
 	{Keys: []string{"CAMUNDA_JOB_COMMAND_RETRY_UNFENCED"}, Default: "off", Description: "Retry of failJob/throwError sent without a job lease token after an unknown outcome: off or within-lease."},
 	{Keys: []string{"CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS"}, Default: "2000", Description: "With within-lease, stop retrying this many milliseconds before the job deadline."},
@@ -83,7 +87,7 @@ var ConfigSchema = []ConfigField{
 	{Keys: []string{"CAMUNDA_SDK_HTTP_POOL_MAX_WAIT_MS"}, Default: "0", Description: "With BLOCK, how long a REST call waits for a transport pool slot, in milliseconds."},
 
 	{Keys: []string{"CAMUNDA_WORKER_TIMEOUT"}, Description: "Default job activation timeout, in milliseconds."},
-	{Keys: []string{"CAMUNDA_WORKER_MAX_CONCURRENT_JOBS", "CAMUNDA_WORKER_MAX_JOBS_ACTIVE"}, Description: "Default max concurrently-activated jobs per worker."},
+	{Keys: []string{"CAMUNDA_WORKER_MAX_CONCURRENT_JOBS", "CAMUNDA_WORKER_MAX_JOBS_ACTIVE"}, Default: "32", Description: "Default max concurrently-activated jobs per worker."},
 	{Keys: []string{"CAMUNDA_WORKER_REQUEST_TIMEOUT"}, Description: "Default activate-jobs request timeout, in milliseconds."},
 	{Keys: []string{"CAMUNDA_WORKER_NAME"}, Default: defaultWorkerName, Description: "Default worker name."},
 	{Keys: []string{"CAMUNDA_WORKER_STARTUP_JITTER_MAX_SECONDS"}, Description: "Max random startup delay for workers, in seconds."},

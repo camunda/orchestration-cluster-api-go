@@ -191,9 +191,9 @@ func TestProbeOperationsDoNotBlockEachOtherAtOnePermit(t *testing.T) {
 			release := make(chan struct{})
 			entered := make(chan string, 1)
 			rt := &transport.BackpressureTransport{
-				Base:   routedRT{hold: map[string]chan struct{}{"/v2" + held: release}, entered: entered},
-				Mgr:    cappedAtOne(t),
-				Exempt: exemptDrainOps,
+				Base:     routedRT{hold: map[string]chan struct{}{"/v2" + held: release}, entered: entered},
+				Mgr:      cappedAtOne(t),
+				Classify: signalClass,
 			}
 			holder := send(rt, held)
 			// Only once the held request is inside the transport does it hold the permit; sending

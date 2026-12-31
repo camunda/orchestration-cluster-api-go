@@ -121,10 +121,10 @@ func WithRetryInitiationBackpressure(on bool) Option {
 }
 
 // WithRetryUnknownOutcome sets the client-wide retryUnknownOutcome setting,
-// overriding CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME. When on, a process-instance
-// create is resent after an unknown outcome (500, 502, 504, or a timeout or
-// reset after send) within the retry budget; it may then create a duplicate
-// instance. Off by default. ContextWithRetryUnknownOutcome overrides it per call.
+// overriding CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME. When on, an initiating call is
+// resent after a 502 or 504, or a timeout or reset after send, within the retry
+// budget; it may then be applied twice (for example a duplicate process
+// instance). Off by default. ContextWithRetryUnknownOutcome overrides it per call.
 func WithRetryUnknownOutcome(on bool) Option {
 	return func(c *Config) { c.RetryUnknownOutcome = on }
 }

@@ -38,28 +38,6 @@ func (c *fakeClock) advance(d time.Duration) {
 	c.t = c.t.Add(d)
 }
 
-func TestIsBackpressureResponse(t *testing.T) {
-	cases := []struct {
-		status int
-		body   string
-		want   bool
-	}{
-		{429, "", true},
-		{503, "", true},
-		{503, "gateway down", false},
-		{503, "RESOURCE_EXHAUSTED", true},
-		{500, "RESOURCE_EXHAUSTED", true},
-		{500, "boom", false},
-		{200, "", false},
-		{404, "RESOURCE_EXHAUSTED", true},
-	}
-	for _, c := range cases {
-		if got := IsBackpressureResponse(c.status, c.body); got != c.want {
-			t.Errorf("IsBackpressureResponse(%d, %q) = %v, want %v", c.status, c.body, got, c.want)
-		}
-	}
-}
-
 func TestStartsUnlimited(t *testing.T) {
 	m := New(Balanced, newFakeClock())
 	if st := m.State(); st.PermitsMax != nil {

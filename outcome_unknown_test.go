@@ -149,10 +149,21 @@ func TestCreateUnknownOutcomeEnvAndOverride(t *testing.T) {
 	}
 }
 
-func TestRetryUnknownOutcomeEnvInvalid(t *testing.T) {
-	t.Setenv("CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME", "maybe")
-	if _, err := New(WithBearerToken(testBearerToken), WithLogLevel(LogOff)); !errors.Is(err, ErrConfig) {
-		t.Errorf("err = %v, want ErrConfig", err)
+// The contract's Env_Toggle (defaults.json): on/true/yes/1 turn the setting
+// on, anything else leaves it off.
+func TestRetryUnknownOutcomeEnvToggle(t *testing.T) {
+	for v, want := range map[string]bool{
+		"on": true, "TRUE": true, "yes": true, " 1 ": true,
+		"": false, "off": false, "false": false, "no": false, "0": false, "maybe": false,
+	} {
+		t.Setenv("CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME", v)
+		cfg, err := LoadConfig()
+		if err != nil {
+			t.Fatalf("%q: %v", v, err)
+		}
+		if cfg.RetryUnknownOutcome != want {
+			t.Errorf("%q: RetryUnknownOutcome = %v, want %v", v, cfg.RetryUnknownOutcome, want)
+		}
 	}
 }
 
@@ -204,18 +215,21 @@ func TestCreateTimeoutAfterSendIsUnknown(t *testing.T) {
 	})
 }
 
-func TestRetryUnknownOutcomeEnvRejectsAliases(t *testing.T) {
-	for _, v := range []string{"1", "yes", "on", "0", "no", "off"} {
-		t.Setenv("CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME", v)
-		if _, err := New(WithBearerToken(testBearerToken), WithLogLevel(LogOff)); !errors.Is(err, ErrConfig) {
-			t.Errorf("%q: err = %v, want ErrConfig", v, err)
+// The opt-in resends only the unknown outcomes the kernel classes as retryable:
+// a 500 or 501 stays an unknown outcome after one attempt.
+func TestCreateOptInResendsRetryableUnknownOutcomes(t *testing.T) {
+	t.Setenv("CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME", "")
+	for _, st := range []int{500, 501} {
+		srv, n := createServer(t, st, 200)
+		c := newCreateClient(t, srv.URL, WithRetryUnknownOutcome(true))
+		if err := create(context.Background(), c); !errors.Is(err, ErrOutcomeUnknown) {
+			t.Errorf("status %d: err = %v, want ErrOutcomeUnknown", st, err)
+		}
+		if got := n.Load(); got != 1 {
+			t.Errorf("status %d: %d attempts, want 1", st, got)
 		}
 	}
-}
-
-func TestCreateOptInRetriesEveryUnknownOutcome(t *testing.T) {
-	t.Setenv("CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME", "")
-	for _, st := range []int{500, 501, 502, 504} {
+	for _, st := range []int{502, 504} {
 		srv, n := createServer(t, st, 200)
 		c := newCreateClient(t, srv.URL, WithRetryUnknownOutcome(true))
 		if err := create(context.Background(), c); err != nil {

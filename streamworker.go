@@ -382,6 +382,9 @@ func (c *CamundaClient) NewStreamJobWorker(jobType string, handler JobHandler, o
 //
 // A worker configured with a startup jitter (CAMUNDA_WORKER_STARTUP_JITTER_MAX_SECONDS)
 // first waits out its delay on the client's clock.
+//
+// If the client's Clock fails while ctx is live, the worker cannot pace its
+// reconnects: it stops, waits for in-flight handlers and returns that error.
 func (w *StreamJobWorker) Run(ctx context.Context) error {
 	if w.jobCmdErr != nil {
 		return w.jobCmdErr
@@ -411,14 +414,19 @@ func (w *StreamJobWorker) Run(ctx context.Context) error {
 	// sharing the same concurrency limit. Poll-activated jobs are acknowledged
 	// over REST (they carry no gRPC lease token); the broker guarantees single
 	// activation, so a job is never delivered by both the stream and the poll.
+	pollCtx, stopPoll := context.WithCancel(ctx)
+	defer stopPoll()
 	if w.pollInterval > 0 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			w.runSidecarPoll(ctx, sem, &wg)
+			if err := w.runSidecarPoll(pollCtx, ctx, sem, &wg); liveClockErr(pollCtx, err) != nil {
+				w.client.logger.Warn("sidecar poll stopped: its clock failed", "type", w.jobType, "error", err)
+			}
 		}()
 	}
 
+	var clockErr error
 	for ctx.Err() == nil {
 		streamErr := w.streamOnce(ctx, gw, sem, &wg)
 		if ctx.Err() != nil {
@@ -432,11 +440,19 @@ func (w *StreamJobWorker) Run(ctx context.Context) error {
 			w.client.logger.Warn("job stream ended; reconnecting", "type", w.jobType, "error", streamErr)
 		}
 		if err := sleepCtx(ctx, w.client.clock, w.reconnectBackoff); err != nil {
+			clockErr = liveClockErr(ctx, err)
 			break
 		}
 	}
 
+	if clockErr != nil {
+		w.client.logger.Error("worker stopping: its clock failed", "type", w.jobType, "error", clockErr)
+	}
+	stopPoll()
 	wg.Wait()
+	if clockErr != nil {
+		return clockErr
+	}
 	return ctx.Err()
 }
 
@@ -591,19 +607,24 @@ func (w *StreamJobWorker) watchStream(ctx context.Context, cancel context.Cancel
 // ctx is canceled. The delay starts at pollInterval, grows by pollBackoff while
 // polls come back empty while the stream is open, and resets to pollInterval when a poll activates jobs or the stream is down. Poll errors are swallowed (the stream is
 // the primary channel); the next cycle retries. Poll-activated jobs are
-// acknowledged over REST.
-func (w *StreamJobWorker) runSidecarPoll(ctx context.Context, sem chan struct{}, wg *sync.WaitGroup) {
+// acknowledged over REST. Handlers run under handlerCtx, which outlives a poll
+// stopped on its own. It returns the error of the wait that ended it, or nil.
+func (w *StreamJobWorker) runSidecarPoll(ctx, handlerCtx context.Context, sem chan struct{}, wg *sync.WaitGroup) error {
 	idle := w.pollInterval // empty-poll cadence, independent of error backoff
 	failures := 0          // consecutive failed polls; drives the error backoff
+	// The kernel's activation limiter sizes the batch; a poll never overlaps
+	// the dispatch of the one before.
+	limit := newActivationLimiter(w.pollMaxJobs, w.client.cfg.BackpressureProfile == ProfileLegacy)
 	for ctx.Err() == nil {
 		// activate.auth-backoff: the sidecar shares the client's auth window.
 		if allowed, wait, cleared := w.client.auth.probe(); !allowed {
-			if sleepAuth(ctx, w.client.clock, cleared, wait, 0) != nil {
-				return
+			if err := sleepAuth(ctx, w.client.clock, cleared, wait, 0); err != nil {
+				return err
 			}
 			continue
 		}
-		jobs, err := w.pollOnce(ctx)
+		jobs, err := w.pollOnce(ctx, limit.CurrentLimit)
+		limit = activationOutcome(limit, err)
 		var authWait time.Duration
 		var authCleared <-chan struct{}
 		if err != nil && ctx.Err() == nil && classifyActivationError(err) == contract.ErrAuth {
@@ -637,15 +658,15 @@ func (w *StreamJobWorker) runSidecarPoll(ctx context.Context, sem chan struct{},
 				for _, u := range untracks[i:] {
 					u()
 				}
-				return
+				return nil
 			}
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
 				defer func() { <-sem }()
 				defer untrack()
-				vars, herr := w.client.invokeHandler(ctx, w.handler, job, w.jobCmd)
-				ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+				vars, herr := w.client.invokeHandler(handlerCtx, w.handler, job, w.jobCmd)
+				ackCtx, cancel := context.WithTimeout(context.WithoutCancel(handlerCtx), commandAckTimeout)
 				defer cancel()
 				w.client.restAck(ackCtx, job, vars, herr, w.jobCmd)
 			}()
@@ -671,15 +692,15 @@ func (w *StreamJobWorker) runSidecarPoll(ctx context.Context, sem chan struct{},
 		if authWait > 0 {
 			// Hold the client's auth window (woken early when it clears),
 			// never shorter than the sidecar's own error delay.
-			if sleepAuth(ctx, w.client.clock, authCleared, authWait, wait) != nil {
-				return
+			if err := sleepAuth(ctx, w.client.clock, authCleared, authWait, wait); err != nil {
+				return err
 			}
 			continue
 		}
 		start := w.client.clock.Now()
 		woke, err := w.sidecarSleep(ctx, wait)
 		if err != nil {
-			return
+			return err
 		}
 		if woke {
 			// Stream state changed mid-sleep: a disconnect makes the poll the only
@@ -694,12 +715,13 @@ func (w *StreamJobWorker) runSidecarPoll(ctx context.Context, sem chan struct{},
 				minWait = max(minWait, wait)
 			}
 			if rest := minWait - w.client.clock.Now().Sub(start); rest > 0 {
-				if sleepCtx(ctx, w.client.clock, rest) != nil {
-					return
+				if err := sleepCtx(ctx, w.client.clock, rest); err != nil {
+					return err
 				}
 			}
 		}
 	}
+	return nil
 }
 
 // setStreamUp records the stream state and wakes the sidecar poll if it changed.
@@ -740,9 +762,9 @@ func (w *StreamJobWorker) sidecarSleep(ctx context.Context, d time.Duration) (wo
 	return false, serr
 }
 
-// pollOnce activates up to pollMaxJobs jobs over REST.
-func (w *StreamJobWorker) pollOnce(ctx context.Context) ([]camundaapi.ActivatedJobResult, error) {
-	req := camundaapi.NewJobActivationRequest(w.jobType, w.timeout.Milliseconds(), int32(w.pollMaxJobs))
+// pollOnce activates up to maxJobs jobs over REST.
+func (w *StreamJobWorker) pollOnce(ctx context.Context, maxJobs int) ([]camundaapi.ActivatedJobResult, error) {
+	req := camundaapi.NewJobActivationRequest(w.jobType, w.timeout.Milliseconds(), int32(maxJobs))
 	if w.name != "" {
 		req.SetWorker(w.name)
 	}
@@ -770,14 +792,10 @@ func (w *StreamJobWorker) pollOnce(ctx context.Context) ([]camundaapi.ActivatedJ
 
 func (w *StreamJobWorker) handle(ctx context.Context, gw pb.GatewayClient, job *Job) {
 	vars, err := w.client.invokeHandler(ctx, w.handler, job, w.jobCmd)
-	if jce, ok := ownJobCommandErr(err, job); ok {
-		w.client.logOwnJobCommandErr(job, jce)
-		return
-	}
 
 	// Acknowledge even while shutting down so a completed handler's result is not
 	// dropped because Run's ctx was canceled. Bound the ack with its own timeout.
-	ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), commandAckTimeout)
 	defer cancel()
 
 	var result *pb.JobResult
@@ -787,15 +805,14 @@ func (w *StreamJobWorker) handle(ctx context.Context, gw pb.GatewayClient, job *
 			result, err = grpcJobResult(r)
 		}
 	}
-	if err != nil {
-		if bpmn := handlerBpmnError(err); bpmn != nil {
-			w.throwError(ackCtx, gw, job, bpmn)
-		} else {
-			w.failJob(ackCtx, gw, job, err)
-		}
-		return
+	switch d := w.client.decideHandler(job, err); d.Command {
+	case contract.HandlerThrow:
+		w.throwError(ackCtx, gw, job, d.bpmn)
+	case contract.HandlerFail:
+		w.failJob(ackCtx, gw, job, d.failure)
+	case contract.HandlerComplete:
+		w.completeJob(ackCtx, gw, job, vars, result)
 	}
-	w.completeJob(ackCtx, gw, job, vars, result)
 }
 
 func (w *StreamJobWorker) completeJob(ctx context.Context, gw pb.GatewayClient, job *Job, vars map[string]any, result *pb.JobResult) {

@@ -76,7 +76,7 @@ generated code stays pure and regenerable.
 - **Authentication** — OAuth 2.0 client-credentials (with in-memory + on-disk
   token cache), HTTP Basic, or None.
 - **Adaptive backpressure** — an AIMD concurrency limiter that reacts to broker
-  backpressure (HTTP 429 / 503 / `RESOURCE_EXHAUSTED`). `BALANCED` (default) gates;
+  backpressure (HTTP 429 / 503). `BALANCED` (default) gates;
   `LEGACY` observes only.
 - **Transient retry** — exponential backoff with full jitter on 429/502/503/504
   and network errors.
@@ -233,15 +233,20 @@ precedence over both.
 | Variable | Default | Description |
 | --- | --- | --- |
 | `CAMUNDA_SDK_BACKPRESSURE_PROFILE` | `BALANCED` | `BALANCED` (gates) or `LEGACY` (observe-only). |
-| `CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS` | — | Max transient-error retry attempts. |
-| `CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS` | — | Base backoff delay for retries, in milliseconds. |
-| `CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS` | — | Max backoff delay for retries, in milliseconds. |
+| `CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS` | `3` | Max transient-error retry attempts. |
+| `CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS` | `100` | Base backoff delay for retries, in milliseconds. |
+| `CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS` | `2000` | Max backoff delay for retries, in milliseconds. |
 | `CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE` | `false` | Retry initiating calls (`CreateProcessInstance`, `CreateDeployment`, `PublishMessage`, `BroadcastSignal`) answered 429 or 503, with the `CAMUNDA_SDK_HTTP_RETRY_*` backoff and budget (`CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS`, `CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS`, `CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS`). Off: the call is sent once and fails with `*camunda.BackpressureError` (`errors.Is(err, camunda.ErrBackpressure)`). Override per client with `camunda.WithRetryInitiationBackpressure`, per call with `camunda.ContextWithRetryInitiationBackpressure`. |
-| `CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME` | `false` | Resend `CreateProcessInstance` after an unknown outcome (500/502/504, or a timeout or reset after send). Off: the call fails with `*camunda.OutcomeUnknownError` after one attempt. Override per call with `camunda.ContextWithRetryUnknownOutcome`. |
+| `CAMUNDA_SDK_INITIATION_MAX_IN_FLIGHT` | `0` | Most initiating calls in flight at once per client; `0` turns the limiter off. A call over the cap fails with `*camunda.BackpressureError` and is never sent. |
+| `CAMUNDA_SDK_INITIATION_OVERFLOW` | `FAIL_FAST` | A call over the initiation cap fails at once (`FAIL_FAST`) or waits for a slot (`BLOCK`). |
+| `CAMUNDA_SDK_INITIATION_MAX_WAIT_MS` | `0` | With `BLOCK`, the longest wait for a slot, in milliseconds. |
+| `CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME` | `false` | Resend an initiating call (`CreateProcessInstance`, `CreateDeployment`, `PublishMessage`, `BroadcastSignal`) after a 502 or 504, or a timeout or reset after send. Off: the call fails with `*camunda.OutcomeUnknownError` after one attempt. Any other unknown outcome (e.g. a 500) is never resent. Override per call with `camunda.ContextWithRetryUnknownOutcome`. |
 | `CAMUNDA_JOB_COMMAND_RETRY_UNFENCED` | `off` | Retry of `failJob`/`throwError` sent without a job lease token after an unknown outcome: `off` or `within-lease`. See [Job commands](#job-commands-complete-fail-throw-error). |
 | `CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS` | `2000` | With `within-lease`, stop retrying this many milliseconds before the job deadline. |
 | `CAMUNDA_SDK_EVENTUAL_POLL_DEFAULT_MS` | — | Default eventual-consistency poll timeout, in milliseconds. |
 | `CAMUNDA_SDK_LOG_LEVEL` | `info` | `off`, `error`, `warn`, `info`, `debug`, or `trace`. |
+
+The two `true`/`false` switches above accept `on`, `true`, `yes` or `1` (any case) as on; any other value is off.
 
 A set, non-empty `CAMUNDA_SDK_*` or `CAMUNDA_JOB_COMMAND_*` variable whose name contains `RETRY` but is not listed above (for example CAMUNDA_SDK_RETRY_MAX_ATTEMPTS, a typo of the HTTP setting) makes `camunda.New` / `camunda.LoadConfig` fail with `camunda.ErrConfig`, so a misspelt retry setting cannot silently leave the defaults in place. Other `CAMUNDA_*` variables (for example the Java client's `CAMUNDA_CLIENT_*`) are ignored.
 
@@ -251,7 +256,7 @@ A set, non-empty `CAMUNDA_SDK_*` or `CAMUNDA_JOB_COMMAND_*` variable whose name 
 | --- | --- | --- |
 | `CAMUNDA_WORKER_NAME` | hostname-derived | Default worker name. |
 | `CAMUNDA_WORKER_TIMEOUT` | — | Default job activation timeout, in milliseconds. |
-| `CAMUNDA_WORKER_MAX_CONCURRENT_JOBS` / `CAMUNDA_WORKER_MAX_JOBS_ACTIVE` | — | Default max concurrently-activated jobs per worker. |
+| `CAMUNDA_WORKER_MAX_CONCURRENT_JOBS` / `CAMUNDA_WORKER_MAX_JOBS_ACTIVE` | `32` | Default max concurrently-activated jobs per worker. |
 | `CAMUNDA_WORKER_REQUEST_TIMEOUT` | — | Default activate-jobs request timeout, in milliseconds. |
 | `CAMUNDA_WORKER_STARTUP_JITTER_MAX_SECONDS` | — | Max random startup delay for workers, in seconds. |
 
@@ -744,7 +749,8 @@ fmt.Printf("started process instance %v\n", instance.GetProcessInstanceKey())
 
 A Camunda broker sheds load by rejecting commands (HTTP 429 / 503,
 `RESOURCE_EXHAUSTED`). Rather than surfacing those to your code as a wall of
-errors, the SDK gates outbound requests through an AIMD concurrency limiter —
+errors, the SDK gates outbound requests (except initiating calls and job
+commands, which bypass the gate) through an AIMD concurrency limiter —
 the same additive-increase/multiplicative-decrease shape TCP uses. Throughput
 rises while the cluster is healthy and backs off the moment it pushes back, so a
 burst queues client-side instead of being shed:
@@ -805,7 +811,7 @@ To have the SDK retry them with the normal retry backoff and budget, opt in with
 per client, or `camunda.ContextWithRetryInitiationBackpressure(ctx, true)` per call
 (the per-call override wins). When the budget is spent the call still returns a
 `*camunda.BackpressureError`. Other calls, job commands and the unknown-outcome
-rule for creates are unchanged.
+rule for initiating calls are unchanged.
 
 ### Job commands (complete, fail, throw error)
 
@@ -830,13 +836,26 @@ Failures fall into two classes:
   sent (connect refused, DNS, TLS handshake). Always retried.
 - **unknown**: `502`, `504`, a read timeout, or a connection reset after the
   request was sent. The command may have been applied. Any other `5xx`
-  except `503` (e.g. `500`) also counts as unknown and is retried the same way,
-  over REST, the gRPC stream and FALCON alike.
+  except `503` (e.g. `500`) also counts as unknown and is treated the same way,
+  whatever the transport.
   A response whose body cannot be read (truncated or reset), whatever its
   status, is unknown too: the error is returned as a `*camunda.ResponseBodyError`
   (which also matches `*camunda.APIError` for its status) and is attributed to the
   command, never to the handler, so it neither fails the job nor uses up its
   retries.
+
+**A job delivered over FALCON** has a stricter rule: the command that settles it
+is retried only after a not-applied failure. An unknown outcome is final: the
+worker logs one warning, frees the slot and never resends the command, on any
+transport, leased or not. The command is sent once over the stream; if it was not
+sent, or was answered `429` or `503`, it goes to REST and is retried there.
+
+> **Behaviour change (11.0.0-alpha):** earlier versions resent a FALCON job's
+> `completeJob`, and a leased `failJob` / `throwError`, after an unknown outcome
+> (https://github.com/camunda/orchestration-cluster-api-go/issues/479).
+
+Every other job command, whether the REST or gRPC worker sends it or you do,
+follows this table:
 
 | Command | Lease token present | No lease token |
 | --- | --- | --- |
@@ -908,7 +927,7 @@ the case under at-least-once delivery.
 `WithJobCommandRetry(camunda.JobCommandRetryConfig{...})` (client),
 `CAMUNDA_JOB_COMMAND_RETRY_UNFENCED` / `CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS`
 (environment), and `WithWorkerJobCommandRetry` / `WithStreamJobCommandRetry` (per
-worker) set `UnfencedFailAndError`:
+worker) set `UnfencedFailAndError` (it does not lift the FALCON rule above):
 
 - `off` (default, `camunda.UnfencedRetryOff`): never retry them after an unknown
   outcome.

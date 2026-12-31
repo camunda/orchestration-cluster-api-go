@@ -30,7 +30,7 @@ func guardedCreate(t *testing.T, ctx context.Context, base http.RoundTripper, ma
 	tr := newTransport(base)
 	tr.Cfg.MaxAttempts = max
 	tr.RetryUnknownOutcome = true
-	tr.UnknownOutcomeGuarded = func(*http.Request) bool { return true }
+	tr.Initiating = func(*http.Request) bool { return true }
 	ctx, rec := WithUnknownOutcomeRecorder(ctx)
 	r, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://example/v2/process-instances", nil)
 	_, err := tr.RoundTrip(r)
@@ -42,8 +42,8 @@ func guardedCreate(t *testing.T, ctx context.Context, base http.RoundTripper, ma
 func TestUnknownThenPreSendStaysUnknown(t *testing.T) {
 	rt := &errSeqRT{errs: []error{context.DeadlineExceeded, MarkPreSend(errDial)}}
 	err, unknown := guardedCreate(t, context.Background(), rt, 2)
-	if !IsPreSendError(err) || !unknown {
-		t.Errorf("err = %v unknown = %v, want last error pre-send with unknown recorded", err, unknown)
+	if !errors.Is(err, errDial) || IsPreSendError(err) || !IsUnknownOutcomeError(err) || !unknown {
+		t.Errorf("err = %v unknown = %v, want the last error marked unknown", err, unknown)
 	}
 }
 
@@ -69,7 +69,7 @@ func TestDeadlineInBackoffIsPreSend(t *testing.T) {
 	rt := &errSeqRT{errs: []error{MarkPreSend(errDial)}}
 	tr := newTransport(rt)
 	tr.Clock = ctxClock{}
-	tr.UnknownOutcomeGuarded = func(*http.Request) bool { return true }
+	tr.Initiating = func(*http.Request) bool { return true }
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 	ctx, rec := WithUnknownOutcomeRecorder(ctx)

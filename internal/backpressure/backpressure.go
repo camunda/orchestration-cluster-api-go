@@ -1,9 +1,8 @@
 // Package backpressure implements an adaptive global backpressure controller.
 //
-// It escalates on broker backpressure signals (HTTP 429 / 503 / a body carrying
-// RESOURCE_EXHAUSTED) and throttles initiating operations via an adaptive
-// concurrency limiter, while letting drain operations (job completion/failure)
-// bypass the gate. The algorithm is an AIMD-style limiter with multiplicative
+// It escalates on broker backpressure signals (HTTP 429 / 503) and throttles
+// activation-class calls via an adaptive concurrency limiter. Initiating calls
+// and drain operations (job completion/failure) bypass the gate. The algorithm is an AIMD-style limiter with multiplicative
 // shrink on backpressure and additive-then-multiplicative recovery while healthy.
 //
 // It is a faithful port of the JS/Python/Rust SDK BackpressureManager, with two
@@ -19,7 +18,6 @@ package backpressure
 import (
 	"context"
 	"errors"
-	"strings"
 	"sync"
 	"time"
 
@@ -72,23 +70,6 @@ type State struct {
 	PermitsCurrent int
 	Waiters        int
 	BackoffMillis  int64
-}
-
-// IsBackpressureResponse reports whether an HTTP status/body pair signals
-// cluster backpressure. Mirrors the other SDKs: 429, a bare 503, and any
-// response (500 or otherwise) carrying RESOURCE_EXHAUSTED.
-func IsBackpressureResponse(status int, body string) bool {
-	hasResourceExhausted := strings.Contains(body, "RESOURCE_EXHAUSTED")
-	switch status {
-	case 429:
-		return true
-	case 503:
-		return hasResourceExhausted || body == ""
-	case 500:
-		return hasResourceExhausted
-	default:
-		return hasResourceExhausted
-	}
 }
 
 // Manager is the adapter around the contract kernel's HTTP permit gate
@@ -257,33 +238,33 @@ func (m *Manager) Release(p Permit) {
 	}
 }
 
-// RecordBackpressure records a backpressure signal from the server.
-func (m *Manager) RecordBackpressure() {
+// RouteOutcome reports a response status of a call of the given class; the
+// kernel (contract.HTTPGate.RouteOutcome) decides whether it moves the gate.
+func (m *Manager) RouteOutcome(class contract.SignalClass, status int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	// Sample under the lock so timestamps follow state-update order.
-	now := m.nowMs()
-	m.gate = m.gate.OnBackpressure(now)
-	if !m.gate.ObserveOnly && !m.gate.Unlimited && m.gate.PermitsMax <= m.gate.Floor && m.gate.Severity == contract.Severe {
-		if m.backoff == 0 {
-			m.backoff = backoffInitial
-		} else {
-			m.backoff = min(m.backoff*backoffEscalate, backoffMax)
-		}
+	if contract.RouteOf(class) != contract.RouteHTTPGate {
+		return
 	}
-}
-
-// RecordHealthyHint records a successful (non-backpressure) completion, which
-// triggers passive recovery.
-func (m *Manager) RecordHealthyHint() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	// Sample under the lock so timestamps follow state-update order.
-	now := m.nowMs()
-	m.backoff = 0
 	before := m.gate
-	m.gate = m.gate.OnHealthy(now)
-	if m.gate.Unlimited != before.Unlimited || m.gate.PermitsMax != before.PermitsMax {
+	m.gate = before.RouteOutcome(class, status, m.nowMs())
+	switch {
+	case contract.IsBackpressureStatus(status):
+		if !m.gate.ObserveOnly && !m.gate.Unlimited && m.gate.PermitsMax <= m.gate.Floor && m.gate.Severity == contract.Severe {
+			m.backoff = min(max(m.backoff*backoffEscalate, backoffInitial), backoffMax)
+		}
+	case status >= 200 && status <= 299:
+		m.backoff = 0
+	}
+	if m.waiters > 0 && (m.gate.Unlimited != before.Unlimited || m.gate.PermitsMax > before.PermitsMax) {
 		m.broadcast()
 	}
 }
+
+// RecordBackpressure records a backpressure signal from the server.
+func (m *Manager) RecordBackpressure() { m.RouteOutcome(contract.SignalActivation, 429) }
+
+// RecordHealthyHint records a successful completion, which triggers passive
+// recovery.
+func (m *Manager) RecordHealthyHint() { m.RouteOutcome(contract.SignalActivation, 200) }

@@ -29,7 +29,7 @@ type authGate struct {
 
 func newAuthGate(clock Clock) *authGate {
 	return &authGate{
-		state:   contract.NewAuthBackoff(contract.DefaultAuthBaseMs, contract.DefaultAuthCapMs, 0),
+		state:   contract.NewAuthBackoff(contractDefault("auth.backoffBaseMs"), contractDefault("auth.backoffCapMs"), 0),
 		epoch:   clock.Now(),
 		clock:   clock,
 		cleared: make(chan struct{}),

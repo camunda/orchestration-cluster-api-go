@@ -152,7 +152,7 @@ func TestSidecarPollFlappingStreamRespectsBaseInterval(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	done := make(chan struct{})
-	go func() { defer close(done); w.runSidecarPoll(ctx, make(chan struct{}, 1), &wg) }()
+	go func() { defer close(done); _ = w.runSidecarPoll(ctx, ctx, make(chan struct{}, 1), &wg) }()
 	stop := time.After(time.Second)
 	up := false
 flap:

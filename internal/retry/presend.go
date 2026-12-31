@@ -116,6 +116,29 @@ func (t *PreSendTracer) base() http.RoundTripper {
 	return http.DefaultTransport
 }
 
+// setNotSent records on the call's send probe, if the generated client put one
+// on the request's context, whether this attempt was provably not sent. The
+// probe outlives the returned error, which http.Client drops when its own
+// Timeout expires. The key is the generated client's sendProbeKey, an unnamed
+// type (see scripts/hooks/hook_12_mark_presend_errors.py).
+//
+// The proof is about this attempt only. It never covers a call whose earlier
+// attempt has an unknown outcome or whose earlier redirect hop was answered.
+func setNotSent(req *http.Request, notSent bool) {
+	p, ok := req.Context().Value(struct{ SDKSendProbe struct{} }{}).(interface{ SDKSetNotSent(bool) })
+	if ok {
+		p.SDKSetNotSent(notSent && req.Response == nil && !UnknownOutcomeRecorded(req.Context()))
+	}
+}
+
+// IsNotSentError reports whether err proves that its request was not sent:
+// it is a pre-send error, or the transport recorded the proof on the call's
+// send probe before http.Client replaced the error.
+func IsNotSentError(err error) bool {
+	var e interface{ SDKRequestNotSent() bool }
+	return IsPreSendError(err) || errors.As(err, &e) && e.SDKRequestNotSent()
+}
+
 // RoundTrip implements http.RoundTripper.
 func (t *PreSendTracer) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err := req.Context().Err(); err != nil {
@@ -124,8 +147,10 @@ func (t *PreSendTracer) RoundTrip(req *http.Request) (*http.Response, error) {
 		if req.Body != nil {
 			_ = req.Body.Close() // RoundTripper must close the body even on error
 		}
+		setNotSent(req, true)
 		return nil, MarkPreSend(err)
 	}
+	setNotSent(req, false)
 	var mu sync.Mutex
 	var handshakeFailed, getConn, gotConn, wroteHeaders, wrote bool
 	trace := &httptrace.ClientTrace{
@@ -172,6 +197,7 @@ func (t *PreSendTracer) RoundTrip(req *http.Request) (*http.Response, error) {
 		// mistaken for pre-send.
 		preSend := !wroteHeaders && !wrote && !gotConn && (getConn || handshakeFailed)
 		mu.Unlock()
+		setNotSent(req, preSend)
 		if preSend {
 			return nil, MarkPreSend(err)
 		}

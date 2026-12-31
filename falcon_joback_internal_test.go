@@ -14,6 +14,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/diag"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/falcon"
 )
@@ -61,6 +62,9 @@ type ackGateway struct {
 	restFails  map[string]map[string]any // REST failJob bodies by job key
 	restFailN  int                       // REST failJob requests received
 	restStatus int                       // REST failJob reply status (0: 204)
+	restDone   int                       // REST completions received
+	polls      int                       // REST activations received
+	refuse     bool                      // refuse the WebSocket upgrade
 	conns      int
 	ack        func(frame map[string]any) int
 	releaseAck chan struct{} // when non-nil, acks wait until it is closed
@@ -96,6 +100,19 @@ func newAckGateway(t *testing.T, jobs int, ack func(map[string]any) int) *ackGat
 		}
 		w.WriteHeader(status)
 	})
+	mux.HandleFunc("POST /v2/jobs/{key}/completion", func(w http.ResponseWriter, _ *http.Request) {
+		g.mu.Lock()
+		g.restDone++
+		g.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /v2/jobs/activation", func(w http.ResponseWriter, _ *http.Request) {
+		g.mu.Lock()
+		g.polls++
+		g.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"jobs":[]}`))
+	})
 	g.srv = httptest.NewServer(mux)
 	// Hijacked WebSocket connections are not closed by srv.Close, so close
 	// every live socket and wait for the handlers and ack goroutines to exit;
@@ -113,7 +130,32 @@ func newAckGateway(t *testing.T, jobs int, ack func(map[string]any) int) *ackGat
 	return g
 }
 
+func (g *ackGateway) restCompletions() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.restDone
+}
+
+// refuseLink drops the live sockets and refuses new ones while on is set.
+func (g *ackGateway) refuseLink(on bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.refuse = on
+	if on {
+		for c := range g.live {
+			_ = c.CloseNow()
+		}
+	}
+}
+
 func (g *ackGateway) serve(w http.ResponseWriter, r *http.Request) {
+	g.mu.Lock()
+	refuse := g.refuse
+	g.mu.Unlock()
+	if refuse {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
 	c, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
@@ -294,34 +336,93 @@ func TestFalconWorkerBoundsUnacknowledgedCommands(t *testing.T) {
 	waitUntil(t, "all ten jobs completed", func() bool { cmds, _, left := g.snapshot(); return len(cmds) == 10 && left == 0 })
 }
 
-// A rejected ack is attributed to its job and follows the retry rule: a 503
-// (not applied) is retried, and the job settles on the next 2xx.
-func TestFalconWorkerRetriesRejectedAck(t *testing.T) {
-	var mu sync.Mutex
-	seen := map[string]int{}
-	g := newAckGateway(t, 1, func(f map[string]any) int {
-		mu.Lock()
-		defer mu.Unlock()
-		k := f["jobKey"].(string)
-		seen[k]++
-		if seen[k] == 1 {
-			return http.StatusServiceUnavailable
-		}
-		return 204
-	})
+// A 503 on the stream did not apply the command, so REST settles the job: the
+// credit returns once, and nothing is logged as a failure.
+func TestFalconWorkerSettlesNotAppliedAckOverREST(t *testing.T) {
+	g := newAckGateway(t, 1, func(map[string]any) int { return http.StatusServiceUnavailable })
 	c, buf := newFalconAckClient(t, g)
 	runAckWorker(t, c, func(context.Context, *Job) (map[string]any, error) { return nil, nil })
 
-	waitUntil(t, "a credit returned after the retried ack", func() bool { _, r, _ := g.snapshot(); return r == 1 })
-	cmds, _, _ := g.snapshot()
-	if len(cmds) != 2 || cmds[0]["jobKey"] != cmds[1]["jobKey"] {
-		t.Fatalf("commands = %v, want the same job's completeJob twice", cmds)
-	}
-	if cmds[0]["corr"] == cmds[1]["corr"] {
-		t.Errorf("retry reused corr %v", cmds[0]["corr"])
+	waitUntil(t, "the credit returned", func() bool { _, r, _ := g.snapshot(); return r == 1 })
+	if cmds, _, _ := g.snapshot(); len(cmds) != 1 || g.restCompletions() != 1 {
+		t.Fatalf("%d stream and %d REST completions, want 1 and 1", len(cmds), g.restCompletions())
 	}
 	if strings.Contains(buf.String(), "completeJob failed") {
-		t.Errorf("a settled retry was logged as a failure:\n%s", buf.String())
+		t.Errorf("a settled command was logged as a failure:\n%s", buf.String())
+	}
+}
+
+// skipClock advances at once by every wait, so the link's backoff and re-probe
+// windows elapse without real time passing.
+type skipClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *skipClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *skipClock) Sleep(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(time.Millisecond): // real time, so that loops do not spin
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+	return nil
+}
+
+func (c *skipClock) After(d time.Duration) <-chan time.Time {
+	ch := make(chan time.Time, 1)
+	_ = c.Sleep(context.Background(), d)
+	ch <- c.Now()
+	return ch
+}
+
+// A lost link that cannot be restored moves the worker to REST polling; when the
+// kernel probes the stream again and it is back, the worker returns to it. A job
+// running throughout keeps its slot, and its credit is returned exactly once.
+func TestFalconWorkerGivesUpAndReturnsToTheStream(t *testing.T) {
+	g := newAckGateway(t, 1, func(map[string]any) int { return 204 })
+	c, err := New(WithRestAddress(g.srv.URL+"/v2"), WithFalcon(true), WithLogLevel(LogOff),
+		WithClock(&skipClock{now: time.Now()}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, finish := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	runAckWorker(t, c, func(_ context.Context, j *Job) (map[string]any, error) {
+		first := false
+		once.Do(func() { first = true })
+		if first {
+			close(started)
+			<-finish
+		}
+		return nil, nil
+	}, WithMaxConcurrentJobs(4))
+	<-started
+
+	g.refuseLink(true)
+	polls := func() int { g.mu.Lock(); defer g.mu.Unlock(); return g.polls }
+	waitUntil(t, "REST polling", func() bool { return polls() > 0 })
+
+	g.refuseLink(false)
+	waitUntil(t, "the stream subscribed again", func() bool { g.mu.Lock(); defer g.mu.Unlock(); return g.conns == 2 })
+	g.mu.Lock()
+	credits := g.credits
+	g.mu.Unlock()
+	if credits != 3 {
+		t.Errorf("resubscribed with %d credits, want 3: the running job holds one", credits)
+	}
+	close(finish)
+	waitUntil(t, "the held credit returned", func() bool { _, r, _ := g.snapshot(); return r == 1 })
+	if cmds, _, _ := g.snapshot(); len(cmds)+g.restCompletions() != 1 {
+		t.Errorf("%d stream and %d REST completions, want one in total", len(cmds), g.restCompletions())
 	}
 }
 
@@ -351,7 +452,7 @@ func falconAckFixture(t *testing.T, g *ackGateway, ackTimeout time.Duration) *fa
 		t.Fatal("no falcon caps")
 	}
 	sw, err := falcon.Subscribe(caps.Endpoints, c.falconDialer,
-		falcon.SubscribeArgs{JobType: "email", JobCredits: 1, AckTimeout: ackTimeout})
+		falcon.SubscribeArgs{JobType: "email", JobCredits: 1, AckTimeout: ackTimeout, Link: contract.NewDefaultFalconLink()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,100 +522,56 @@ func TestFalconAckResolvesOnCommandResult(t *testing.T) {
 	})
 }
 
-func TestFalconAttemptClass(t *testing.T) {
-	cases := []struct {
-		err  error
-		want attemptClass
+// A definite 4xx rejects the command: it is not sent again on any transport.
+// 429 and 503 did not apply it, so REST takes it over. Everything else is
+// unknown and is never resent, or the command could be applied twice.
+func TestFalconAckAnswerDecidesTheRest(t *testing.T) {
+	for _, tc := range []struct {
+		status   int // -1: no commandResult; 0: link drop
+		wantREST int
+		wantErr  bool
 	}{
-		{&falcon.CommandError{Status: 503}, attemptClass{outcome: jobCommandFailed, notApplied: true}},
-		{&falcon.CommandError{Status: 429}, attemptClass{outcome: jobCommandFailed, notApplied: true}},
-		{&falcon.CommandError{Status: 404}, attemptClass{outcome: jobCommandNotFound, settledStatus: 404}},
-		{&falcon.CommandError{Status: 409}, attemptClass{outcome: jobCommandFailed, settledStatus: 409}},
-		{&falcon.CommandError{Status: 400}, attemptClass{outcome: jobCommandFailed}},
-		{&falcon.CommandError{Status: 504}, attemptClass{outcome: jobCommandUnknown}},
-		{fmt.Errorf("%w: x", falcon.ErrNotSent), attemptClass{outcome: jobCommandFailed, notApplied: true}},
-		{fmt.Errorf("%w: x", falcon.ErrOutcomeUnknown), attemptClass{outcome: jobCommandUnknown}},
-	}
-	for _, tc := range cases {
-		if got := falconAttemptClass(tc.err); got != tc.want {
-			t.Errorf("%v: got %+v, want %+v", tc.err, got, tc.want)
+		{204, 0, false}, {429, 1, false}, {503, 1, false},
+		{400, 0, true}, {404, 0, true}, {409, 0, true},
+		{500, 0, true}, {502, 0, true}, {504, 0, true}, {-1, 0, true}, {0, 0, true},
+	} {
+		for _, job := range []*Job{{key: "5", retries: 3}, {key: "5", retries: 3, leaseToken: "lease"}} {
+			g := newAckGateway(t, 0, func(map[string]any) int { return tc.status })
+			c, buf := newFalconAckClient(t, g)
+			sw := falconAckFixture(t, g, 200*time.Millisecond)
+			err := c.falconAck(context.Background(), sw, job, nil, nil, c.resolveJobCommandRetry(nil))
+			if (err != nil) != tc.wantErr {
+				t.Errorf("%d: falconAck = %v, want error %v", tc.status, err, tc.wantErr)
+			}
+			cmds, _, _ := g.snapshot()
+			if len(cmds) != 1 || g.restCompletions() != tc.wantREST {
+				t.Errorf("%d: %d stream commands and %d REST commands, want 1 and %d\n%s",
+					tc.status, len(cmds), g.restCompletions(), tc.wantREST, buf.String())
+			}
 		}
 	}
 }
 
-// A missing commandResult on the first attempt must leave budget for a retry:
-// the per-attempt ack wait is a share of the overall ack deadline.
-func TestFalconAckRetriesAfterAckTimeout(t *testing.T) {
-	var mu sync.Mutex
-	seen := 0
-	g := newAckGateway(t, 0, func(map[string]any) int {
-		mu.Lock()
-		defer mu.Unlock()
-		seen++
-		if seen == 1 {
-			return -1 // drop the first commandResult, keep the link
-		}
-		return 204
-	})
-	c, _ := newFalconAckClient(t, g)
-	sw := falconAckFixture(t, g, 0) // default 30s per-attempt ack timeout
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	if err := c.falconAck(ctx, sw, &Job{key: "5", retries: 3}, nil, nil, c.resolveJobCommandRetry(nil)); err != nil {
-		t.Fatalf("falconAck = %v, want nil after a retried ack", err)
+// A FALCON job's command that REST took over keeps the FALCON rule: an unknown
+// REST outcome is final, even for a leased job, whose command the job-command
+// retry rule would resend.
+func TestFalconRESTTakeoverIsNotResentAfterUnknown(t *testing.T) {
+	g := newAckGateway(t, 0, func(map[string]any) int { return http.StatusServiceUnavailable })
+	g.restStatus = http.StatusGatewayTimeout
+	c, buf := newFalconAckClient(t, g)
+	sw := falconAckFixture(t, g, 200*time.Millisecond)
+	err := c.falconAck(context.Background(), sw, &Job{key: "5", retries: 3, leaseToken: "lease"}, nil,
+		errors.New("boom"), c.resolveJobCommandRetry(nil))
+	if err == nil {
+		t.Fatal("falconAck = nil, want the unknown outcome's error")
 	}
-	if cmds, _, _ := g.snapshot(); len(cmds) < 2 {
-		t.Fatalf("got %d completeJob frames, want a retry", len(cmds))
+	g.mu.Lock()
+	n := g.restFailN
+	g.mu.Unlock()
+	if n != 1 {
+		t.Errorf("%d REST failJob requests, want 1", n)
 	}
-}
-
-// Every unknown 5xx follows the unknown-outcome retry rule, as on REST
-// (contract.IsJobCommandOutcomeUnknown): none of them is final.
-func TestFalconAttemptClassUnknown5xxRetryable(t *testing.T) {
-	for _, st := range []int{500, 501, 502, 504, 505} {
-		if ac := falconAttemptClass(&falcon.CommandError{Status: st}); ac.final || ac.outcome != jobCommandUnknown {
-			t.Errorf("%d: got %+v, want retryable unknown", st, ac)
-		}
-	}
-}
-
-func TestFalconAckRetries500LikeREST(t *testing.T) {
-	g := newAckGateway(t, 0, func(map[string]any) int { return 500 })
-	c, _ := newFalconAckClient(t, g)
-	sw := falconAckFixture(t, g, 0)
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	_ = c.falconAck(ctx, sw, &Job{key: "5", retries: 3}, nil, nil, c.resolveJobCommandRetry(nil))
-	if cmds, _, _ := g.snapshot(); len(cmds) < 2 {
-		t.Fatalf("got %d completeJob frames, want a retry (500 is an unknown outcome, retried as on REST)", len(cmds))
-	}
-}
-
-type pinnedClock struct{ t time.Time }
-
-func (p pinnedClock) Now() time.Time                                   { return p.t }
-func (p pinnedClock) Sleep(ctx context.Context, d time.Duration) error { return nil }
-func (p pinnedClock) After(d time.Duration) <-chan time.Time           { return nil }
-
-func TestFalconAttemptBudget(t *testing.T) {
-	c := &CamundaClient{clock: pinnedClock{time.Now().Add(time.Hour)}}
-	c.cmdRetry.MaxAttempts = 4
-	var got time.Duration
-	probe := func(ctx context.Context) error {
-		dl, _ := ctx.Deadline()
-		got = time.Until(dl)
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cancel()
-	// Engine clock ahead of wall time must not eat the I/O budget.
-	_ = c.falconAttemptBudget(probe, true)(ctx)
-	if got < 500*time.Millisecond || got > 1100*time.Millisecond {
-		t.Errorf("split attempt budget = %v, want ~1s", got)
-	}
-	// No split when unknown outcomes are not retried.
-	_ = c.falconAttemptBudget(probe, false)(ctx)
-	if got < 3*time.Second {
-		t.Errorf("unsplit attempt budget = %v, want the whole deadline", got)
+	if !strings.Contains(buf.String(), "outcome unknown") {
+		t.Errorf("no unknown-outcome log:\n%s", buf.String())
 	}
 }

@@ -3,12 +3,13 @@ package camunda
 import (
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 )
 
 // TestConfigSchemaMatchesReads is a drift guard between the canonical
 // ConfigSchema registry (configschema.go) and the actual environment-variable
-// reads in config.go. It fails if a CAMUNDA_*/ZEEBE_* variable is read but not
+// reads of config.go. It fails if a CAMUNDA_*/ZEEBE_* variable is read but not
 // registered, or registered but never read — keeping the documented
 // configuration surface honest as new variables are added.
 func TestConfigSchemaMatchesReads(t *testing.T) {
@@ -23,6 +24,16 @@ func TestConfigSchemaMatchesReads(t *testing.T) {
 	inCode := map[string]bool{}
 	for _, m := range literalRe.FindAllStringSubmatch(string(src), -1) {
 		inCode[m[1]] = true
+	}
+	// The contract's own settings are named in internal/contract, not here: count
+	// the variables a real resolution looks up.
+	if _, err := resolveFromEnv(func(name string) string {
+		if strings.HasPrefix(name, "CAMUNDA_") || strings.HasPrefix(name, "ZEEBE_") {
+			inCode[name] = true
+		}
+		return ""
+	}, nil); err != nil {
+		t.Fatalf("resolve the default configuration: %v", err)
 	}
 
 	inSchema := map[string]bool{}

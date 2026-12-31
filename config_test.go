@@ -27,8 +27,8 @@ func TestDefaultsWhenEnvEmpty(t *testing.T) {
 	if cfg.BackpressureProfile != ProfileBalanced {
 		t.Errorf("BackpressureProfile = %v, want Balanced", cfg.BackpressureProfile)
 	}
-	if cfg.Retry.MaxAttempts != defaultRetryMaxAttempts {
-		t.Errorf("Retry.MaxAttempts = %d, want %d", cfg.Retry.MaxAttempts, defaultRetryMaxAttempts)
+	if cfg.Retry.MaxAttempts != 3 {
+		t.Errorf("Retry.MaxAttempts = %d, want %d", cfg.Retry.MaxAttempts, 3)
 	}
 	if cfg.EventualPollDefault != defaultEventualPollDefault {
 		t.Errorf("EventualPollDefault = %v, want %v", cfg.EventualPollDefault, defaultEventualPollDefault)

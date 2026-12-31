@@ -9,6 +9,7 @@ import (
 	"time"
 
 	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
 	"github.com/camunda/orchestration-cluster-api-go/v11/pb"
 )
@@ -264,13 +265,20 @@ func (e *JobFailure) errorMessage() string {
 	return ""
 }
 
-// failRetries returns the retries to send: Retries when set, else the job's
-// retries decremented by one; never below 0.
-func (e *JobFailure) failRetries(job *Job) int32 {
-	if e != nil && e.Retries != nil {
-		return max(*e.Retries, 0)
+// askedRetries is Retries as the kernel takes it: -1 when unset, never below 0
+// otherwise.
+func (e *JobFailure) askedRetries() int {
+	if e == nil || e.Retries == nil {
+		return -1
 	}
-	return max(job.Retries()-1, 0)
+	return int(max(*e.Retries, 0))
+}
+
+// failRetries returns the retries to send, as the kernel decides them: Retries
+// when set, else the job's retries decremented by one; never below 0.
+func (e *JobFailure) failRetries(job *Job) int32 {
+	d := contract.DecideHandler(contract.Returned, contract.KindFail, false, int(job.Retries()), e.askedRetries())
+	return int32(d.Retries)
 }
 
 // retryBackOffMillis returns RetryBackOff in milliseconds, never negative.

@@ -6,28 +6,25 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
 	"net/http"
 	"reflect"
 	"time"
 
 	camundaapi "github.com/camunda/orchestration-cluster-api-go/v11/client"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/auth"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/backpressure"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/falcon"
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/retry"
 )
 
 // falconDetectTimeout bounds a single topology probe.
 const falconDetectTimeout = 10 * time.Second
 
-// falconProbeRetryInterval bounds how often the topology probe is retried after a
-// transient failure (unreachable gateway / non-2xx), so a persistently
-// unreachable gateway is not re-probed on every request.
-const falconProbeRetryInterval = 30 * time.Second
-
 // falconCaps probes the gateway for nanobpmn command-stream support, returning nil
 // for stock Camunda or when FALCON is disabled. A definitive result (nano detected
 // or confirmed stock) is cached for the client's lifetime; a transient probe
-// failure is retried on a later call (after falconProbeRetryInterval). The probe
+// failure is retried on a later call, once the kernel's link machine probes again. The probe
 // honours the caller's context (bounded by falconDetectTimeout), so a short request
 // deadline can't make it exceed the caller's budget; because a ctx-canceled probe
 // is treated as transient, a brief first deadline never permanently forces REST.
@@ -43,7 +40,7 @@ func (c *CamundaClient) falconCaps(ctx context.Context) *falcon.Caps {
 	defer dcancel()
 retry:
 	c.falconMu.Lock()
-	if c.falconResolved {
+	if c.falconResolvedLocked() {
 		caps := c.falconCapsV
 		c.falconMu.Unlock()
 		return caps
@@ -59,7 +56,7 @@ retry:
 			return nil
 		}
 		c.falconMu.Lock()
-		caps, resolved, proberCanceled := c.falconCapsV, c.falconResolved, c.falconProbeCanceled
+		caps, resolved, proberCanceled := c.falconCapsV, c.falconResolvedLocked(), c.falconProbeCanceled
 		c.falconMu.Unlock()
 		// The probe was aborted by the PROBER's own context (e.g. another
 		// worker's Run ctx was cancelled) while ours is still live: that says
@@ -70,8 +67,10 @@ retry:
 		}
 		return caps // nil if the probe failed transiently or found stock Camunda
 	}
-	// Inside the retry backoff after a transient failure: fall back to REST.
-	if !c.falconLastProbe.IsZero() && c.clock.Now().Sub(c.falconLastProbe) < falconProbeRetryInterval {
+	// After a transient failure the kernel says when to probe again; until
+	// then, use REST.
+	if c.falconLink.Phase == contract.LinkRestOnly &&
+		c.stepFalconLinkLocked(contract.LinkTick).Action != contract.LinkActionDial {
 		c.falconMu.Unlock()
 		return nil
 	}
@@ -79,7 +78,7 @@ retry:
 		d, err := c.buildFalconDialer()
 		if err != nil {
 			c.logger.Warn("falcon dialer unavailable; using REST", "error", err)
-			c.falconResolved = true // dialer construction failure is definitive
+			c.stepFalconLinkLocked(contract.LinkProbeUnsupported) // definitive
 			c.falconMu.Unlock()
 			return nil
 		}
@@ -87,7 +86,6 @@ retry:
 	}
 	done := make(chan struct{})
 	c.falconProbeDone = done
-	c.falconLastProbe = c.clock.Now()
 	dialer := c.falconDialer
 	c.falconMu.Unlock()
 
@@ -102,24 +100,71 @@ retry:
 	// Record whether the failure came from the prober's own ctx (not the
 	// gateway), so waiters with a live ctx re-probe instead of inheriting it.
 	c.falconProbeCanceled = err != nil && ctx.Err() != nil
-	if c.falconProbeCanceled {
-		// Not a gateway failure: don't arm the retry backoff, so a caller that
+	switch {
+	case c.falconProbeCanceled:
+		// Not a gateway failure: the machine stays probing, so a caller that
 		// arrives before a waiter re-probes starts a fresh probe instead of
 		// falling back to REST.
-		c.falconLastProbe = time.Time{}
-	}
-	if err != nil {
+		c.falconMu.Unlock()
+		return nil
+	case err != nil:
+		c.stepFalconLinkLocked(contract.LinkProbeRejected)
 		c.falconMu.Unlock()
 		c.logger.Debug("falcon detection failed; will retry", "error", err)
-		return nil // transient: retry after falconProbeRetryInterval
+		return nil
+	case caps == nil:
+		c.stepFalconLinkLocked(contract.LinkProbeUnsupported) // confirmed stock
+	default:
+		c.stepFalconLinkLocked(contract.LinkProbeOk)
 	}
-	c.falconResolved = true // definitive: nano detected or confirmed stock
 	c.falconCapsV = caps
 	c.falconMu.Unlock()
 	if caps != nil {
 		c.logger.Debug("falcon command stream detected", "endpoints", caps.Endpoints)
 	}
 	return caps
+}
+
+// stepFalconLinkLocked feeds the discovery link machine. The caller holds falconMu.
+func (c *CamundaClient) stepFalconLinkLocked(ev contract.LinkEvent) contract.LinkOutput {
+	out, next := c.falconLink.Step(ev, falcon.LinkNowMs(c.clock))
+	c.falconLink = next
+	return out
+}
+
+// falconResolvedLocked reports a definitive answer: a nano gateway or confirmed
+// stock. The caller holds falconMu.
+func (c *CamundaClient) falconResolvedLocked() bool {
+	return c.falconLink.UsesFalcon() || c.falconStockLocked()
+}
+
+// falconStockLocked reports that the gateway will never be probed again. The
+// caller holds falconMu.
+func (c *CamundaClient) falconStockLocked() bool {
+	return c.falconLink.Phase == contract.LinkRestOnly && !c.falconLink.Supported
+}
+
+// falconRejection is the link event for a nil answer from falconCaps.
+func (c *CamundaClient) falconRejection() contract.LinkEvent {
+	c.falconMu.Lock()
+	defer c.falconMu.Unlock()
+	if !c.cfg.FalconEnabled() || c.falconStockLocked() {
+		return contract.LinkProbeUnsupported
+	}
+	return contract.LinkProbeRejected
+}
+
+// refreshFalconCaps probes the gateway again for a link the kernel is re-probing:
+// a cached answer may name a stale path or broker endpoints.
+func (c *CamundaClient) refreshFalconCaps(ctx context.Context) *falcon.Caps {
+	c.falconMu.Lock()
+	if c.falconProbeDone == nil && !c.falconStockLocked() {
+		// Drop the old answer too: if this probe fails, callers waiting on it
+		// must use REST rather than the endpoints it was meant to replace.
+		c.falconLink, c.falconCapsV = contract.NewDefaultFalconLink(), nil
+	}
+	c.falconMu.Unlock()
+	return c.falconCaps(ctx)
 }
 
 // buildFalconDialer constructs a WebSocket dialer whose HTTP client carries the
@@ -147,7 +192,7 @@ func (c *CamundaClient) buildFalconDialer() (*falcon.Dialer, error) {
 			ft.header, _ = c.falconAuthHeader()
 		}
 		hc.Transport = ft
-		return &falcon.Dialer{HTTPClient: &hc, Random: c.random}, nil
+		return &falcon.Dialer{HTTPClient: &hc, Random: c.random, Clock: c.clock}, nil
 	}
 	if c.cfg.Transport != nil {
 		header, err := c.falconAuthHeader()
@@ -155,7 +200,7 @@ func (c *CamundaClient) buildFalconDialer() (*falcon.Dialer, error) {
 			return nil, err
 		}
 		httpClient := &http.Client{Transport: &falconAuthTransport{base: c.cfg.Transport, header: header, userAgent: userAgent(c.cfg)}}
-		return &falcon.Dialer{HTTPClient: httpClient, Random: c.random}, nil
+		return &falcon.Dialer{HTTPClient: httpClient, Random: c.random, Clock: c.clock}, nil
 	}
 	tlsMat, err := c.tlsMaterial()
 	if err != nil {
@@ -179,7 +224,7 @@ func (c *CamundaClient) buildFalconDialer() (*falcon.Dialer, error) {
 		return nil, err
 	}
 	httpClient := &http.Client{Transport: &falconAuthTransport{base: base, header: header, userAgent: userAgent(c.cfg)}}
-	return &falcon.Dialer{HTTPClient: httpClient, Random: c.random}, nil
+	return &falcon.Dialer{HTTPClient: httpClient, Random: c.random, Clock: c.clock}, nil
 }
 
 // falconAuthHeader returns a per-request header provider for the configured auth
@@ -276,13 +321,65 @@ func (t *falconAuthTransport) RoundTrip(r *http.Request) (*http.Response, error)
 	return t.base.RoundTrip(r)
 }
 
+// errFalconRestOnly reports that the kernel keeps creates on REST for now.
+var errFalconRestOnly = errors.New("camunda: falcon link is down; using REST")
+
 // falconProducer returns the shared, lazily-built create producer (one persistent,
-// failover-capable link per client).
-func (c *CamundaClient) falconProducer(caps *falcon.Caps) (*falcon.Producer, error) {
-	c.falconProdOnce.Do(func() {
-		c.falconProd, c.falconProdErr = falcon.StartProducer(caps.Endpoints, c.falconDialer)
-	})
-	return c.falconProd, c.falconProdErr
+// failover-capable link per client). When the link could not be established or was
+// given up, creates use REST until the kernel's link machine probes again.
+func (c *CamundaClient) falconProducer(ctx context.Context, caps *falcon.Caps) (*falcon.Producer, error) {
+	c.falconProdMu.Lock()
+	defer c.falconProdMu.Unlock()
+	if c.falconProd != nil {
+		link, gaveUp := c.falconProd.GaveUp()
+		if !gaveUp {
+			return c.falconProd, nil
+		}
+		c.logger.Info("falcon create link given up; using REST", "reprobeMs", link.ReprobeMs)
+		c.falconProd.Close()
+		c.falconProd, c.falconProdLink = nil, link
+	}
+	step := func(ev contract.LinkEvent) contract.LinkOutput {
+		out, next := c.falconProdLink.Step(ev, falcon.LinkNowMs(c.clock))
+		c.falconProdLink = next
+		return out
+	}
+	if c.falconProdLink.Phase == contract.LinkRestOnly {
+		if c.falconProdProbing || step(contract.LinkTick).Action != contract.LinkActionDial {
+			return nil, errFalconRestOnly
+		}
+	} else if c.falconProdProbing {
+		return nil, errFalconRestOnly
+	} else {
+		// First use: concurrent creates wait for the link.
+		prod, err := falcon.StartProducer(caps.Endpoints, c.falconDialer, c.falconProdLink)
+		if err != nil {
+			step(contract.LinkProbeRejected)
+			return nil, err
+		}
+		c.falconProd = prod
+		return prod, nil
+	}
+	// Re-probe without the lock, so other creates carry on over REST.
+	link := c.falconProdLink
+	c.falconProdProbing = true
+	c.falconProdMu.Unlock()
+	var prod *falcon.Producer
+	err := errFalconRestOnly
+	rejection := contract.LinkProbeRejected
+	if caps = c.refreshFalconCaps(ctx); caps != nil {
+		prod, err = falcon.StartProducer(caps.Endpoints, c.falconDialer, link)
+	} else {
+		rejection = c.falconRejection()
+	}
+	c.falconProdMu.Lock()
+	c.falconProdProbing = false
+	if err != nil {
+		step(rejection)
+		return nil, err
+	}
+	c.falconProd = prod
+	return prod, nil
 }
 
 // CreateProcessInstance creates (starts) a process instance.
@@ -316,8 +413,17 @@ func (c *CamundaClient) falconProducer(caps *falcon.Caps) (*falcon.Producer, err
 //		camunda.NewProcessInstanceCreationInstructionById("order-process"))
 //	result, err := client.CreateProcessInstance(ctx, instruction)
 func (c *CamundaClient) CreateProcessInstance(ctx context.Context, body ProcessInstanceCreationInstruction, opts ...func(ApiCreateProcessInstanceRequest) ApiCreateProcessInstanceRequest) (*CreateProcessInstanceResult, error) {
-	if c.falconCaps(ctx) != nil {
-		result, ok, err := c.createProcessInstanceFalcon(ctx, body)
+	if c.cfg.HTTPClient == nil {
+		// One slot covers the whole create, over the stream or REST.
+		release, err := c.limiter.Acquire(ctx)
+		if err != nil {
+			return nil, c.wrapError(nil, err)
+		}
+		defer release()
+		ctx = backpressure.WithInitiationAdmitted(ctx)
+	}
+	if caps := c.falconCaps(ctx); caps != nil {
+		result, ok, err := c.createProcessInstanceFalcon(ctx, caps, body)
 		if err != nil {
 			return nil, err
 		}
@@ -374,9 +480,9 @@ func falconUnsupportedField(variant any) string {
 
 // createProcessInstanceFalcon routes a create over the command stream. It returns
 // (result, true, nil) on success, (nil, false, nil) to signal a transparent
-// fall-back to REST (the producer could not be started), or (nil, false, err) for
+// fall-back to REST (no producer link, or the create was not sent over it), or (nil, false, err) for
 // a definitive failure (e.g. a non-2xx command result, mapped to *APIError).
-func (c *CamundaClient) createProcessInstanceFalcon(ctx context.Context, body camundaapi.ProcessInstanceCreationInstruction) (*camundaapi.CreateProcessInstanceResult, bool, error) {
+func (c *CamundaClient) createProcessInstanceFalcon(ctx context.Context, caps *falcon.Caps, body camundaapi.ProcessInstanceCreationInstruction) (*camundaapi.CreateProcessInstanceResult, bool, error) {
 	var (
 		id      string
 		key     string
@@ -433,8 +539,10 @@ func (c *CamundaClient) createProcessInstanceFalcon(ctx context.Context, body ca
 		args.TenantID = *tenant
 	}
 
-	caps := c.falconCapsV
-	prod, err := c.falconProducer(caps)
+	prod, err := c.falconProducer(ctx, caps)
+	if errors.Is(err, errFalconRestOnly) {
+		return nil, false, nil
+	}
 	if err != nil {
 		c.logger.Warn("falcon producer unavailable; falling back to REST", "error", err)
 		return nil, false, nil
@@ -445,6 +553,11 @@ func (c *CamundaClient) createProcessInstanceFalcon(ctx context.Context, body ca
 		var re *falcon.RemoteError
 		if errors.As(err, &re) {
 			return nil, false, &APIError{Status: re.Status, Body: re.Body}
+		}
+		if errors.Is(err, falcon.ErrNotSent) {
+			// Nothing was sent, so REST cannot create it twice.
+			c.logger.Debug("falcon create not sent; using REST", "error", err)
+			return nil, false, nil
 		}
 		return nil, false, err
 	}

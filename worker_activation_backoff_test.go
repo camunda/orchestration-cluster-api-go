@@ -178,7 +178,7 @@ func runSidecarScriptMult(t *testing.T, streamUp bool, okCalls map[int32]bool, n
 		WithStreamPollBackoff(StreamPollBackoff{Multiplier: mult, Max: time.Second}))
 	w.streamUp.Store(streamUp) // set directly: setStreamUp would wake the sleep
 	var wg sync.WaitGroup
-	w.runSidecarPoll(ctx, make(chan struct{}, 1), &wg)
+	_ = w.runSidecarPoll(ctx, ctx, make(chan struct{}, 1), &wg)
 	wg.Wait()
 	clock.mu.Lock()
 	defer clock.mu.Unlock()
@@ -246,7 +246,7 @@ func TestSidecarPollFlappingStreamKeepsErrorBackoff(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	done := make(chan struct{})
-	go func() { defer close(done); w.runSidecarPoll(ctx, make(chan struct{}, 1), &wg) }()
+	go func() { defer close(done); _ = w.runSidecarPoll(ctx, ctx, make(chan struct{}, 1), &wg) }()
 	stop := time.After(time.Second)
 	up := false
 flap:
@@ -334,7 +334,7 @@ func TestSidecarPollSharesAuthWindow(t *testing.T) {
 	w := c.NewStreamJobWorker("t", func(context.Context, *Job) (map[string]any, error) { return nil, nil },
 		WithStreamPollInterval(10*time.Millisecond))
 	var wg sync.WaitGroup
-	w.runSidecarPoll(ctx, make(chan struct{}, 1), &wg)
+	_ = w.runSidecarPoll(ctx, ctx, make(chan struct{}, 1), &wg)
 	wg.Wait()
 	assertWaits(t, clock.sleeps, []time.Duration{2 * time.Second, 4 * time.Second})
 	c.auth.mu.Lock()

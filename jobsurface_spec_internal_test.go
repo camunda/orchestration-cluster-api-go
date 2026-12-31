@@ -467,10 +467,9 @@ func TestFalconFailJobWithVariablesUsesRest(t *testing.T) {
 	}
 }
 
-// A 500 leaves the outcome unknown. The contract kernel's Step retries a fenced
-// command after an unknown outcome (the server rejects a stale lease token, so
-// the resend cannot act on a re-activated job), up to the attempt limit.
-func TestFalconFailJobRestUnknownOutcomeFencedRetried(t *testing.T) {
+// A 500 leaves the outcome unknown, and an unknown outcome of a worker's command
+// is final (contract.CommandSettle), fenced or not.
+func TestFalconFailJobRestUnknownOutcomeIsFinal(t *testing.T) {
 	g := newAckGateway(t, 0, func(map[string]any) int { return 204 })
 	g.restStatus = 500
 	c, _ := newFalconAckClient(t, g)
@@ -483,8 +482,8 @@ func TestFalconFailJobRestUnknownOutcomeFencedRetried(t *testing.T) {
 	g.mu.Lock()
 	n := g.restFailN
 	g.mu.Unlock()
-	if n < 2 {
-		t.Errorf("REST failJob sent %d times, want a retry", n)
+	if n != 1 {
+		t.Errorf("REST failJob sent %d times, want 1", n)
 	}
 }
 

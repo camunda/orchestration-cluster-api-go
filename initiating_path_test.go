@@ -3,6 +3,8 @@ package camunda
 import (
 	"net/http"
 	"testing"
+
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
 )
 
 func TestInitiatingPathExcludesStatisticsQueries(t *testing.T) {
@@ -19,9 +21,12 @@ func TestInitiatingPathExcludesStatisticsQueries(t *testing.T) {
 			t.Errorf("isInitiatingPath(%q) = %v, want %v", p, got, want)
 		}
 		req, _ := http.NewRequest(http.MethodPost, "http://x"+p, nil)
-		wantCreate := p == "/v2/process-instances"
-		if got := isProcessInstanceCreation(req); got != wantCreate {
-			t.Errorf("isProcessInstanceCreation(%q) = %v, want %v", p, got, wantCreate)
+		wantClass := contract.SignalActivation
+		if want {
+			wantClass = contract.SignalInitiation
+		}
+		if got := signalClass(req); got != wantClass {
+			t.Errorf("signalClass(%q) = %v, want %v", p, got, wantClass)
 		}
 	}
 }

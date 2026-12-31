@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
 )
 
 // fixedRandom draws the same value every time.
@@ -53,14 +55,14 @@ func TestTheFirstDialGoesWhereTheDialersSourcePoints(t *testing.T) {
 	eps := []string{"ws://127.0.0.1:1/falcon", live[0]}
 
 	d.Random = fixedRandom(0.9)
-	p, err := StartProducer(eps, d)
+	p, err := StartProducer(eps, d, contract.NewDefaultFalconLink())
 	if err != nil {
 		t.Fatalf("a draw selecting the live node should connect: %v", err)
 	}
 	p.Close()
 
 	d.Random = fixedRandom(0.1)
-	if p, err := StartProducer(eps, d); err == nil {
+	if p, err := StartProducer(eps, d, contract.NewDefaultFalconLink()); err == nil {
 		p.Close()
 		t.Fatal("a draw selecting the dead node should fail the first dial")
 	}
@@ -134,7 +136,7 @@ func TestProducerCreateOverStream(t *testing.T) {
 		}
 	})
 
-	p, err := StartProducer(eps, d)
+	p, err := StartProducer(eps, d, contract.NewDefaultFalconLink())
 	if err != nil {
 		t.Fatalf("StartProducer: %v", err)
 	}
@@ -173,7 +175,7 @@ func TestProducerCreateSendsTenant(t *testing.T) {
 		}
 	})
 
-	p, err := StartProducer(eps, d)
+	p, err := StartProducer(eps, d, contract.NewDefaultFalconLink())
 	if err != nil {
 		t.Fatalf("StartProducer: %v", err)
 	}
@@ -217,7 +219,7 @@ func TestProducerCreateAwaitCompletion(t *testing.T) {
 		}
 	})
 
-	p, err := StartProducer(eps, d)
+	p, err := StartProducer(eps, d, contract.NewDefaultFalconLink())
 	if err != nil {
 		t.Fatalf("StartProducer: %v", err)
 	}
@@ -251,7 +253,7 @@ func TestProducerCreditGating(t *testing.T) {
 		}
 	})
 
-	p, err := StartProducer(eps, d)
+	p, err := StartProducer(eps, d, contract.NewDefaultFalconLink())
 	if err != nil {
 		t.Fatalf("StartProducer: %v", err)
 	}
@@ -285,7 +287,7 @@ func TestProducerCreateAPIError(t *testing.T) {
 		}
 	})
 
-	p, err := StartProducer(eps, d)
+	p, err := StartProducer(eps, d, contract.NewDefaultFalconLink())
 	if err != nil {
 		t.Fatalf("StartProducer: %v", err)
 	}
@@ -327,7 +329,7 @@ func TestStreamWorkerReceivesAndCompletes(t *testing.T) {
 		}
 	})
 
-	w, err := Subscribe(eps, d, SubscribeArgs{JobType: "email", JobCredits: 8, Worker: "w1"})
+	w, err := Subscribe(eps, d, SubscribeArgs{Link: contract.NewDefaultFalconLink(), JobType: "email", JobCredits: 8, Worker: "w1"})
 	if err != nil {
 		t.Fatalf("Subscribe: %v", err)
 	}
@@ -351,7 +353,7 @@ func TestStreamWorkerReceivesAndCompletes(t *testing.T) {
 		t.Fatalf("unexpected job payload: %v (err=%v)", decoded, err)
 	}
 
-	if err := w.Complete(context.Background(), "777", map[string]any{"ok": true}, nil); err != nil {
+	if _, err := w.Complete(context.Background(), "777", map[string]any{"ok": true}, nil); err != nil {
 		t.Fatalf("Complete: %v", err)
 	}
 	select {
@@ -389,7 +391,7 @@ func TestStreamWorkerFailsAndThrowsErrors(t *testing.T) {
 		}
 	})
 
-	worker, err := Subscribe(eps, d, SubscribeArgs{JobType: "email", JobCredits: 2})
+	worker, err := Subscribe(eps, d, SubscribeArgs{Link: contract.NewDefaultFalconLink(), JobType: "email", JobCredits: 2})
 	if err != nil {
 		t.Fatalf("Subscribe: %v", err)
 	}
@@ -404,10 +406,10 @@ func TestStreamWorkerFailsAndThrowsErrors(t *testing.T) {
 		t.Fatal("gateway did not receive the subscribe frame")
 	}
 
-	if err := worker.Fail(context.Background(), "job-1", 2, "temporary failure", FailOptions{}); err != nil {
+	if _, err := worker.Fail(context.Background(), "job-1", 2, "temporary failure", FailOptions{}); err != nil {
 		t.Fatalf("Fail: %v", err)
 	}
-	if err := worker.ThrowError(context.Background(), "job-2", "OUT_OF_STOCK", "inventory unavailable",
+	if _, err := worker.ThrowError(context.Background(), "job-2", "OUT_OF_STOCK", "inventory unavailable",
 		map[string]any{"sku": "mug"}); err != nil {
 		t.Fatalf("ThrowError: %v", err)
 	}
@@ -492,7 +494,7 @@ func TestSubscribeClampsJobCredits(t *testing.T) {
 		<-ctx.Done()
 	})
 
-	w, err := Subscribe(eps, d, SubscribeArgs{JobType: "x", JobCredits: 10_000})
+	w, err := Subscribe(eps, d, SubscribeArgs{Link: contract.NewDefaultFalconLink(), JobType: "x", JobCredits: 10_000})
 	if err != nil {
 		t.Fatalf("Subscribe: %v", err)
 	}
@@ -529,7 +531,7 @@ func TestSubscribeSendsTenantIDs(t *testing.T) {
 				_ = writeJSON(ctx, c, map[string]any{"type": "welcome", "heartbeatMs": 15000})
 				<-ctx.Done()
 			})
-			w, err := Subscribe(eps, d, SubscribeArgs{JobType: "x", JobCredits: 1, TenantIDs: tc.tenants})
+			w, err := Subscribe(eps, d, SubscribeArgs{Link: contract.NewDefaultFalconLink(), JobType: "x", JobCredits: 1, TenantIDs: tc.tenants})
 			if err != nil {
 				t.Fatalf("Subscribe: %v", err)
 			}

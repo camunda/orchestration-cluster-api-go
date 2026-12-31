@@ -1,7 +1,6 @@
 package camunda
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,8 +30,9 @@ const (
 	// or timed out) — for example a replay of a command that was applied.
 	jobCommandNotFound
 	// jobCommandUnknown: the command may have been applied (504, 502, 500, or a
-	// transport error after the request was sent). It is not retried and no
-	// follow-up failJob is sent; if it was not applied, the job times out and is
+	// transport error after the request was sent). The retry rule
+	// decides whether it is resent (never for a job delivered over FALCON), and
+	// no failJob follows; if it was not applied, the job times out and is
 	// re-activated.
 	jobCommandUnknown
 )
@@ -211,118 +211,6 @@ func (c *CamundaClient) jobCommandPolicy(job *Job, jc JobCommandRetryConfig) ret
 		Superseded:          func() bool { return c.jobSuperseded(job) },
 		Result:              &retry.JobCommandResult{},
 	}
-}
-
-// grpcNotApplied reports whether a gRPC job-command error means the command was
-// not applied (backpressure).
-func grpcNotApplied(err error) bool {
-	st, ok := status.FromError(err)
-	return ok && st.Code() == codes.ResourceExhausted
-}
-
-// runGRPCJobCommand sends a gRPC job command under the job-command retry rule
-// (see retry.JobCommandPolicy) and logs its outcome. It never fails the job.
-func (c *CamundaClient) runGRPCJobCommand(ctx context.Context, job *Job, command string, jc JobCommandRetryConfig,
-	send func(context.Context) error) {
-	_ = c.runJobCommandLoop(ctx, job, command, jc, send, grpcAttemptClass)
-}
-
-// attemptClass is what one failed job-command attempt means to the retry loop.
-type attemptClass struct {
-	// outcome is the attempt's classified outcome.
-	outcome jobCommandOutcome
-	// settledStatus is 404 (job not found) or 409 (stale lease), else 0.
-	settledStatus int
-	// notApplied means the command was certainly not processed: replay it.
-	notApplied bool
-	// canceled means the attempt ended because the send was canceled.
-	canceled bool
-	// final means the attempt must not be retried even if its outcome is
-	// unknown (e.g. a 500 the REST path also stops on).
-	final bool
-}
-
-func grpcAttemptClass(err error) attemptClass {
-	code := status.Code(err)
-	ac := attemptClass{outcome: classifyGRPCJobCommandErr(err), notApplied: grpcNotApplied(err), canceled: code == codes.Canceled}
-	switch code {
-	case codes.NotFound:
-		ac.settledStatus = http.StatusNotFound
-	case codes.FailedPrecondition:
-		ac.settledStatus = http.StatusConflict
-	}
-	return ac
-}
-
-// runJobCommandLoop sends a job command under the job-command retry rule and
-// logs its outcome; classify interprets a failed attempt for the transport.
-// It returns nil when the command succeeded or a retry settled it, else the
-// last attempt's error. It never fails the job.
-func (c *CamundaClient) runJobCommandLoop(ctx context.Context, job *Job, command string, jc JobCommandRetryConfig,
-	send func(context.Context) error, classify func(error) attemptClass) error {
-	fenced := job.leaseToken != ""
-	retryUnknown := fenced || command == "completeJob"
-	withinLease := jc.UnfencedFailAndError == UnfencedRetryWithinLease && !job.deadline.IsZero()
-	stopAt := job.deadline.Add(-jc.LeaseMargin)
-	maxAttempts := max(c.cmdRetry.MaxAttempts, 1)
-	// In within-lease mode every retry of an unfenced fail/error (not-applied
-	// ones included) stops at deadline - margin: another worker may hold the
-	// job after that.
-	leaseBound := !retryUnknown && withinLease
-
-	var err error
-	attempt := 0
-	sawUnknown := false
-	for attempt < maxAttempts {
-		if attempt > 0 {
-			delay := c.jobCommandBackoff(attempt - 1)
-			if leaseBound && !c.clock.Now().Add(delay).Before(stopAt) {
-				break
-			}
-			if serr := c.clock.Sleep(ctx, delay); serr != nil {
-				break
-			}
-			if leaseBound && !c.clock.Now().Before(stopAt) {
-				break
-			}
-			// Recheck right before sending: backoff may wake late, and a
-			// not-applied attempt after an unknown one must not bypass the cutoff.
-			if sawUnknown && !retryUnknown && (!withinLease || !c.clock.Now().Before(stopAt) || c.jobSuperseded(job)) {
-				break
-			}
-		}
-		attempt++
-		err = send(ctx)
-		if err == nil {
-			return nil
-		}
-		ac := classify(err)
-		if attempt > 1 && (ac.settledStatus == http.StatusNotFound || (fenced && ac.settledStatus == http.StatusConflict)) {
-			logJobCommandSettledFor(c.logger, command, job.key, ac.settledStatus, attempt)
-			return nil
-		}
-		if ac.outcome == jobCommandUnknown {
-			sawUnknown = true
-		}
-		if ctx.Err() != nil {
-			break
-		}
-		if ac.notApplied {
-			continue
-		}
-		if ac.outcome != jobCommandUnknown || ac.canceled || ac.final {
-			break
-		}
-		if retryUnknown {
-			continue
-		}
-		if withinLease && !c.jobSuperseded(job) && c.clock.Now().Add(c.jobCommandMaxBackoff(attempt-1)).Before(stopAt) {
-			continue
-		}
-		break
-	}
-	c.logJobCommandFailure(command, job.key, aggregateOutcome(classify(err).outcome, sawUnknown), attempt, err)
-	return err
 }
 
 // aggregateOutcome reports an unknown outcome when any attempt was unknown and
