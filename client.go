@@ -591,6 +591,14 @@ func (r requestRestorer) RoundTrip(req *http.Request) (*http.Response, error) {
 	if resp != nil && (resp.Request == nil || resp.Request == req) {
 		resp.Request = sent
 	}
+	// The redirect that turned an initiating POST into a GET (301/302/303) does
+	// not say whether the POST was applied. A GET that ends without an answer
+	// leaves that unknown; one that is answered keeps its own error.
+	if err != nil && !errors.Is(err, context.Canceled) && req.Response != nil && req.Method != http.MethodPost {
+		if orig := retry.OriginalRequest(req); orig != nil && orig.URL != nil && isInitiatingCall(orig) {
+			sent = sent.WithContext(retry.MarkUnknownOutcome(sent.Context()))
+		}
+	}
 	// Keep the evidence of an earlier hop on the error too: this hop may have
 	// failed before it was sent.
 	err = retry.UnknownOutcomeErr(sent.Context(), err)

@@ -42,7 +42,7 @@ func (t *Transport) retryInitiationBackpressure(req *http.Request) bool {
 // initiationRoundTrip sends an initiating call. contract.InitiationStep decides
 // after every attempt; this adapter classifies the evidence, waits, rewinds the
 // body and records an unknown outcome for the error mapping.
-func (t *Transport) initiationRoundTrip(req *http.Request, max int) (*http.Response, error) {
+func (t *Transport) initiationRoundTrip(req *http.Request, max int) (_ *http.Response, final error) {
 	ctx := req.Context()
 	if _, ok := ctx.Value(unknownRecorderKey{}).(*atomic.Bool); !ok {
 		// net/http builds a redirect hop from the original request's context,
@@ -63,6 +63,18 @@ func (t *Transport) initiationRoundTrip(req *http.Request, max int) (*http.Respo
 	// read is also idempotent, so a 502, 504 or transport error may be too.
 	post := req.Method == http.MethodPost
 	retryBackpressure := !post || t.retryInitiationBackpressure(req)
+	if !post {
+		// The POST was answered with the redirect, which does not say whether it
+		// was applied. A read that ends without an answer cannot tell either,
+		// even when it was never sent. Mark only the final error, so the read is
+		// still retried by its own rules.
+		defer func() {
+			if final != nil && !errors.Is(final, context.Canceled) && !IsUnknownOutcomeError(final) {
+				markUnknownOutcome(ctx)
+				final = UnknownOutcomeErr(ctx, final)
+			}
+		}()
+	}
 
 	for attempt := 0; ; attempt++ {
 		resp, err := t.base().RoundTrip(req)

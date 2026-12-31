@@ -225,6 +225,51 @@ func TestInitiatingCallSuppliedClientRedirectToDeadHostIsUnknown(t *testing.T) {
 	}
 }
 
+// A 301, 302 or 303 answer to an initiating POST does not say whether the POST
+// was applied. When the GET that follows gets no answer, even because it was
+// never sent, the outcome is unknown, and the POST is not resent. A GET that is
+// answered keeps its own error.
+func TestInitiatingCallRedirectToGet(t *testing.T) {
+	down := httptest.NewServer(http.NotFoundHandler())
+	down.Close()
+	for _, status := range []int{http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther} {
+		for _, answered := range []bool{false, true} {
+			var posts atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				if r.Method != http.MethodPost {
+					http.NotFound(w, r)
+					return
+				}
+				posts.Add(1)
+				target := down.URL
+				if answered {
+					target = ""
+				}
+				w.Header().Set("Location", target+"/moved"+r.URL.Path)
+				w.WriteHeader(status)
+			}))
+			for name, call := range initiatingCalls {
+				for client, opts := range map[string][]Option{"sdk": nil, "supplied": {WithHTTPClient(&http.Client{})}} {
+					posts.Store(0)
+					err := call(context.Background(), newCreateClient(t, srv.URL, opts...))
+					if err == nil || errors.Is(err, ErrOutcomeUnknown) == answered {
+						t.Errorf("%s (%s client), %d, GET answered = %v: err = %v, want outcome unknown = %v", name, client, status, answered, err, !answered)
+					}
+					var apiErr *APIError
+					if got, _ := StatusCode(err); answered && (!errors.As(err, &apiErr) || got != http.StatusNotFound) {
+						t.Errorf("%s (%s client), %d: err = %v, want an *APIError with status 404", name, client, status, err)
+					}
+					if n := posts.Load(); n != 1 {
+						t.Errorf("%s (%s client), %d: server got %d POSTs, want 1", name, client, status, n)
+					}
+				}
+			}
+			srv.Close()
+		}
+	}
+}
+
 // A redirect answer whose body is cut short leaves its hop's outcome unknown,
 // and a next hop that is refused before it is sent does not erase that.
 func TestInitiatingCallCutRedirectToDeadHostIsUnknown(t *testing.T) {
