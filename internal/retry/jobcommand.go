@@ -289,6 +289,13 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 		return true
 	}
 
+	if prior != nil && prior.unknown && policy.UnknownIsFinal && hopResendsCommand(req) {
+		// The command is final once its outcome is unknown, on any hop: not
+		// even a completion or a fenced command is resent.
+		closeRequestBody(req)
+		return nil, &hopRefusedErr{base: errHopUnknownIsFinal, priorUnknown: true}
+	}
+
 	if prior != nil && !fenced && req.Body != nil && req.Body != http.NoBody &&
 		!policy.lease(leaseBound, 0).MaySettle() {
 		// Every hop of an unfenced command re-checks the lease cutoff and the
@@ -407,15 +414,8 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 	var lastErr error
 	for attempt := 0; attempt < max; attempt++ {
 		if attempt > 0 {
-			if req.Body != nil {
-				if req.GetBody == nil {
-					break
-				}
-				body, err := req.GetBody()
-				if err != nil {
-					break
-				}
-				req.Body = body
+			if req.Body != nil && req.GetBody == nil {
+				break
 			}
 			delay := t.backoff(attempt - 1)
 			// Do not sleep into the lease cutoff only to give up after waking.
@@ -429,6 +429,15 @@ func (t *Transport) jobCommandRoundTrip(req *http.Request, max int) (resp *http.
 			// not-applied attempt after an unknown one must not bypass the cutoff.
 			if pastCutoff() {
 				break
+			}
+			// Rewind only once the command is about to be sent, so no exit
+			// above abandons an open body.
+			if req.Body != nil {
+				body, err := req.GetBody()
+				if err != nil {
+					break
+				}
+				req.Body = body
 			}
 		}
 
@@ -1935,12 +1944,19 @@ func checkHopTarget(req *http.Request, jobKey, kind, token string, priorUnknown 
 // admitHop decides at the trace boundary whether a redirect hop of the
 // command (jobKey, kind, token) may be sent. Without an SDK retry layer below
 // (NoRetry), it also applies the retry layer's resend rule: after an earlier
-// hop's unknown outcome only a fenced command or a completion may be resent.
+// hop's unknown outcome only a fenced command or a completion may be resent,
+// and neither under a policy with UnknownIsFinal.
 func (t *TraceTransport) admitHop(req *http.Request, jobKey, kind, token string) error {
 	prior := priorHopEvidence(req)
 	unknown := prior != nil && prior.unknown
 	if err := checkHopTarget(req, jobKey, kind, token, unknown); err != nil {
 		return err
+	}
+	// The hop's invocation is not active yet, so the policy's scope is matched
+	// against this transport's (see JobCommandPolicy.appliesTo).
+	if p := policyFrom(req.Context()); t.NoRetry && unknown && p.UnknownIsFinal && hopResendsCommand(req) &&
+		(p.JobKey == "" || p.JobKey == jobKey) && (p.Scope == 0 || p.Scope == t.Scope) {
+		return &hopRefusedErr{base: errHopUnknownIsFinal, priorUnknown: true}
 	}
 	if t.NoRetry && unknown && token == "" && kind != "completion" {
 		return &hopRefusedErr{base: errHopAfterUnknown, priorUnknown: true}
@@ -2071,6 +2087,10 @@ var errHopRouteMismatch = refusal("redirect hop targets another job or route")
 // errHopAfterUnknown refuses a redirect hop of an unfenced failure/error after
 // an earlier hop's unknown outcome, where no resend is allowed. Nothing is sent.
 var errHopAfterUnknown = refusal("redirect hop would resend an unfenced command after an unknown outcome")
+
+// errHopUnknownIsFinal refuses a redirect hop of a command that is final once
+// its outcome is unknown (JobCommandPolicy.UnknownIsFinal).
+var errHopUnknownIsFinal = refusal("redirect hop would resend a command that is final after an unknown outcome")
 
 // errHopStaleActivation refuses a redirect hop of an unfenced command once a
 // newer activation of the job exists or the lease cutoff has passed. Nothing

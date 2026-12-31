@@ -256,16 +256,9 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 	for attempt := 0; attempt < max; attempt++ {
 		if attempt > 0 {
-			// Rewind the body for replay. If we can't, we must not retry.
-			if req.Body != nil {
-				if req.GetBody == nil {
-					break
-				}
-				body, err := req.GetBody()
-				if err != nil {
-					break
-				}
-				req.Body = body
+			// If the body cannot be rewound for replay, we must not retry.
+			if req.Body != nil && req.GetBody == nil {
+				break
 			}
 			if err := t.doSleep(ctx, t.jitter(delay)); err != nil {
 				// The context ended between attempts: this attempt was
@@ -274,6 +267,15 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 				// so the outcome is the most uncertain stage across all
 				// attempts.
 				return nil, MarkPreSend(err)
+			}
+			// Rewind only once the request is about to be sent, so an
+			// interrupted backoff abandons no open body.
+			if req.Body != nil {
+				body, err := req.GetBody()
+				if err != nil {
+					break
+				}
+				req.Body = body
 			}
 		}
 

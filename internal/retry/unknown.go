@@ -82,9 +82,9 @@ type unknownOutcomeError struct{ preSendError }
 
 func (e *unknownOutcomeError) PreSend() bool { return false }
 
-// unknownOutcomeErr marks err when ctx recorded an unknown outcome. A nil err
+// UnknownOutcomeErr marks err when ctx recorded an unknown outcome. A nil err
 // stays nil.
-func unknownOutcomeErr(ctx context.Context, err error) error {
+func UnknownOutcomeErr(ctx context.Context, err error) error {
 	if err == nil || !UnknownOutcomeRecorded(ctx) {
 		return err
 	}

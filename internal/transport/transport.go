@@ -9,7 +9,10 @@
 package transport
 
 import (
+	"context"
+	"io"
 	"net/http"
+	"sync"
 
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/auth"
 	"github.com/camunda/orchestration-cluster-api-go/v11/internal/backpressure"
@@ -90,6 +93,7 @@ func (t *BackpressureTransport) base() http.RoundTripper {
 // RoundTrip implements http.RoundTripper.
 func (t *BackpressureTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	class := contract.SignalActivation
+	var slot *initiationSlot
 	if t.Classify != nil {
 		class = t.Classify(req)
 	}
@@ -105,21 +109,117 @@ func (t *BackpressureTransport) RoundTrip(req *http.Request) (*http.Response, er
 		}
 		defer t.Mgr.Release(permit)
 	case contract.RouteCaller:
-		release, err := t.Limiter.Acquire(req.Context())
-		if err != nil {
-			closeBody(req)
-			return nil, retry.MarkPreSend(err)
+		// The slot covers the whole call: it is freed when the response body
+		// is finished, not when the headers arrive, and a redirect hop takes
+		// over the slot of the hop before it (see KeepSlotOnRedirect).
+		release := handedOver(req)
+		if release == nil {
+			var err error
+			if release, err = t.Limiter.Acquire(req.Context()); err != nil {
+				closeBody(req)
+				return nil, retry.MarkPreSend(err)
+			}
 		}
-		defer release()
+		slot = &initiationSlot{release: release}
+		req = req.WithContext(context.WithValue(req.Context(), initiationSlotKey{}, slot))
 	}
 
 	resp, err := t.base().RoundTrip(req)
 	if err != nil {
+		slot.finish()
 		// A transport-level error is not itself a backpressure signal.
 		return nil, err
 	}
 	t.Mgr.RouteOutcome(class, resp.StatusCode)
+	if slot != nil {
+		if resp.Request == nil {
+			resp.Request = req
+		}
+		if resp.Body == nil {
+			slot.finish()
+		} else {
+			resp.Body = &slotBody{ReadCloser: resp.Body, slot: slot}
+		}
+	}
 	return resp, nil
+}
+
+type initiationSlotKey struct{}
+
+// initiationSlot is one hop's hold on an initiation limiter slot.
+type initiationSlot struct {
+	mu      sync.Mutex
+	release func() // nil once freed or taken over
+	handed  bool   // the next hop takes the slot over
+}
+
+// finish frees the slot, unless it was freed already or handed to the next hop.
+func (s *initiationSlot) finish() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.release != nil && !s.handed {
+		s.release()
+		s.release = nil
+	}
+}
+
+func previousSlot(req *http.Request) *initiationSlot {
+	if req.Response == nil || req.Response.Request == nil {
+		return nil
+	}
+	s, _ := req.Response.Request.Context().Value(initiationSlotKey{}).(*initiationSlot)
+	return s
+}
+
+// KeepSlotOnRedirect hands the initiation slot of the redirecting hop to req,
+// the hop about to follow it. Call it from http.Client.CheckRedirect once the
+// redirect is accepted: the client then closes the old body, which would free
+// the slot, and always sends req, which takes it over.
+func KeepSlotOnRedirect(req *http.Request) {
+	if s := previousSlot(req); s != nil {
+		s.mu.Lock()
+		s.handed = s.release != nil
+		s.mu.Unlock()
+	}
+}
+
+// handedOver takes the slot the previous hop handed to req, or returns nil.
+func handedOver(req *http.Request) func() {
+	s := previousSlot(req)
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.handed {
+		return nil
+	}
+	release := s.release
+	s.release = nil
+	return release
+}
+
+// slotBody frees an initiation slot once the body is finished: read to its
+// end, failed, or closed, whichever is first.
+type slotBody struct {
+	io.ReadCloser
+	slot *initiationSlot
+}
+
+func (b *slotBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil {
+		b.slot.finish()
+	}
+	return n, err
+}
+
+func (b *slotBody) Close() error {
+	defer b.slot.finish()
+	return b.ReadCloser.Close()
 }
 
 // closeBody closes the body of a request that is not sent, as the RoundTripper

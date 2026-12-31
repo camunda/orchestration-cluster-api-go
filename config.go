@@ -207,7 +207,8 @@ type JobCommandRetryConfig struct {
 }
 
 // InitiationLimit is the opt-in client-side limiter for initiating calls
-// (CreateProcessInstance, CreateDeployment, PublishMessage, BroadcastSignal).
+// (CreateProcessInstance, CreateDeployment, PublishMessage, BroadcastSignal). A
+// call holds its slot until its response body has been read.
 type InitiationLimit struct {
 	// MaxInFlight is the most initiating calls in flight at once; 0 turns the
 	// limiter off (CAMUNDA_SDK_INITIATION_MAX_IN_FLIGHT).

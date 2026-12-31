@@ -59,7 +59,7 @@ func (t *Transport) initiationRoundTrip(req *http.Request, max int) (*http.Respo
 		if err != nil {
 			sent = !IsPreSendError(err)
 			if errors.Is(err, context.Canceled) || IsTerminalError(err) {
-				return nil, unknownOutcomeErr(ctx, err)
+				return nil, UnknownOutcomeErr(ctx, err)
 			}
 		} else {
 			status = resp.StatusCode
@@ -86,9 +86,14 @@ func (t *Transport) initiationRoundTrip(req *http.Request, max int) (*http.Respo
 		if contract.IsJobCommandOutcomeUnknown(status, sent) {
 			markUnknownOutcome(ctx)
 		}
+		if d.Action != contract.ActionRetry || ctx.Err() != nil {
+			return resp, UnknownOutcomeErr(ctx, err)
+		}
+		// Rewind before the answer is drained: a call whose body cannot be
+		// replayed returns that answer.
 		next, ok := rewound(req)
-		if d.Action != contract.ActionRetry || !ok || ctx.Err() != nil {
-			return resp, unknownOutcomeErr(ctx, err)
+		if !ok {
+			return resp, UnknownOutcomeErr(ctx, err)
 		}
 		if resp != nil {
 			// Drain and close so the connection can be reused.
@@ -98,7 +103,8 @@ func (t *Transport) initiationRoundTrip(req *http.Request, max int) (*http.Respo
 		if serr := t.doSleep(ctx, t.jitter(time.Duration(d.Delay))); serr != nil {
 			// The context ended between attempts: this attempt was never sent,
 			// but an earlier one may have been.
-			return nil, unknownOutcomeErr(ctx, MarkPreSend(serr))
+			closeRequestBody(next)
+			return nil, UnknownOutcomeErr(ctx, MarkPreSend(serr))
 		}
 		req = next
 	}

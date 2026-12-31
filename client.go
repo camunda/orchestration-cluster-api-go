@@ -1,6 +1,7 @@
 package camunda
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -199,7 +200,7 @@ func newFromConfig(cfg *Config) (*CamundaClient, error) {
 		hc.Transport = authObserver{gate: cc.auth, base: &retry.IdentityTransport{Base: &retry.TraceTransport{Base: requestRestorer{base: &retry.PreSendTracer{Base: hc.Transport}}, IsJobCommand: isJobCommand, Scope: cc.traceScope, NoRetry: true}}}
 		oc.HTTPClient = &hc
 	} else {
-		oc.HTTPClient = &http.Client{Transport: authObserver{gate: cc.auth, base: &retry.TraceTransport{Base: rt, IsJobCommand: isJobCommand, Scope: cc.traceScope}}}
+		oc.HTTPClient = &http.Client{CheckRedirect: checkRedirect, Transport: authObserver{gate: cc.auth, base: &retry.TraceTransport{Base: rt, IsJobCommand: isJobCommand, Scope: cc.traceScope}}}
 	}
 	oc.Servers = camundaapi.ServerConfigurations{{URL: v2BaseURL(cfg.RestAddress, cfg.ExactRestAddress)}}
 	if err := rebaseOperationServers(oc, cfg); err != nil {
@@ -305,13 +306,18 @@ func (c *CamundaClient) wrapError(resp *http.Response, err error) error {
 			return &OutcomeUnknownError{Err: err}
 		case errors.Is(err, backpressure.ErrInitiationLimit):
 			return &BackpressureError{Err: err}
+		case c.cfg != nil && c.cfg.HTTPClient != nil && lostInitiation(err):
+			// A supplied client has no SDK retry layer to mark the error.
+			return &OutcomeUnknownError{Err: err}
 		}
 		return err
 	}
 	var apiErr *camundaapi.GenericOpenAPIError
 	if errors.As(err, &apiErr) {
+		// The body arrived but did not decode: for an initiating call the
+		// result is as lost as with a truncated body.
 		retry.AttachResponseReadError(resp, err)
-		return err
+		return initiationError(resp, status, err)
 	}
 	rbe := &ResponseBodyError{Status: status, Err: err}
 	retry.AttachResponseReadError(resp, rbe)
@@ -585,6 +591,9 @@ func (r requestRestorer) RoundTrip(req *http.Request) (*http.Response, error) {
 	if resp != nil && (resp.Request == nil || resp.Request == req) {
 		resp.Request = sent
 	}
+	// Keep the evidence of an earlier hop on the error too: this hop may have
+	// failed before it was sent.
+	err = retry.UnknownOutcomeErr(sent.Context(), err)
 	return resp, err
 }
 
@@ -631,6 +640,39 @@ func initiationError(resp *http.Response, status int, mapped error) error {
 		return &BackpressureError{Status: status, Err: mapped}
 	}
 	return mapped
+}
+
+// checkRedirect is net/http's default redirect policy (at most 10 requests),
+// and keeps an initiating call's limiter slot for the hop it accepts. A hop to
+// a job command is left out: the trace layer may refuse it before the limiter
+// sees it, and the slot would never be freed.
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if !isJobCommand(req) {
+		transport.KeepSlotOnRedirect(req)
+	}
+	return nil
+}
+
+// lostInitiation reports whether err, a transport error with no response, left
+// the outcome of an initiating call unknown: the call was handed to the HTTP
+// client, and nothing proves that it was not sent. Cancellation by the caller
+// is reported as is, as on the SDK's own transport. The evidence is read from
+// the error's request rather than from a transport marker, because http.Client
+// drops the transport's error when its own Timeout expires.
+func lostInitiation(err error) bool {
+	if retry.IsPreSendError(err) || errors.Is(err, context.Canceled) {
+		return false
+	}
+	var sent interface{ SDKRequest() (method, url string) }
+	if !errors.As(err, &sent) {
+		return false
+	}
+	method, rawURL := sent.SDKRequest()
+	u, perr := url.Parse(rawURL)
+	return perr == nil && isInitiatingCall(&http.Request{Method: method, URL: u})
 }
 
 // isJobCommandPath matches the final path segments /jobs/{key}/{command}, so a
