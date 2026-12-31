@@ -551,3 +551,27 @@ func TestFalconAckAnswerDecidesTheRest(t *testing.T) {
 		}
 	}
 }
+
+// A FALCON job's command that REST took over keeps the FALCON rule: an unknown
+// REST outcome is final, even for a leased job, whose command the job-command
+// retry rule would resend.
+func TestFalconRESTTakeoverIsNotResentAfterUnknown(t *testing.T) {
+	g := newAckGateway(t, 0, func(map[string]any) int { return http.StatusServiceUnavailable })
+	g.restStatus = http.StatusGatewayTimeout
+	c, buf := newFalconAckClient(t, g)
+	sw := falconAckFixture(t, g, 200*time.Millisecond)
+	err := c.falconAck(context.Background(), sw, &Job{key: "5", retries: 3, leaseToken: "lease"}, nil,
+		errors.New("boom"), c.resolveJobCommandRetry(nil))
+	if err == nil {
+		t.Fatal("falconAck = nil, want the unknown outcome's error")
+	}
+	g.mu.Lock()
+	n := g.restFailN
+	g.mu.Unlock()
+	if n != 1 {
+		t.Errorf("%d REST failJob requests, want 1", n)
+	}
+	if !strings.Contains(buf.String(), "outcome unknown") {
+		t.Errorf("no unknown-outcome log:\n%s", buf.String())
+	}
+}
