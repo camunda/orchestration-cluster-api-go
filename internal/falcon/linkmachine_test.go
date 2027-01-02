@@ -32,7 +32,9 @@ func TestUnknownFrameLosesTheLink(t *testing.T) {
 		if conns.Add(1) == 1 {
 			_ = writeJSON(ctx, c, map[string]any{"type": "surprise"})
 		}
-		<-ctx.Done()
+		// Keep reading control frames so closing the link does not wait for
+		// the close-handshake timeout, which races the reconnect deadline.
+		<-c.CloseRead(ctx).Done()
 	})
 	d.Clock = &nudgeClock{}
 	w, err := Subscribe(eps, d, SubscribeArgs{Link: contract.NewDefaultFalconLink(), JobType: "x", JobCredits: 1})
