@@ -12,11 +12,6 @@ revert of the poll backpressure pacing
 a 429 or RESOURCE_EXHAUSTED activation error is transient and advances the
 error backoff.
 
-Declared divergence: `poll.json` `all-empty-no-interval` replays against the
-contract machine, which waits 0 ms after an empty poll with a zero interval.
-The worker (`pollIntervalMs` in `worker.go`) turns a non-positive interval into
-one second so the poll loop cannot spin; see the README.
-
 `defaults.json` replays against `contract.ResolveDefault`, the contract's own
 resolution of `spec/defaults.json`, not against the root package's configuration.
 

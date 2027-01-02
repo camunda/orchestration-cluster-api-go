@@ -99,7 +99,7 @@ func sleepAuth(ctx context.Context, clock Clock, cleared <-chan struct{}, authWa
 			}
 		}()
 	}
-	err := sleepCtx(sctx, clock, max(authWait, minWait))
+	err := clock.Sleep(sctx, max(authWait, minWait))
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -114,7 +114,7 @@ func sleepAuth(ctx context.Context, clock Clock, cleared <-chan struct{}, authWa
 		return nil
 	}
 	if rest := minWait - clock.Now().Sub(start); rest > 0 {
-		return sleepCtx(ctx, clock, rest)
+		return clock.Sleep(ctx, rest)
 	}
 	return nil
 }

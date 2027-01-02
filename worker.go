@@ -81,6 +81,11 @@ func WithRequestTimeout(d time.Duration) WorkerOption {
 // re-polls at once, and a worker at capacity does not wait this interval
 // either; it polls again as soon as enough slots free up.
 //
+// The default is 100ms. Zero re-polls at once after an empty poll, so the
+// server's long poll (WithRequestTimeout) is the only pacing; failed
+// activations still back off as below. A positive interval rounds up to whole
+// milliseconds. A negative interval is ignored.
+//
 // Failed activations do not follow this cadence; the wait depends on the
 // failure class:
 //   - Other errors back off by the kernel RetryDelay: an exponential delay
@@ -93,7 +98,11 @@ func WithRequestTimeout(d time.Duration) WorkerOption {
 //     capped at 60s. The worker waits the longer of that window and the poll
 //     interval, or less if a successful request elsewhere clears the gate.
 func WithPollInterval(d time.Duration) WorkerOption {
-	return func(w *JobWorker) { w.pollInterval = d }
+	return func(w *JobWorker) {
+		if d >= 0 {
+			w.pollInterval = d
+		}
+	}
 }
 
 // WithFetchVariables restricts the variables fetched with each job. Empty fetches all.
@@ -723,7 +732,7 @@ func (r *workerRun) runRESTPoll(ctx context.Context) error {
 		overflow = append(overflow, batch[taken:]...)
 
 		if !out.Ready {
-			if err := sleepCtx(ctx, w.client.clock, pollWait(w.client.random, out)); err != nil {
+			if err := w.client.clock.Sleep(ctx, pollWait(w.client.random, out)); err != nil {
 				return liveClockErr(ctx, err)
 			}
 		}
@@ -2196,25 +2205,16 @@ func (c *CamundaClient) restThrowError(ctx context.Context, job *Job, bpmn *Bpmn
 	return err
 }
 
-// pollIntervalMs converts a poll interval to kernel milliseconds. A
-// non-positive interval becomes one second and a positive one rounds up, so an
-// empty poll is always paced and never turns into a tight activation loop.
+// pollIntervalMs converts a non-negative poll interval to kernel milliseconds.
+// Zero stays zero (the kernel re-polls at once after an empty poll); a positive
+// interval rounds up, so a sub-millisecond one still paces, and is capped at the
+// kernel's largest value.
 func pollIntervalMs(d time.Duration) int {
-	if d <= 0 {
-		return int(time.Second / time.Millisecond)
+	ms := d / time.Millisecond
+	if d%time.Millisecond > 0 {
+		ms++
 	}
-	return int((d + time.Millisecond - 1) / time.Millisecond)
-}
-
-// sleepCtx waits for d on clock, or until ctx is canceled.
-//
-// A non-positive d becomes one second. Clock.Sleep returns immediately in that case,
-// so without this an unset poll interval would spin the poll loop rather than pace it.
-func sleepCtx(ctx context.Context, clock Clock, d time.Duration) error {
-	if d <= 0 {
-		d = time.Second
-	}
-	return clock.Sleep(ctx, d)
+	return int(min(ms, math.MaxInt32))
 }
 
 // workerJobCommandRetryKey carries a worker's job-command retry override into

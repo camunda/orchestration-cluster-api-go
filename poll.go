@@ -107,7 +107,7 @@ func Poll[T any](ctx context.Context, fn func(context.Context) (T, error), opts 
 		if !cfg.clock.Now().Before(deadline) {
 			return zero, fmt.Errorf("%w after %s: %v", ErrEventualConsistencyTimeout, cfg.timeout, err)
 		}
-		if serr := sleepCtx(ctx, cfg.clock, cfg.interval); serr != nil {
+		if serr := cfg.clock.Sleep(ctx, cfg.interval); serr != nil {
 			return zero, serr
 		}
 	}
