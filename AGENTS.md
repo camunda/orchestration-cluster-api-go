@@ -141,6 +141,12 @@ and fails on any drift, so a generator or hook change must land with its regener
 output. It uploads the diff as a `generation-drift` patch artifact; `make generate` (or
 applying that patch) and committing the result clears it.
 
+`.github/workflows/saas-integration.yml` runs the `saas`-tagged tests in `test/saas/`
+against a live SaaS cluster. It is on-demand only until the `CAMUNDA_SAAS_*` repository
+secrets exist; the file carries a commented block for enabling it as a PR / main push
+guard. Those tests skip when the `CAMUNDA_*` connection variables are unset, and the
+long idle-stream tests also skip under `go test -short`.
+
 ## Separate generator changes from regenerated output
 
 When a change modifies the generator (hooks, `cmd/facadegen`, configs, scripts) **and**
