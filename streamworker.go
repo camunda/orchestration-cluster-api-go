@@ -175,12 +175,12 @@ const defaultStreamReconnectBackoff = time.Second
 // ends. A non-positive d means the default of 1s: nothing else paces reconnects,
 // so a stream that keeps failing would otherwise be reopened in a tight loop.
 func WithStreamReconnectBackoff(d time.Duration) StreamWorkerOption {
-	return func(w *StreamJobWorker) {
-		if d <= 0 {
-			d = defaultStreamReconnectBackoff
-		}
-		w.reconnectBackoff = d
+	// Normalize here, not in the closure: one option may be applied to several
+	// workers concurrently, so the closure must only read d.
+	if d <= 0 {
+		d = defaultStreamReconnectBackoff
 	}
+	return func(w *StreamJobWorker) { w.reconnectBackoff = d }
 }
 
 // WithStreamPollInterval sets the interval between REST sidecar-poll cycles. The

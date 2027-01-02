@@ -418,3 +418,21 @@ func TestSidecarPollSharesAuthWindow(t *testing.T) {
 		t.Fatal("sidecar 401 did not open the client's auth window")
 	}
 }
+
+// One option value may configure several workers built concurrently, so applying
+// it must not write to state the option captured. Needs -race to detect a write.
+func TestWorkerIntervalOptionsSharedAcrossWorkers(t *testing.T) {
+	for _, d := range []time.Duration{-time.Second, 0, time.Second} {
+		poll, reconnect := WithPollInterval(d), WithStreamReconnectBackoff(d)
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				poll(&JobWorker{})
+				reconnect(&StreamJobWorker{})
+			}()
+		}
+		wg.Wait()
+	}
+}
