@@ -162,9 +162,12 @@ func (c *conn) trySend(data []byte) {
 	}
 }
 
+// close drops the socket without a close handshake. The supervisor calls it
+// before it fails in-flight waiters and reconnects, so it must not wait for a
+// peer that may have stopped responding.
 func (c *conn) close() {
 	c.cancel()
-	_ = c.ws.Close(websocket.StatusNormalClosure, "")
+	_ = c.ws.CloseNow()
 }
 
 // dial opens a command-stream socket and starts its writer and reader goroutines.
