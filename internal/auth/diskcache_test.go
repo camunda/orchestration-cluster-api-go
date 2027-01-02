@@ -27,6 +27,18 @@ func skipIfNoUnixPerms(t *testing.T) {
 	}
 }
 
+// usableCacheDir returns an empty directory the disk cache accepts. t.TempDir()
+// alone is not enough: its mode follows the umask, so under umask 0002 it is
+// group-writable and cacheDirUsable refuses it, as designed.
+func usableCacheDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatalf("chmod cache dir: %v", err)
+	}
+	return dir
+}
+
 // cachingEndpoint is a stub token endpoint shared by every TokenSource in a test,
 // so each source derives the same cache path (which is a hash of the token URL,
 // client id and audience) and they really do contend for one cache file.
@@ -103,7 +115,7 @@ func TestDiskCacheEnforcesOwnerOnlyModeOnRewrite(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
+			dir := usableCacheDir(t)
 			start := time.Unix(1_000_000, 0)
 			clk := &settableClock{t: start}
 			ts := newCachingEndpoint(t).source(dir, clk)
@@ -133,7 +145,7 @@ func TestDiskCacheEnforcesOwnerOnlyModeOnRewrite(t *testing.T) {
 // cache file. The old implementation truncated in place, so a concurrent reader
 // could decode a short read; the replacement writes a temp file and renames it.
 func TestDiskCacheWriteIsAtomic(t *testing.T) {
-	dir := t.TempDir()
+	dir := usableCacheDir(t)
 	start := time.Unix(1_000_000, 0)
 	endpoint := newCachingEndpoint(t)
 
@@ -200,7 +212,7 @@ func TestDiskCacheWriteIsAtomic(t *testing.T) {
 // a write-via-rename that forgets to clean up would litter the cache directory
 // with token-bearing temp files.
 func TestDiskCacheLeavesNoTemporaryFiles(t *testing.T) {
-	dir := t.TempDir()
+	dir := usableCacheDir(t)
 	start := time.Unix(1_000_000, 0)
 	clk := &settableClock{t: start}
 	ts := newCachingEndpoint(t).source(dir, clk)
@@ -304,7 +316,7 @@ func TestDiskCacheSkippedForUnsafeDirectory(t *testing.T) {
 // TestDiskCacheStillWorksForSafeDirectory is the companion: the hardening must
 // not disable the cache for the ordinary 0700 case.
 func TestDiskCacheStillWorksForSafeDirectory(t *testing.T) {
-	dir := t.TempDir()
+	dir := usableCacheDir(t)
 	endpoint := newCachingEndpoint(t)
 	start := time.Unix(1_000_000, 0)
 	ts := endpoint.source(dir, &settableClock{t: start})
@@ -328,7 +340,7 @@ func TestDiskCacheStillWorksForSafeDirectory(t *testing.T) {
 // expired entry was returned, ignored, and then left on disk indefinitely — a
 // stale bearer token outliving the process and any credential rotation.
 func TestDiskCacheRemovesExpiredEntry(t *testing.T) {
-	dir := t.TempDir()
+	dir := usableCacheDir(t)
 	start := time.Unix(1_000_000, 0)
 	endpoint := newCachingEndpoint(t)
 	ts := endpoint.source(dir, &settableClock{t: start})
@@ -366,7 +378,7 @@ func (failingRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
 // TestDiskCacheKeepsValidEntry is the companion guard: cleanup must remove only
 // entries that are actually expired.
 func TestDiskCacheKeepsValidEntry(t *testing.T) {
-	dir := t.TempDir()
+	dir := usableCacheDir(t)
 	start := time.Unix(1_000_000, 0)
 	endpoint := newCachingEndpoint(t)
 	ts := endpoint.source(dir, &settableClock{t: start})
@@ -392,7 +404,7 @@ func TestDiskCacheIgnoresWideModeEntry(t *testing.T) {
 
 	for _, mode := range []os.FileMode{0o666, 0o644, 0o660, 0o606, 0o640} {
 		t.Run(fmt.Sprintf("mode_%04o", mode), func(t *testing.T) {
-			dir := t.TempDir() // 0700: the directory check passes
+			dir := usableCacheDir(t) // the directory check passes
 			endpoint := newCachingEndpoint(t)
 			start := time.Unix(1_000_000, 0)
 			ts := endpoint.source(dir, &settableClock{t: start})
@@ -439,7 +451,7 @@ func TestDiskCacheIgnoresWideModeEntry(t *testing.T) {
 // fresh one, and the removal must not throw that away. The concurrent publish is
 // simulated deterministically by writing the fresh entry before the cleanup runs.
 func TestDiskCacheExpiryCleanupKeepsAFreshlyPublishedEntry(t *testing.T) {
-	dir := t.TempDir()
+	dir := usableCacheDir(t)
 	start := time.Unix(1_000_000, 0)
 	endpoint := newCachingEndpoint(t)
 	ts := endpoint.source(dir, &settableClock{t: start})
@@ -474,7 +486,7 @@ func TestDiskCacheExpiryCleanupKeepsAFreshlyPublishedEntry(t *testing.T) {
 // best-effort, so the token must still be returned, and the token-bearing temp
 // file written just before the rename must not be left in the cache directory.
 func TestDiskCacheRenameFailureLeavesNoTemporaryFile(t *testing.T) {
-	dir := t.TempDir()
+	dir := usableCacheDir(t)
 	ts := newCachingEndpoint(t).source(dir, &settableClock{t: time.Unix(1_000_000, 0)})
 
 	// A non-empty directory cannot be replaced by rename on any platform.

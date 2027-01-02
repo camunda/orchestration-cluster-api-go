@@ -131,7 +131,7 @@ func TestTokenSourceFailures(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
+			dir := usableCacheDir(t)
 			cfg := OAuthConfig{ClientID: "id", ClientSecret: "sec", CacheDir: dir}
 
 			// attempts counts how many times the token endpoint is actually

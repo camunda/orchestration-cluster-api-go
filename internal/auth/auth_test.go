@@ -76,7 +76,7 @@ func TestTokenSourceDiskCacheSharedAcrossInstances(t *testing.T) {
 	var calls int32
 	srv := tokenServer(t, &calls)
 	defer srv.Close()
-	dir := t.TempDir()
+	dir := usableCacheDir(t)
 
 	first := NewTokenSource(OAuthConfig{TokenURL: srv.URL, ClientID: "id", ClientSecret: "sec", CacheDir: dir}, &settableClock{t: time.Unix(1_000_000, 0)})
 	if _, err := first.Token(context.Background()); err != nil {
