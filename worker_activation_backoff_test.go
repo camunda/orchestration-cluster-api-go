@@ -3,6 +3,7 @@ package camunda
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -11,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/camunda/orchestration-cluster-api-go/v11/internal/contract"
 )
 
 func TestTransientActivationError(t *testing.T) {
@@ -72,6 +75,13 @@ func (c *stopAfterClock) After(d time.Duration) <-chan time.Time {
 // activations must bypass transport retries so every failure reaches the loop.
 func runPollScript(t *testing.T, poll time.Duration, statuses []int) []time.Duration {
 	t.Helper()
+	return runPollScriptN(t, poll, statuses, len(statuses))
+}
+
+// runPollScriptN is runPollScript for a script with zero waits, which never
+// reach the clock: it stops after the first n waits.
+func runPollScriptN(t *testing.T, poll time.Duration, statuses []int, n int) []time.Duration {
+	t.Helper()
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, "/jobs/activation") {
@@ -96,7 +106,7 @@ func runPollScript(t *testing.T, poll time.Duration, statuses []int) []time.Dura
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	clock := &stopAfterClock{t: time.Unix(1_000_000, 0), n: len(statuses), cancel: cancel}
+	clock := &stopAfterClock{t: time.Unix(1_000_000, 0), n: n, cancel: cancel}
 	c, err := New(WithRestAddress(srv.URL), WithNoAuth(), WithLogLevel(LogOff), WithClock(clock), WithRandom(fixedRandom(0)))
 	if err != nil {
 		t.Fatal(err)
@@ -282,13 +292,77 @@ func TestClassifyActivationErrorResourceExhaustedIsTransient(t *testing.T) {
 	}
 }
 
-// A zero or sub-millisecond poll interval still paces empty polls.
-func TestJobWorkerPollIntervalNormalized(t *testing.T) {
-	if got := runPollScript(t, 0, []int{200}); len(got) != 1 || got[0] != time.Second {
-		t.Fatalf("interval 0: waits %v, want [1s]", got)
+// kernelWaits steps the kernel poll machine through statuses (200 is an empty
+// success) and returns the non-zero waits it decides, drawn at the window's low
+// end as runPollScript does.
+func kernelWaits(pollMs int, statuses []int) []time.Duration {
+	p := contract.NewPoll(pollMs, contract.DefaultPollErrorBaseMs, contract.DefaultPollErrorCapMs)
+	var waits []time.Duration
+	for _, status := range statuses {
+		ev, class := contract.PollActivateOk, contract.ErrTransient
+		if status != http.StatusOK {
+			ev, class = contract.PollActivateError, contract.ClassifyActivateError(status, false)
+		}
+		var out contract.PollOutput
+		out, p = p.Step(ev, 0, class, 0)
+		if !out.Ready {
+			waits = append(waits, time.Duration(out.MinMs)*time.Millisecond)
+		}
 	}
-	if got := runPollScript(t, time.Microsecond, []int{200}); len(got) != 1 || got[0] != time.Millisecond {
-		t.Fatalf("interval 1µs: waits %v, want [1ms]", got)
+	return waits
+}
+
+// poll:all-empty-no-interval: with interval 0 an empty poll is followed by the
+// next activation with no wait in between, while activation errors still back
+// off and an empty success resets the streak, exactly as the kernel decides.
+func TestJobWorkerZeroPollIntervalFollowsKernel(t *testing.T) {
+	s := time.Second
+	statuses := []int{200, 200, 200, 503, 503, 200, 200, 429, 500, 503}
+	want := []time.Duration{1 * s, 2 * s, 1 * s, 2 * s, 4 * s}
+	assertWaits(t, kernelWaits(0, statuses), want)
+	assertWaits(t, runPollScriptN(t, 0, statuses, len(want)), want)
+}
+
+// An auth rejection with interval 0 waits the auth window, not a floor.
+func TestJobWorkerZeroPollIntervalAuthWindow(t *testing.T) {
+	s := time.Second
+	got := runPollScriptN(t, 0, []int{401, 200, 403, 403}, 3)
+	assertWaits(t, got, []time.Duration{2 * s, 2 * s, 4 * s})
+}
+
+// A sub-millisecond poll interval still paces empty polls, and a negative one
+// keeps the default.
+func TestJobWorkerPollIntervalNormalized(t *testing.T) {
+	assertWaits(t, runPollScript(t, time.Microsecond, []int{200}), []time.Duration{time.Millisecond})
+	assertWaits(t, runPollScript(t, -time.Second, []int{200}),
+		[]time.Duration{contract.DefaultPollIntervalMs * time.Millisecond})
+}
+
+func TestPollIntervalMs(t *testing.T) {
+	for d, want := range map[time.Duration]int{
+		0:                                  0,
+		1:                                  1,
+		time.Millisecond:                   1,
+		time.Millisecond + 1:               2,
+		time.Duration(math.MaxInt64):       math.MaxInt32,
+		math.MaxInt32 * time.Millisecond:   math.MaxInt32,
+		math.MaxInt32*time.Millisecond - 1: math.MaxInt32,
+	} {
+		if got := pollIntervalMs(d); got != want {
+			t.Errorf("pollIntervalMs(%d) = %d, want %d", d, got, want)
+		}
+	}
+}
+
+// Nothing but the reconnect backoff paces reopening a stream, so a non-positive
+// one keeps the default instead of spinning.
+func TestStreamReconnectBackoffNonPositiveKeepsDefault(t *testing.T) {
+	for _, d := range []time.Duration{0, -time.Second} {
+		w := &StreamJobWorker{}
+		WithStreamReconnectBackoff(d)(w)
+		if w.reconnectBackoff != defaultStreamReconnectBackoff {
+			t.Errorf("WithStreamReconnectBackoff(%v): %v, want %v", d, w.reconnectBackoff, defaultStreamReconnectBackoff)
+		}
 	}
 }
 
@@ -342,5 +416,23 @@ func TestSidecarPollSharesAuthWindow(t *testing.T) {
 	c.auth.mu.Unlock()
 	if !open {
 		t.Fatal("sidecar 401 did not open the client's auth window")
+	}
+}
+
+// One option value may configure several workers built concurrently, so applying
+// it must not write to state the option captured. Needs -race to detect a write.
+func TestWorkerIntervalOptionsSharedAcrossWorkers(t *testing.T) {
+	for _, d := range []time.Duration{-time.Second, 0, time.Second} {
+		poll, reconnect := WithPollInterval(d), WithStreamReconnectBackoff(d)
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				poll(&JobWorker{})
+				reconnect(&StreamJobWorker{})
+			}()
+		}
+		wg.Wait()
 	}
 }

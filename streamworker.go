@@ -167,8 +167,19 @@ func WithStreamFetchVariables(vars ...string) StreamWorkerOption {
 	return func(w *StreamJobWorker) { w.fetchVariables = vars }
 }
 
-// WithStreamReconnectBackoff sets the pause before reopening the stream after it ends.
+// defaultStreamReconnectBackoff is the pause before reopening an ended stream
+// when none is configured.
+const defaultStreamReconnectBackoff = time.Second
+
+// WithStreamReconnectBackoff sets the pause before reopening the stream after it
+// ends. A non-positive d means the default of 1s: nothing else paces reconnects,
+// so a stream that keeps failing would otherwise be reopened in a tight loop.
 func WithStreamReconnectBackoff(d time.Duration) StreamWorkerOption {
+	// Normalize here, not in the closure: one option may be applied to several
+	// workers concurrently, so the closure must only read d.
+	if d <= 0 {
+		d = defaultStreamReconnectBackoff
+	}
 	return func(w *StreamJobWorker) { w.reconnectBackoff = d }
 }
 
@@ -360,7 +371,7 @@ func (c *CamundaClient) NewStreamJobWorker(jobType string, handler JobHandler, o
 		name:             wd.Name,
 		maxConcurrent:    wd.MaxConcurrentJobs,
 		timeout:          time.Duration(wd.TimeoutMs) * time.Millisecond,
-		reconnectBackoff: time.Second,
+		reconnectBackoff: defaultStreamReconnectBackoff,
 		streamChanged:    make(chan struct{}, 1),
 		pollInterval:     30 * time.Second,
 		pollMaxJobs:      32,
@@ -451,7 +462,7 @@ func (w *StreamJobWorker) Run(ctx context.Context) error {
 		if streamErr != nil {
 			w.client.logger.Warn("job stream ended; reconnecting", "type", w.jobType, "error", streamErr)
 		}
-		if err := sleepCtx(ctx, w.client.clock, w.reconnectBackoff); err != nil {
+		if err := w.client.clock.Sleep(ctx, w.reconnectBackoff); err != nil {
 			clockErr = liveClockErr(ctx, err)
 			break
 		}
@@ -730,7 +741,7 @@ func (w *StreamJobWorker) runSidecarPoll(ctx, handlerCtx context.Context, sem ch
 				minWait = max(minWait, wait)
 			}
 			if rest := minWait - w.client.clock.Now().Sub(start); rest > 0 {
-				if err := sleepCtx(ctx, w.client.clock, rest); err != nil {
+				if err := w.client.clock.Sleep(ctx, rest); err != nil {
 					return err
 				}
 			}
@@ -753,7 +764,7 @@ func (w *StreamJobWorker) setStreamUp(up bool) {
 // sidecarSleep sleeps for d, returning early with woke=true when the stream
 // state changes. It returns ctx's error if ctx is done.
 func (w *StreamJobWorker) sidecarSleep(ctx context.Context, d time.Duration) (woke bool, err error) {
-	sleepCtx2, cancel := context.WithCancel(ctx)
+	sleepCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	done := make(chan struct{})
 	go func() {
@@ -762,10 +773,10 @@ func (w *StreamJobWorker) sidecarSleep(ctx context.Context, d time.Duration) (wo
 		case <-w.streamChanged:
 			woke = true
 			cancel()
-		case <-sleepCtx2.Done():
+		case <-sleepCtx.Done():
 		}
 	}()
-	serr := sleepCtx(sleepCtx2, w.client.clock, d)
+	serr := w.client.clock.Sleep(sleepCtx, d)
 	cancel()
 	<-done
 	if ctx.Err() != nil {

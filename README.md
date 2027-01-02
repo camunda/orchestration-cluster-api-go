@@ -446,10 +446,10 @@ fail, the worker does not poll at that interval; the wait depends on the failure
   the longer of that window and the poll interval, and resumes early if a
   successful request clears the gate.
 
-A poll interval of zero or less is treated as one second. This is a declared
-divergence from the cross-SDK worker contract, where a zero interval re-polls
-at once after an empty poll: the Go worker keeps the guard so that a zero
-interval cannot spin the poll loop against an idle cluster.
+The default poll interval is 100ms. `WithPollInterval(0)` re-polls at once after
+an empty poll, so the server's long poll (`WithRequestTimeout`) is the only
+pacing; failed activations still back off as above. A negative interval is
+ignored.
 
 For high-throughput, low-latency work, use the gRPC streaming worker
 (`NewStreamJobWorker`) — a capability unique to this SDK among the Camunda
